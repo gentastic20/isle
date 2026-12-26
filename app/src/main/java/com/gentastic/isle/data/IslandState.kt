@@ -33,6 +33,9 @@ sealed interface IslandState{
   * sports, recording, download... (ongoing notification, not media/timer/call). */
  data class Live(val title:String,val text:String,val pkg:String="",
   val progress:Int=-1,val openIntent:PendingIntent?=null,
+  // Paused timer fallback (end unknowable): dormant like a
+  // paused Timer, retires to empty after 10s.
+  val paused:Boolean=false,
   override val key:String="live",
   // Timer fallback (end time unknowable, e.g. Samsung RemoteViews)
   // passes 80 so it still beats Media like a real Timer would --
@@ -75,6 +78,28 @@ object IslandStore{
  private var transient:IslandState?=null
  private var focusKey:String?=null
  private var focusUntilMs=0L
+ /** Dormant activities the island has finished with (Gen: music
+  * not playing, no timer, nothing for ~10s -> island EMPTY,
+  * exactly like iPhone). Paused media/timer used to shrink to a
+  * minimal bubble and then linger there forever; now after 10s
+  * dormant (IslandPill timing) they retire: shell morphs back
+  * to the empty idle capsule, bubble gone, lock Live Update
+  * gone (primary excludes them). The activity itself is kept,
+  * so resuming playback / unpausing the timer wakes the island
+  * instantly, and a peek over it returns to empty, not to a
+  * stale paused pill. */
+ private val retired=mutableSetOf<String>()
+ private fun isDormant(s:IslandState)=
+  (s is IslandState.Media&&!s.playing)||
+  (s is IslandState.Timer&&s.paused)||
+  // Paused timer fallback, or a Live Activity at 100% (download
+  // done, delivery arrived): finished, so it empties too.
+  (s is IslandState.Live&&(s.paused||s.progress>=100))
+ /** Activities the island may show: everything except retired
+  * dormant ones. A retired activity that turns active again
+  * (playing / timer resumed) is visible by definition. */
+ private fun visible()=activities.filter{
+  it.key !in retired||!isDormant(it)}
 
  @Synchronized private fun recompute(){
   // Focus (swipe-across) is temporary: it used to pin media at
@@ -82,21 +107,42 @@ object IslandStore{
   // island (Gen v0.7). Expire it, and a strictly higher-priority
   // activity always wins over focus.
   if(System.currentTimeMillis()>focusUntilMs)focusKey=null
-  val topPriority=activities.maxOfOrNull{it.priority}?:0
-  val sorted=activities.sortedWith(compareByDescending<IslandState>{
+  val vis=visible()
+  val topPriority=vis.maxOfOrNull{it.priority}?:0
+  val sorted=vis.sortedWith(compareByDescending<IslandState>{
    if(it.key==focusKey&&it.priority>=topPriority)1000 else it.priority})
-  primary.value=activities.maxByOrNull{it.priority}
+  primary.value=vis.maxByOrNull{it.priority}
   state.value=transient?:sorted.firstOrNull()?:IslandState.Idle
   secondary.value=if(transient==null)sorted.getOrNull(1) else sorted.firstOrNull()}
  @Synchronized fun activity(key:String)=activities.firstOrNull{it.key==key}
  @Synchronized fun setActivity(s:IslandState){
+  val prev=activities.firstOrNull{it.key==s.key}
   // Identical re-post (nav/live updates fire ~1/s): no recompose churn.
-  if(activities.firstOrNull{it.key==s.key}==s)return
+  if(prev==s)return
+  // Wake a retired activity when something actually happens:
+  // playback resumes, timer unpauses, or a NEW track is loaded
+  // while paused (skip in the app). A mere paused refresh
+  // (seek/position/metadata re-post) stays empty, like iPhone.
+  if(!isDormant(s)||(s is IslandState.Media&&prev is IslandState.Media&&
+   (s.title!=prev.title||s.artist!=prev.artist)))retired.remove(s.key)
   activities.removeAll{it.key==s.key};activities.add(s);recompute()}
  @Synchronized fun removeActivity(key:String){
+  retired.remove(key)
   if(activities.removeAll{it.key==key}){if(focusKey==key)focusKey=null;recompute()}}
  @Synchronized fun removeActivityClass(cls:Class<*>){
+  activities.filter{cls.isInstance(it)}.forEach{retired.remove(it.key)}
   if(activities.removeAll{cls.isInstance(it)})recompute()}
+ /** 10s of nothing: retire every dormant activity so the island
+  * goes empty (or drops just the stale secondary bubble while a
+  * real activity keeps running). Expanded/minimal reset only
+  * when the shown activity actually changes -- retiring a
+  * paused secondary must not collapse expanded playing media. */
+ @Synchronized fun retireDormant(){
+  val before=state.value.key
+  if(!activities.filter{isDormant(it)}.any{retired.add(it.key)})return
+  if(focusKey!=null&&focusKey in retired)focusKey=null
+  recompute()
+  if(state.value.key!=before){expanded.value=false;minimal.value=false}}
  @Synchronized fun hasActivity(key:String)=activities.any{it.key==key}
  /** Peek/alert/Search/Assistant: preempts, previous activity returns after. */
  @Synchronized fun showTransient(s:IslandState){transient=s;expanded.value=false;recompute()}
@@ -105,7 +151,7 @@ object IslandStore{
  @Synchronized fun currentTransient()=transient
  /** Swipe across / tap minimal bubble: bring that activity forward. */
  @Synchronized fun focusNext(){
-  val sorted=activities.sortedByDescending{it.priority}
+  val sorted=visible().sortedByDescending{it.priority}
   if(sorted.size<2)return
   val cur=state.value
   val next=sorted.firstOrNull{it.key!=cur.key}?:return

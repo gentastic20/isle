@@ -67,6 +67,7 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
  val morph=remember{Animatable(1f)}
  val expanded by IslandStore.expanded.collectAsState()
  val minimal by IslandStore.minimal.collectAsState()
+ val secondary by IslandStore.secondary.collectAsState()
  var lastTouch by remember{mutableLongStateOf(0L)}
  val haptics=LocalHapticFeedback.current
  // Data refresh in its own effect: keying the morph effect by the
@@ -108,18 +109,41 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
    // together (Apple response ~0.45s), never out of sync.
    morph.animateTo(1f,spring(dampingRatio=0.90f,stiffness=342f))
    previous=null}}
- // Apple timing: expanded shrinks to compact after 5s untouched;
- // paused media compact shrinks to minimal (art only) after 15s;
- // timer compact to minimal (icon only) after 30s. Playing media and
- // calls stay compact like Live Activities. Any touch resets.
- LaunchedEffect(expanded,minimal,displayed::class,
-  (displayed as? IslandState.Media)?.playing,lastTouch){
+ // Apple timing, Gen's rule: when the island is done -- music
+ // not playing, no timer running, nothing happening for ~10s --
+ // it goes EMPTY: shell morphs back to the bare idle capsule,
+ // no compact slots, no minimal bubble left behind (paused
+ // media used to sit in a detached art bubble forever). The
+ // 10s runs from the pause / last touch, in every tier
+ // (compact, minimal, expanded); any touch, resume, or new
+ // activity resets it via the effect keys. A dormant secondary
+ // (paused media beside a running timer) retires the same way
+ // without touching the primary. Playing media, a running
+ // timer, a call and Live Activities are "something", so they
+ // stay, exactly like iPhone; expanded still shrinks to
+ // compact after 5s untouched.
+ fun isDormant(s:IslandState?)=
+  (s as? IslandState.Media)?.playing==false||
+  (s as? IslandState.Timer)?.paused==true||
+  (s as? IslandState.Live)?.let{it.paused||it.progress>=100}==true
+ val primaryDormant=isDormant(displayed)
+ val dormant=primaryDormant||isDormant(secondary)
+ LaunchedEffect(expanded,minimal,displayed::class,secondary?.let{it::class},
+  // Track identity too: skipping to a new paused track is
+  // "something happening", so its 10s starts fresh.
+  (displayed as? IslandState.Media)?.title,
+  (secondary as? IslandState.Media)?.title,
+  (displayed as? IslandState.Media)?.playing,
+  (displayed as? IslandState.Timer)?.paused,
+  (displayed as? IslandState.Live)?.let{it.paused||it.progress>=100},
+  (secondary as? IslandState.Media)?.playing,
+  (secondary as? IslandState.Timer)?.paused,
+  (secondary as? IslandState.Live)?.let{it.paused||it.progress>=100},lastTouch){
   when{
-   expanded->{delay(5000);IslandStore.expanded.value=false}
-   minimal->Unit
-   displayed is IslandState.Media&&!(displayed as IslandState.Media).playing->
-    {delay(15000);IslandStore.minimal.value=true}
-   displayed is IslandState.Timer->Unit // Apple keeps countdown trailing
+   // Expanded active primary collapses first (5s); the dormant
+   // secondary then retires on the next pass.
+   expanded&&!primaryDormant->{delay(5000);IslandStore.expanded.value=false}
+   dormant->{delay(10000);IslandStore.retireDormant()}
    else->Unit}}
  val expandable=displayed is IslandState.Media||displayed is IslandState.Peek||
   displayed is IslandState.Timer||displayed is IslandState.Live||displayed is IslandState.Call
@@ -216,7 +240,6 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
  // No glyph/text may render inside it -- the lens hides it (Gen's
  // S24 photos: title/countdown/label ran under the camera).
  val holeGuardDp=(maxOf(holeWDp,holeHDp)*calibScale).coerceIn(16f,30f)+12f
- val secondary by IslandStore.secondary.collectAsState()
  val ctx0=LocalContext.current
  val density0=LocalDensity.current
  fun openApp(){val d=displayed

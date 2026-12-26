@@ -209,6 +209,7 @@ class IsleNotificationListener:NotificationListenerService(){
       title=if(title.isBlank()||timeLike.matches(title))"Timer" else title,
       text=shortCrit.ifBlank{text.ifBlank{"Timer running"}},
       pkg=sbn.packageName,progress=-1,openIntent=n.contentIntent,
+      paused=paused,
       key="live:${sbn.packageName}",priority=80))}
     else{
      // Real countdown supersedes any earlier fallback for this pkg.
