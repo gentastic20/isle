@@ -60,15 +60,26 @@ object IslandStore{
  val state=MutableStateFlow<IslandState>(IslandState.Idle)
  /** Second activity, shown as Apple's detached minimal bubble. */
  val secondary=MutableStateFlow<IslandState?>(null)
+ /** Highest-priority activity (lockscreen/Now Bar mirror source;
+  * transients never overwrite it). */
+ val primary=MutableStateFlow<IslandState?>(null)
  val expanded=MutableStateFlow(false)
  val minimal=MutableStateFlow(false)
  private val activities=mutableListOf<IslandState>()
  private var transient:IslandState?=null
  private var focusKey:String?=null
+ private var focusUntilMs=0L
 
  @Synchronized private fun recompute(){
+  // Focus (swipe-across) is temporary: it used to pin media at
+  // priority 1000 forever, so a later timer never reached the
+  // island (Gen v0.7). Expire it, and a strictly higher-priority
+  // activity always wins over focus.
+  if(System.currentTimeMillis()>focusUntilMs)focusKey=null
+  val topPriority=activities.maxOfOrNull{it.priority}?:0
   val sorted=activities.sortedWith(compareByDescending<IslandState>{
-   if(it.key==focusKey)1000 else it.priority})
+   if(it.key==focusKey&&it.priority>=topPriority)1000 else it.priority})
+  primary.value=activities.maxByOrNull{it.priority}
   state.value=transient?:sorted.firstOrNull()?:IslandState.Idle
   secondary.value=if(transient==null)sorted.getOrNull(1) else sorted.firstOrNull()}
  @Synchronized fun setActivity(s:IslandState){
@@ -89,5 +100,6 @@ object IslandStore{
   if(sorted.size<2)return
   val cur=state.value
   val next=sorted.firstOrNull{it.key!=cur.key}?:return
-  focusKey=next.key;expanded.value=false;minimal.value=false;recompute()}
+  focusKey=next.key;focusUntilMs=System.currentTimeMillis()+30_000
+  expanded.value=false;minimal.value=false;recompute()}
  @Synchronized fun clearFocus(){focusKey=null;recompute()}}

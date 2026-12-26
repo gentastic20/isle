@@ -17,6 +17,9 @@ import com.gentastic.isle.data.*
 class IsleNotificationListener:NotificationListenerService(){
  private val handler=Handler(Looper.getMainLooper())
  override fun onListenerConnected(){
+  // Timer/call/live started before we connected (or before an app
+  // update restarted us) never re-posts: scan what's already live.
+  try{activeNotifications?.forEach{handle(it)}}catch(e:Exception){}
   val p=Prefs(this)
   if(p.enabled&&android.provider.Settings.canDrawOverlays(this))
    try{startForegroundService(android.content.Intent(this,IslandService::class.java))}
@@ -30,12 +33,14 @@ class IsleNotificationListener:NotificationListenerService(){
   return listOf("displaying over other apps","Screenshot saved","USB debugging",
    "Charging connected device","Tap here to see your screenshot")
    .any{blob.contains(it,true)}}
- override fun onNotificationPosted(sbn:StatusBarNotification){
+ override fun onNotificationPosted(sbn:StatusBarNotification)=handle(sbn)
+ private fun handle(sbn:StatusBarNotification){
   if(sbn.packageName==packageName)return
   val n=sbn.notification;val e=n.extras
   val title=(e.getCharSequence(Notification.EXTRA_TITLE)?.toString()?: "").trim()
   val text=(e.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()
    ?:e.getCharSequence(Notification.EXTRA_TEXT)?.toString()?: "").trim()
+  if(n.flags and Notification.FLAG_GROUP_SUMMARY!=0)return
   if(isNoise(sbn,title,text))return
   val acts=(n.actions?:emptyArray()).mapNotNull{a->
    val label=a.title?.toString()?.trim().orEmpty()
@@ -44,15 +49,22 @@ class IsleNotificationListener:NotificationListenerService(){
    words.any{l.contains(it,true)}}?.second
   val isClock=sbn.packageName.contains("clock",true)||
    sbn.packageName.contains("timer",true)
-  val isTimer=isClock||title.contains("timer",true)||text.contains("timer",true)
+  val sub=(e.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()?:"").trim()
+  val countdown=e.getBoolean("android.chronometerCountDown",false)||
+   e.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER,false)
+  val isTimer=isClock&&(countdown||n.category==Notification.CATEGORY_ALARM||
+   act("pause")!=null||title.contains("timer",true)||text.contains("timer",true)||
+   Regex("""^\d{1,2}:\d{2}(:\d{2})?$""").matches(text)||
+   Regex("""^\d{1,2}:\d{2}(:\d{2})?$""").matches(title))||
+   title.contains("timer",true)&&countdown
   when{
    n.category==Notification.CATEGORY_CALL->{
     val incoming=act("answer","accept")!=null
     IslandStore.setActivity(IslandState.Call(title.ifBlank{"Call"},sbn.packageName,
      incoming,act("answer","accept"),act("decline","reject","hang","end"),
      if(incoming)0 else System.currentTimeMillis()))}
-   isTimer&&sbn.isOngoing->{
-    val ends=timerEndMs(n,title,text)
+   isTimer->{
+    val ends=timerEndMs(n,title,"$text $sub")
     if(ends>System.currentTimeMillis())
      IslandStore.setActivity(IslandState.Timer(ends,
       title.ifBlank{"Timer"},sbn.packageName,

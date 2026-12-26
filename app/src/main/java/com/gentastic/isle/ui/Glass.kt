@@ -83,22 +83,25 @@ half4 main(float2 coord){
   float bend = 1.0 - sqrt(max(1.0 - (1.0 - depth) * (1.0 - depth), 0.0));
   float fresnel = bend * bend;
   // Neutral rim light, dispersion split <= ~1px, grazing-weighted.
-  float split = 0.45 * density * (0.3 + 0.7 * abs(n.x));
+  float split = 0.65 * density * (0.3 + 0.7 * abs(n.x));
   float rimBand = exp(d / (band * 0.55));
   float facing = 0.35 + 0.65 * max(dot(n, lightDir), 0.0);
   float3 rim = float3(
     exp((d + split) / (band * 0.55)),
     rimBand,
     exp((d - split) / (band * 0.55))) * facing;
-  float3 rgb = rim * 0.16 * fresnel + float3(rimBand * 0.05);
+  float3 rgb = rim * 0.30 * fresnel + float3(rimBand * 0.10);
+  // Inner refraction band: light bent through the lens edge,
+  // brightest just inside the rim, fading to black centre.
+  rgb += float3(exp(d / (band * 0.9)) * 0.10 * facing);
   // Specular: tight highlight where rim faces light, faint opposite.
   float spec = pow(max(dot(n, lightDir), 0.0), 22.0) * exp(d / (4.5 * density))
              + pow(max(dot(n, -lightDir), 0.0), 30.0) * exp(d / (4.0 * density)) * 0.30;
   // Crisp 1px specular edge line + darker separation edge just inside.
   float edgeLine = smoothstep(1.5 * density, 0.0, abs(d + 0.7 * density));
-  rgb += float3(spec * 0.85 + edgeLine * (0.10 + 0.38 * facing));
+  rgb += float3(spec * 1.15 + edgeLine * (0.16 + 0.55 * facing));
   // Top sheen, bottom inner shadow: thickness illusion.
-  rgb += float3(smoothstep(0.45, 0.0, coord.y / size.y) * 0.045 * (0.6 + 0.4 * fresnel));
+  rgb += float3(smoothstep(0.45, 0.0, coord.y / size.y) * 0.085 * (0.6 + 0.4 * fresnel));
   rgb -= float3(smoothstep(0.75, 1.0, coord.y / size.y) * 0.05);
   // Press: glass swells and rim brightens (Apple gel press).
   rgb *= (1.0 + press * 0.55) * intensity;
@@ -250,9 +253,11 @@ fun rememberGlassTime(): () -> Float {
         while (true) {
             val ms = withFrameMillis { it }
             if (GlassClock.driver == null) GlassClock.driver = token
-            if (GlassClock.driver === token && ms - last >= 33L) {
+            // Neutral glass shader is time-invariant (tilt drives
+            // the specular); snapping a 30fps clock only forced
+            // pointless redraws that read as shimmer/jitter.
+            if (GlassClock.driver === token && ms - last >= 1000L) {
                 last = ms
-                // Wrap hourly: float32 sin() phases degrade after days.
                 GlassClock.t.snapTo(((ms - t0) % 3_600_000L) / 1000f)
             }
         }

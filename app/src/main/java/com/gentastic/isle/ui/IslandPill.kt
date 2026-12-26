@@ -46,7 +46,8 @@ import kotlin.math.roundToInt
  * target >=80x64dp around visual shell (idle camera pill ~14dp inside
  * status-bar touch zone was untappable in v0.3). */
 @Composable fun IslandPill(state:IslandState,idleMode:String="camera",holeWDp:Float=18f,
- holeHDp:Float=18f,calibScale:Float=1f,maxWDp:Float=368f,calibShape:String="circle",glassBlur:Boolean=true){
+ holeHDp:Float=18f,calibScale:Float=1f,maxWDp:Float=368f,calibShape:String="circle",glassBlur:Boolean=true,
+ onGeometry:(Float,Float)->Unit={_,_->}){
  var displayed by remember{mutableStateOf(state)}
  // Previous presentation kept only while a morph runs, so expand /
  // collapse / minimal tier changes blur-morph icon+text exactly like
@@ -85,7 +86,7 @@ import kotlin.math.roundToInt
    if(expanded&&!targetExpanded)IslandStore.expanded.value=false
    if(minimal&&!targetMinimal)IslandStore.minimal.value=false
    morph.snapTo(0f)
-   morph.animateTo(1f,spring(dampingRatio=0.82f,stiffness=420f))
+   morph.animateTo(1f,spring(dampingRatio=0.82f,stiffness=300f))
    previous=null}}
  // Apple timing: expanded shrinks to compact after 5s untouched;
  // paused media compact shrinks to minimal (art only) after 15s;
@@ -126,11 +127,14 @@ import kotlin.math.roundToInt
  val big=displayed is IslandState.Search||shownExpanded||
   (displayed as? IslandState.Call)?.incoming==true||
   displayed is IslandState.Assistant||displayed is IslandState.Peek
- val spec=remember{spring<Dp>(dampingRatio=0.72f,stiffness=520f)}
- val bigSpec=remember{spring<Dp>(dampingRatio=0.85f,stiffness=380f)}
- val w by animateDpAsState(tw,if(big)bigSpec else spec,label="w")
- val h by animateDpAsState(th,if(big)bigSpec else spec,label="h")
- val radius by animateDpAsState(if(big)44.dp else th/2,if(big)bigSpec else spec,label="r")
+ // ONE spring for width/height/radius (Apple response ~0.42s,
+ // damping ~0.82). Switching specs when `big` flips mid-flight
+ // reset velocity and read as jitter; separate springs also let
+ // w/h/radius settle out of sync.
+ val spec=remember{spring<Dp>(dampingRatio=0.82f,stiffness=300f)}
+ val w by animateDpAsState(tw,spec,label="w")
+ val h by animateDpAsState(th,spec,label="h")
+ val radius by animateDpAsState(if(big)44.dp else th/2,spec,label="r")
  val shape=RoundedCornerShape(radius)
  // Realtime liquid glass in EVERY state (idle included) -- Gen:
  // "no actual realtime liquid glass yet" when it only ran on big
@@ -167,54 +171,73 @@ import kotlin.math.roundToInt
  // island = Spotlight/Search (from idle) or expand; long-press idle =
  // Search; swipe up on banner = dismiss. One unified pointer loop --
  // separate detectTap+detectDrag competed and swipes died (v0.6).
- fun onTap(){haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove);when{
+ val tapH by rememberUpdatedState(::onTapImpl)
+ fun onTapImpl(){haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove);when{
   minimal->IslandStore.minimal.value=false
   displayed is IslandState.Search->Unit // tapping card must not dismiss typing
   displayed is IslandState.Alert->IslandStore.dismissTransient()
   displayed is IslandState.Idle->Unit // Apple: idle tap does nothing
   expanded->Unit // controls inside handle taps
   else->openApp()}}
- fun onLongPress(){haptics.performHapticFeedback(HapticFeedbackType.LongPress);when{
+ val longH by rememberUpdatedState(::onLongPressImpl)
+ fun onLongPressImpl(){haptics.performHapticFeedback(HapticFeedbackType.LongPress);when{
   displayed is IslandState.Search->IslandStore.dismissTransient()
   expandable->IslandStore.expanded.value=!expanded
   displayed is IslandState.Idle->IslandStore.showTransient(IslandState.Search)
   else->Unit}}
- fun onSwipeDown(){haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove);when{
+ val downH by rememberUpdatedState(::onSwipeDownImpl)
+ fun onSwipeDownImpl(){haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove);when{
   displayed is IslandState.Search->Unit
   expandable&&!expanded->IslandStore.expanded.value=true
   else->IslandStore.showTransient(IslandState.Search)}}
- fun onSwipeUp(){haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+ val upH by rememberUpdatedState(::onSwipeUpImpl)
+ fun onSwipeUpImpl(){haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
   collapseOrDismiss()}
- fun onSwipeSide(dir:Int){haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove);when{
+ val sideH by rememberUpdatedState(::onSwipeSideImpl)
+ fun onSwipeSideImpl(dir:Int){haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove);when{
   displayed is IslandState.Peek||displayed is IslandState.Search||
    displayed is IslandState.Alert->IslandStore.dismissTransient()
   else->IslandStore.focusNext()}}
- val secRoom=if(secondary!=null&&!big)90.dp else 0.dp
+ val secRoomTarget=if(secondary!=null&&!big)90.dp else 0.dp
+ val secRoom by animateDpAsState(secRoomTarget,spec,label="sec")
+ // Window tracks the animated shell every frame (service side):
+ // the old grow-instantly/shrink-after-380ms window snapped around
+ // a springing shell and the top edge jumped hug<->big = jitter.
+ val geoCb by rememberUpdatedState(onGeometry)
+ LaunchedEffect(Unit){snapshotFlow{w.value+16f+secRoom.value to h.value+28f}
+  .collect{(gw,gh)->geoCb(gw,gh)}}
  Box(Modifier.width(w+16.dp+secRoom).height(h+28.dp)
-  .pointerInput(displayed::class,expanded,minimal){
+  // Keyed Unit: keying by expanded/minimal restarted the gesture
+  // loop the moment a swipe flipped state, killing open/close.
+  // Handlers read current state via the flows/composition values
+  // captured fresh each recomposition through rememberUpdatedState.
+  .pointerInput(Unit){
    val swipePx=22.dp.toPx();val slop=10.dp.toPx()
    awaitPointerEventScope{while(true){
     val down=awaitPointerEvent().changes.firstOrNull{it.pressed}?:continue
     pressed=true;lastTouch=System.currentTimeMillis()
     val startPos=down.position;val startTime=down.uptimeMillis
     var fired=false;var longFired=false
+    val longAt=System.currentTimeMillis()+340
     while(true){
-     val ev=withTimeoutOrNull(420){
+     val ev=withTimeoutOrNull(
+      if(fired||longFired)Long.MAX_VALUE
+      else (longAt-System.currentTimeMillis()).coerceAtLeast(1)){
       awaitPointerEvent() }
      if(ev==null){ // held still -> long press
-      if(!fired&&!longFired){longFired=true;onLongPress()}
+      if(!fired&&!longFired){longFired=true;longH()}
       val up=awaitPointerEvent()
       if(up.changes.none{it.pressed})break else continue}
      val ch=ev.changes.firstOrNull()?:break
      val dx=ch.position.x-startPos.x;val dy=ch.position.y-startPos.y
      if(!fired&&!longFired){
       when{
-       dy>swipePx&&abs(dy)>abs(dx)->{fired=true;onSwipeDown()}
-       dy<-swipePx&&abs(dy)>abs(dx)->{fired=true;onSwipeUp()}
-       abs(dx)>swipePx*1.4f&&abs(dx)>abs(dy)->{fired=true;onSwipeSide(if(dx<0)-1 else 1)}}}
+       dy>swipePx&&abs(dy)>abs(dx)->{fired=true;downH()}
+       dy<-swipePx&&abs(dy)>abs(dx)->{fired=true;upH()}
+       abs(dx)>swipePx*1.4f&&abs(dx)>abs(dy)->{fired=true;sideH(if(dx<0)-1 else 1)}}}
      if(!ch.pressed){
       if(!fired&&!longFired&&abs(dx)<slop&&abs(dy)<slop&&
-       ch.uptimeMillis-startTime<420)onTap()
+       ch.uptimeMillis-startTime<340)tapH()
       break}}
     pressed=false}}},
   contentAlignment=Alignment.Center){
@@ -227,12 +250,16 @@ import kotlin.math.roundToInt
    // Search + real cross-window blur: translucent shell so the
    // blurred actual backdrop shows through the glass. Every other
    // state (and blur-off devices): Apple black opaque.
-   .background(Color.Black.copy(alpha=
-    if(displayed is IslandState.Search&&glassBlur&&crossBlur)0.52f else 1f))
+   .background(Color.Black.copy(alpha=when{
+    displayed is IslandState.Search&&glassBlur&&crossBlur->0.52f
+    // Samsung cross-blur OFF: still glass, not a black slab --
+    // backdrop shows through dimmed (no blur available to us).
+    displayed is IslandState.Search->0.84f
+    else->1f}))
   shell=shell.liquidGlass(time=glassTime,radiusDp=radius.value,
-   intensity=when{displayed is IslandState.Search->0.9f;big->0.75f
-    displayed is IslandState.Peek||displayed is IslandState.Alert->0.5f
-    displayed is IslandState.Idle->0.25f;else->0.4f},
+   intensity=when{displayed is IslandState.Search->1.25f;big->1.1f
+    displayed is IslandState.Peek||displayed is IslandState.Alert->0.8f
+    displayed is IslandState.Idle->0.5f;else->0.75f},
    shape=shape,press=if(pressed)1f else 0f)
   // Offset by half the bubble+gap so the PRIMARY shell stays centred
   // on the camera hole; the minimal bubble detaches to its right
@@ -248,8 +275,10 @@ import kotlin.math.roundToInt
     Content(displayed,shownExpanded,true,shownMinimal,holeGuardDp)}}
   // Apple minimal: second activity as detached circular bubble.
   secondary?.takeIf{!big}?.let{sec->
-   Box(Modifier.size(37.dp).clip(CircleShape).background(Color.Black)
-    .liquidGlass(time=glassTime,radiusDp=50f,intensity=0.4f,
+   Box(Modifier.height(37.dp)
+    .width(if(sec is IslandState.Timer)62.dp else 37.dp)
+    .clip(RoundedCornerShape(50)).background(Color.Black)
+    .liquidGlass(time=glassTime,radiusDp=50f,intensity=0.75f,
      shape=RoundedCornerShape(50))
     .clickable(interactionSource=remember{MutableInteractionSource()},
      indication=null){IslandStore.focusNext()},
@@ -265,7 +294,7 @@ import kotlin.math.roundToInt
  content:@Composable ()->Unit){
  val blurDp by remember(morph,incoming){derivedStateOf{
   val p=morph.value.coerceIn(0f,1f)
-  val b=if(incoming)(1f-p)*12f else p*12f
+  val b=if(incoming)(1f-p)*8f else p*8f
   (b*2f).roundToInt()/2f}}
  var m:Modifier=Modifier.fillMaxSize().graphicsLayer{
   val p=morph.value.coerceIn(0f,1f)

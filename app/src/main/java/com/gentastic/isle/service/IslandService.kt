@@ -75,7 +75,8 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
  private fun mirrorJob(){
   val scope=kotlinx.coroutines.CoroutineScope(
    kotlinx.coroutines.Dispatchers.Main)
-  scope.launch{IslandStore.state.collect{s->
+  scope.launch{IslandStore.primary.collect{prim->
+   val s:IslandState=prim?:IslandState.Idle
    val (title,text,cat)=when(s){
     is IslandState.Media->Triple(s.title.ifBlank{"Now playing"},
      s.artist,Notification.CATEGORY_TRANSPORT)
@@ -86,12 +87,23 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
      else "Ongoing call",Notification.CATEGORY_CALL)
     is IslandState.Live->Triple(s.title,s.text,Notification.CATEGORY_STATUS)
     else->Triple("Isle","Dynamic island",Notification.CATEGORY_SERVICE)}
-   val n=NotificationCompat.Builder(this@IslandService,"isle")
+   // Separate mirror (id 2, default-importance channel): the FGS
+   // notification on a LOW channel is invisible to Now Bar.
+   // Timer mirrors as a real countdown chronometer so lockscreen/
+   // Now Bar ticks like Apple's Live Activity; media/call/live
+   // mirror title+text. Overlay itself cannot draw under the
+   // keyguard -- this notification IS the lockscreen island.
+   val b=NotificationCompat.Builder(this@IslandService,"isle-live")
     .setContentTitle(title).setContentText(text).setCategory(cat)
     .setSmallIcon(android.R.drawable.ic_dialog_info)
     .setOngoing(s !is IslandState.Idle).setOnlyAlertOnce(true)
-    .setVisibility(NotificationCompat.VISIBILITY_PUBLIC).build()
-   try{getSystemService(NotificationManager::class.java).notify(1,n)}
+    .setShowWhen(false)
+    .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+   if(s is IslandState.Timer)b.setWhen(s.endsAtMs)
+    .setUsesChronometer(true).setChronometerCountDown(true)
+    .setShowWhen(true)
+   try{val nm=getSystemService(NotificationManager::class.java)
+    if(s is IslandState.Idle)nm.cancel(2) else nm.notify(2,b.build())}
    catch(e:Exception){}}}}
  private val battery=object:BroadcastReceiver(){override fun onReceive(c:Context,i:Intent){
   val plugged=i.getIntExtra(BatteryManager.EXTRA_PLUGGED,0)!=0
@@ -108,6 +120,9 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
   lifecycleRegistry.currentState=Lifecycle.State.CREATED
   val ch=NotificationChannel("isle","Isle",NotificationManager.IMPORTANCE_LOW)
   getSystemService(NotificationManager::class.java).createNotificationChannel(ch)
+  getSystemService(NotificationManager::class.java).createNotificationChannel(
+   NotificationChannel("isle-live","Isle live activity",
+    NotificationManager.IMPORTANCE_DEFAULT).apply{setShowBadge(false)})
   val notif=NotificationCompat.Builder(this,"isle").setContentTitle("Isle")
    .setSmallIcon(android.R.drawable.ic_dialog_info).build()
   if(Build.VERSION.SDK_INT>=34)startForeground(1,notif,ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
@@ -208,41 +223,33 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     // mode / calibration changes in the app apply to the live island
     // without waiting for a state change.
     var prefTick by remember{mutableStateOf(0)}
-    LaunchedEffect(Unit){while(true){delay(1000);prefTick++}}
+    LaunchedEffect(Unit){var last=""
+     while(true){delay(1000)
+      val snap=listOf(prefs.idleMode,prefs.glassBlur,prefs.calibShape,
+       prefs.calibX(""),prefs.calibY(""),prefs.calibScale("")).joinToString()
+      if(snap!=last){last=snap;prefTick++}}}
     @Suppress("UNUSED_EXPRESSION") prefTick
     val key=cut?.let{"_${it.displayId}_${it.rotation}"}?: ""
     val anchor=(cut?.anchorOffsetFromCenterDp?:0f)+prefs.calibX(key)
     val centerY=(cut?.centerYDp?:18f)+prefs.calibY(key)
     val holeW=cut?.widthDp?:18f;val holeH=cut?.heightDp?:18f
     val scale=prefs.calibScale(key)
-    val (pw,ph)=presetDp(s,expanded,minimal,prefs,holeW,holeH,scale,maxW)
-    val hug=s is IslandState.Idle||((s is IslandState.Media||
-     s is IslandState.Timer||s is IslandState.Live)&&!expanded)||
-     (s as? IslandState.Call)?.incoming==false
     // Window = visual island + 12dp touch pad ONLY. Anything outside
     // falls through to the app below (FLAG_NOT_TOUCH_MODAL); the old
     // 80x64dp minimum + 170dp idle pill ate taps near the top of apps.
     // Shrink delayed so the morph isn't clipped.
     val glassBlur=prefs.glassBlur
-    LaunchedEffect(s,expanded,minimal,anchor,centerY,glassBlur){
-     // 90 = bubble+gap on BOTH sides so primary stays centred on hole.
-     val secRoom=if(IslandStore.secondary.value!=null&&ph<60f)90f else 0f
-     val targetW=((pw+16f+secRoom)*density).roundToInt()
-     val targetH=((ph+28f)*density).roundToInt()
-     val targetX=if(hug)(anchor*density).roundToInt() else 0
-     val targetY=if(hug)maxOf(0f,centerY-(ph+28f)/2f)
-      else maxOf(4f,centerY-24f)
-     val growing=targetW>params.width||targetH>params.height
-     if(!growing)delay(380)
-     params.width=targetW;params.height=targetH;params.x=targetX
-     params.y=(targetY*density).roundToInt()
+    // Window follows the shell's animated size every frame, top
+    // edge pinned to the camera hole (Apple: island grows out of
+    // the camera, top never moves). Old code jumped the window to
+    // target instantly, delayed shrink 380ms, and moved y between
+    // hug/big anchors -- three separate snaps = jittery morph.
+    val geoState=remember{mutableStateOf(0f to 0f)}
+    LaunchedEffect(s,glassBlur,anchor,centerY){
+     // Flags/blur only change with state; size arrives via callback.
      params.flags=if(s is IslandState.Search)
       params.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
      else params.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-     // Spotlight tier: real SurfaceFlinger blur of the actual
-     // backdrop + dim, only while Search is open and the device
-     // has cross-window blur enabled (often off on Samsung --
-     // then this is a no-op and the black shell is the design).
      val blurOn=s is IslandState.Search&&glassBlur&&
       GlassState.crossBlur.value
      if(blurOn){params.flags=params.flags or
@@ -254,9 +261,22 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
        WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv() and
        WindowManager.LayoutParams.FLAG_DIM_BEHIND.inv()
       params.setBlurBehindRadius(0);params.dimAmount=0f}
+     params.x=(anchor*density).roundToInt()
+     // Shell top = centreY-18.5dp; 14dp of the window is top pad.
+     params.y=maxOf(0f,(centerY-32.5f)*density).roundToInt()
+     val (gw,gh)=geoState.value
+     if(gw>0f){params.width=(gw*density).roundToInt()
+      params.height=(gh*density).roundToInt()}
      try{wm.updateViewLayout(view,params)}catch(e:Exception){}}
     Box(Modifier.fillMaxSize(),contentAlignment=Alignment.TopCenter){
-     IslandPill(s,prefs.idleMode,holeW,holeH,scale,maxW,prefs.calibShape,prefs.glassBlur)}
+     IslandPill(s,prefs.idleMode,holeW,holeH,scale,maxW,prefs.calibShape,
+      prefs.glassBlur){gw,gh->
+      geoState.value=gw to gh
+      val nw=(gw*density).roundToInt();val nh=(gh*density).roundToInt()
+      if(kotlin.math.abs(nw-params.width)>=2||
+       kotlin.math.abs(nh-params.height)>=2){
+       params.width=nw;params.height=nh
+       try{wm.updateViewLayout(view,params)}catch(e:Exception){}}}}
     LaunchedEffect(s){if(s is IslandState.Idle)media?.refresh()}}}
   if(android.provider.Settings.canDrawOverlays(this))
    try{wm.addView(view,params);attached=true}catch(e:Exception){attached=false}}
