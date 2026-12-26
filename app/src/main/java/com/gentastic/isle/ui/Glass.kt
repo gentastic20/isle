@@ -425,29 +425,29 @@ fun Modifier.scrollEdgeBlur(
             // Eased multi-stop ramp (not a linear fade): blur
             // stays near-full at the edge, then dissolves.
             val mask = Brush.verticalGradient(
-                *(if (top) listOf(
+                *(if (top) arrayOf(
                     0f to Color.Black.copy(alpha = i),
                     0.35f to Color.Black.copy(alpha = i * 0.82f),
                     0.65f to Color.Black.copy(alpha = i * 0.42f),
                     0.88f to Color.Black.copy(alpha = i * 0.12f),
                     1f to Color.Transparent,
-                ) else listOf(
+                ) else arrayOf(
                     0f to Color.Transparent,
                     0.12f to Color.Black.copy(alpha = i * 0.12f),
                     0.35f to Color.Black.copy(alpha = i * 0.42f),
                     0.65f to Color.Black.copy(alpha = i * 0.82f),
                     1f to Color.Black.copy(alpha = i),
-                )).toTypedArray()
+                ))
             )
             drawRect(brush = mask, blendMode = BlendMode.DstIn)
             val tint = Brush.verticalGradient(
-                *(if (top) listOf(
+                *(if (top) arrayOf(
                     0f to Color.Black.copy(alpha = 0.30f * i),
                     1f to Color.Transparent,
-                ) else listOf(
+                ) else arrayOf(
                     0f to Color.Transparent,
                     1f to Color.Black.copy(alpha = 0.30f * i),
-                )).toTypedArray()
+                ))
             )
             drawRect(brush = tint)
         }
@@ -465,12 +465,11 @@ fun Modifier.scrollEdgeBlur(
         // mask above still shapes it, so it stays soft.
         masked.drawBehind {
             drawRect(
-                Brush.verticalGradient(
-                    if (top) listOf(
+                Brush.verticalGradient(colorStops = *if (top) arrayOf(
                         0f to Color.Black.copy(alpha = 0.9f),
                         0.55f to Color.Black.copy(alpha = 0.55f),
                         1f to Color.Transparent)
-                    else listOf(
+                    else arrayOf(
                         0f to Color.Transparent,
                         0.45f to Color.Black.copy(alpha = 0.55f),
                         1f to Color.Black.copy(alpha = 0.9f))
