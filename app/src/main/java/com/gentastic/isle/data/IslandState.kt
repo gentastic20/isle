@@ -61,8 +61,7 @@ object IslandStore{
  val state=MutableStateFlow<IslandState>(IslandState.Idle)
  /** Second activity, shown as Apple's detached minimal bubble. */
  val secondary=MutableStateFlow<IslandState?>(null)
- /** Highest-priority activity (lockscreen/Now Bar mirror source;
-  * transients never overwrite it). */
+ /** Highest-priority activity (transients never overwrite it). */
  val primary=MutableStateFlow<IslandState?>(null)
  val expanded=MutableStateFlow(false)
  val minimal=MutableStateFlow(false)

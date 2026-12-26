@@ -18,7 +18,6 @@ import androidx.savedstate.*
 import com.gentastic.isle.data.*
 import com.gentastic.isle.ui.IslandPill
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import android.media.AudioManager
 import java.util.function.Consumer
 import kotlin.math.roundToInt
@@ -44,7 +43,6 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
  private var torchCb:CameraManager.TorchCallback?=null
  private var lastRinger=-1
  private var blurListener:Consumer<Boolean>?=null
- private var mirrorJobRef:kotlinx.coroutines.Job?=null
  private var overlayParams:WindowManager.LayoutParams?=null
  // Apple transient glyphs: lock/unlock (Face ID), silent/DND, low battery.
  private val systemEvents=object:BroadcastReceiver(){
@@ -56,16 +54,10 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     Handler(Looper.getMainLooper()).postDelayed(
      {IslandStore.dismissTransient(a)},ms)}
    when(i.action){
-    // Lock: KEEP the mirror posted -- it IS the lockscreen / Now Bar
-    // island. Re-post so it is fresh going under the keyguard.
-    Intent.ACTION_SCREEN_OFF->{postMirror(IslandStore.primary.value)
-     flash(IslandState.Alert("Locked","","🔒"),1600)}
+    Intent.ACTION_SCREEN_OFF->flash(IslandState.Alert("Locked","","🔒"),1600)
     // Unlock: media sessions and the overlay can both go stale
-    // under the keyguard. Refresh media, re-attach the overlay if
-    // it detached, and FORCE-repost the mirror even when the
-    // primary activity is unchanged (StateFlow would not re-emit).
+    // under the keyguard -- refresh media, re-attach the overlay.
     Intent.ACTION_USER_PRESENT->{media?.refresh();ensureOverlay()
-     postMirror(IslandStore.primary.value)
      flash(IslandState.Alert("Unlocked","","🔓"),1600)}
     Intent.ACTION_BATTERY_LOW->flash(IslandState.Alert("Low battery","","🪫"),4000)
     AudioManager.RINGER_MODE_CHANGED_ACTION->{
@@ -80,51 +72,6 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
       .currentInterruptionFilter
      if(f!=NotificationManager.INTERRUPTION_FILTER_ALL)
       flash(IslandState.Alert("Do Not Disturb","","🌙"))}}}}
- /** Lockscreen / Now Bar mirror: overlay is invisible under keyguard
-  * (platform wall), so the FGS notification carries the primary Live
-  * Activity -- Samsung shows it in Now Bar / lock screen / AOD. */
- private fun mirrorJob(){
-  // Cancelled in onDestroy -- an unscoped collect kept posting
-  // mirror notifications (and leaking the service) after destroy.
-  mirrorJobRef?.cancel()
-  val scope=kotlinx.coroutines.CoroutineScope(
-   kotlinx.coroutines.Dispatchers.Main)
-  mirrorJobRef=scope.launch{IslandStore.primary.collect{prim->postMirror(prim)}}}
- /** Post (or cancel) the lockscreen mirror for [prim]. Called on
-  * every primary change AND directly on lock/unlock/start, so an
-  * unchanged primary still re-posts after unlock -- collect alone
-  * would never re-emit an equal value. */
- private fun postMirror(prim:IslandState?){
-   val s:IslandState=prim?:IslandState.Idle
-   val (title,text,cat)=when(s){
-    is IslandState.Media->Triple(s.title.ifBlank{"Now playing"},
-     s.artist,Notification.CATEGORY_TRANSPORT)
-    is IslandState.Timer->Triple("Timer",
-     if(s.paused)"Paused" else "Ends "+
-      java.text.SimpleDateFormat("h:mm a",java.util.Locale.US)
-       .format(java.util.Date(s.endsAtMs)),Notification.CATEGORY_ALARM)
-    is IslandState.Call->Triple(s.name,if(s.incoming)"Incoming call"
-     else "Ongoing call",Notification.CATEGORY_CALL)
-    is IslandState.Live->Triple(s.title,s.text,Notification.CATEGORY_STATUS)
-    else->Triple("Isle","Dynamic island",Notification.CATEGORY_SERVICE)}
-   // Separate mirror (id 2, default-importance channel): the FGS
-   // notification on a LOW channel is invisible to Now Bar.
-   // Timer mirrors as a real countdown chronometer so lockscreen/
-   // Now Bar ticks like Apple's Live Activity; media/call/live
-   // mirror title+text. Overlay itself cannot draw under the
-   // keyguard -- this notification IS the lockscreen island.
-   val b=NotificationCompat.Builder(this@IslandService,"isle-live")
-    .setContentTitle(title).setContentText(text).setCategory(cat)
-    .setSmallIcon(android.R.drawable.ic_dialog_info)
-    .setOngoing(s !is IslandState.Idle).setOnlyAlertOnce(true)
-    .setColorized(false).setShowWhen(false)
-    .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-   if(s is IslandState.Timer&&!s.paused)b.setWhen(s.endsAtMs)
-    .setUsesChronometer(true).setChronometerCountDown(true)
-    .setShowWhen(true)
-   try{val nm=getSystemService(NotificationManager::class.java)
-    if(s is IslandState.Idle)nm.cancel(2) else nm.notify(2,b.build())}
-   catch(e:Exception){}}
  private val battery=object:BroadcastReceiver(){override fun onReceive(c:Context,i:Intent){
   val plugged=i.getIntExtra(BatteryManager.EXTRA_PLUGGED,0)!=0
   val prev=wasPlugged;wasPlugged=plugged
@@ -138,13 +85,32 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
    IslandStore.dismissTransient(cur)}}
  override fun onCreate(){super.onCreate();savedStateController.performRestore(null)
   lifecycleRegistry.currentState=Lifecycle.State.CREATED
-  val ch=NotificationChannel("isle","Isle",NotificationManager.IMPORTANCE_LOW)
-  getSystemService(NotificationManager::class.java).createNotificationChannel(ch)
-  getSystemService(NotificationManager::class.java).createNotificationChannel(
-   NotificationChannel("isle-live","Isle live activity",
-    NotificationManager.IMPORTANCE_DEFAULT).apply{setShowBadge(false)})
-  val notif=NotificationCompat.Builder(this,"isle").setContentTitle("Isle")
-   .setSmallIcon(android.R.drawable.ic_dialog_info).build()
+  // ONE silent notification, total: the foreground-service one
+  // Android requires. No live-activity mirror (id 2, default
+  // importance, reposted on every activity/lock/unlock) -- Gen's
+  // shade filled with Isle entries duplicating what the source
+  // apps already post themselves (Samsung Now Bar shows their
+  // timer/media anyway). cancelAll + deleting the old channels
+  // clears stale Isle notifications left by older builds; a new
+  // channel id is required because an existing channel's
+  // importance cannot be lowered programmatically.
+  val nm=getSystemService(NotificationManager::class.java)
+  try{nm.cancelAll()}catch(e:Exception){}
+  try{nm.deleteNotificationChannel("isle")}catch(e:Exception){}
+  try{nm.deleteNotificationChannel("isle-live")}catch(e:Exception){}
+  nm.createNotificationChannel(NotificationChannel("isle-service",
+   "Isle",NotificationManager.IMPORTANCE_MIN).apply{
+   description="Keeps the island running";setShowBadge(false)
+   setSound(null,null);enableVibration(false)
+   lockscreenVisibility=Notification.VISIBILITY_SECRET})
+  val notif=NotificationCompat.Builder(this,"isle-service")
+   .setContentTitle("Isle").setContentText("Dynamic island is on")
+   .setSmallIcon(android.R.drawable.ic_dialog_info)
+   .setOngoing(true).setSilent(true).setOnlyAlertOnce(true)
+   .setPriority(NotificationCompat.PRIORITY_MIN)
+   .setCategory(NotificationCompat.CATEGORY_SERVICE)
+   .setVisibility(NotificationCompat.VISIBILITY_SECRET)
+   .setShowWhen(false).setLocalOnly(true).build()
   if(Build.VERSION.SDK_INT>=34)startForeground(1,notif,ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
   else startForeground(1,notif)
   registerReceiver(battery,IntentFilter(Intent.ACTION_BATTERY_CHANGED))
@@ -153,7 +119,6 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
    addAction(AudioManager.RINGER_MODE_CHANGED_ACTION)
    addAction(NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED)
    addAction(Intent.ACTION_BATTERY_LOW)})
-  mirrorJob()
   val cam=getSystemService(CameraManager::class.java)
   torchCb=object:CameraManager.TorchCallback(){
    override fun onTorchModeChanged(id:String,enabled:Boolean){
@@ -328,13 +293,13 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
   if(view?.parent==null)attached=false
   if(!attached)showOverlay()}
  // Re-start (app launch / boot / listener connect / Start button):
- // recover the overlay, refresh media (sessions go stale while the
- // service sits idle/locked), and force-repost the mirror.
+ // recover the overlay and refresh media (sessions go stale while
+ // the service sits idle/locked).
  override fun onStartCommand(i:Intent?,flags:Int,startId:Int):Int{
   if(!Prefs(this).enabled){stopSelf();return START_NOT_STICKY}
-  ensureOverlay();media?.refresh();postMirror(IslandStore.primary.value)
+  ensureOverlay();media?.refresh()
   return START_STICKY}
- override fun onDestroy(){attached=false;mirrorJobRef?.cancel()
+ override fun onDestroy(){attached=false
   viewModelStore.clear()
   view?.let{try{getSystemService(WindowManager::class.java).removeView(it)}catch(e:Exception){}}
   media?.stop();media=null
