@@ -518,16 +518,17 @@ fun IosSegmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit) 
  * press response (slight squash + surface brightens under the
  * finger, spring back on release).
  *
- * Why not drawBackdrop here like the tab bar: these buttons sit
- * INSIDE the scrolling column that is recorded as the tab bar's
- * backdrop, so refracting that same layer from within itself would
- * be circular. It also would not change a pixel -- behind an in-flow
- * button is only the flat grouped-card / black background, and
- * refracting a flat colour is the flat colour. The surface recipe
- * (white ~0.14 fill, matching the tab-bar blob Gen called extremely
- * good) is therefore visually identical, with zero shader cost.
- * True refraction stays where content actually passes behind glass:
- * the floating tab bar and its blob.
+ * True glass optics, not a flat grey pill (Gen: "Not liquid glass
+ * button? Fix it"): the AGSL liquidGlass rim (SDF lens band,
+ * fresnel, specular edge line, chromatic dispersion, diagonal
+ * sheen) paints over a translucent surface fill, exactly like
+ * GlassCard. drawBackdrop refraction is not usable here -- these
+ * buttons sit INSIDE the scrolling column recorded as the tab
+ * bar's backdrop, so sampling that layer from within itself would
+ * be circular, and behind an in-flow button is only flat card /
+ * black anyway. The rim shader is what makes surface glass read
+ * as glass over a flat surface; the tab bar keeps true refraction
+ * where content actually passes behind it.
  */
 @Composable
 private fun SurfaceLiquidButton(
@@ -542,30 +543,44 @@ private fun SurfaceLiquidButton(
     val pressed by interaction.collectIsPressedAsState()
     val press by animateFloatAsState(if (pressed && enabled) 1f else 0f,
         spring(dampingRatio = 0.65f, stiffness = 500f), label = "liquidPress")
-    // Surface fill: primary a touch brighter than secondary, both
-    // clear/untinted; press lifts the whole surface like iOS 26.
-    val top = (if (primary) 0.22f else 0.15f) + press * 0.10f
-    val mid = (if (primary) 0.13f else 0.09f) + press * 0.08f
-    val bottom = (if (primary) 0.08f else 0.05f) + press * 0.06f
+    // Surface fill: clear/untinted, translucent enough that the
+    // card shows through, with a specular wash under the top edge
+    // and a deeper base -- the thickness illusion. Press lifts
+    // the whole surface and swells the capsule like iOS 26 gel.
+    val top = (if (primary) 0.30f else 0.24f) + press * 0.12f
+    val mid = (if (primary) 0.16f else 0.12f) + press * 0.09f
+    val bottom = (if (primary) 0.10f else 0.07f) + press * 0.07f
+    val shape = RoundedCornerShape(percent = 50)
     Box(
         Modifier.fillMaxWidth().height(height)
             .graphicsLayer {
-                val s = 1f - press * 0.02f
+                val s = 1f + press * 0.025f
                 scaleX = s; scaleY = s
             }
-            .shadow(6.dp, CircleShape)
-            .clip(CircleShape)
+            .shadow(10.dp, shape, clip = false,
+                ambientColor = Color.Black.copy(alpha = 0.5f),
+                spotColor = Color.Black.copy(alpha = 0.5f))
+            .clip(shape)
             .background(
-                if (enabled) Brush.verticalGradient(listOf(
-                    Color.White.copy(alpha = top),
-                    Color.White.copy(alpha = mid),
-                    Color.White.copy(alpha = bottom)))
+                if (enabled) Brush.verticalGradient(
+                    0f to Color.White.copy(alpha = top),
+                    0.38f to Color.White.copy(alpha = mid),
+                    1f to Color.White.copy(alpha = bottom))
                 else Brush.verticalGradient(listOf(
-                    Color.White.copy(alpha = 0.06f),
-                    Color.White.copy(alpha = 0.04f))))
-            .border(0.5.dp,
-                Color.White.copy(alpha = if (enabled) 0.22f + press * 0.13f else 0.10f),
-                CircleShape)
+                    Color.White.copy(alpha = 0.08f),
+                    Color.White.copy(alpha = 0.05f))))
+            // The actual glass: AGSL SDF rim, fresnel, specular
+            // edge, dispersion, sheen; press widens/brightens it.
+            .liquidGlass(
+                time = rememberGlassTime(), radiusDp = 50f,
+                intensity = if (enabled) 1.15f else 0.45f,
+                shape = shape, press = press)
+            .border(1.dp,
+                Brush.verticalGradient(listOf(
+                    Color.White.copy(alpha = if (enabled) 0.75f + press * 0.25f else 0.25f),
+                    Color.White.copy(alpha = if (enabled) 0.16f else 0.08f),
+                    Color.White.copy(alpha = if (enabled) 0.42f else 0.14f))),
+                shape)
             .clickable(
                 interactionSource = interaction,
                 indication = null, enabled = enabled, onClick = onClick),
