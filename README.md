@@ -5,6 +5,12 @@ A liquid-glass dynamic island for Android — media, calls, charging, flashlight
 > Screenshots / screen recordings: coming with v0.1 test build on Galaxy S24.
 
 ## Features
+- v0.5: Apple auto-collapse tiers (expanded -> compact -> minimal),
+  touch pass-through outside the island, horizontal camera-fit idle,
+  updater Download/Install always visible; tap expand/collapse and
+  tier changes blur-morph icon+text (spring cross-blur), perf pass:
+  one blur layer instead of two stacked, glass clock/shader only
+  while expanded, equalizer + morph in draw phase
 - v0.3: auto-update from GitHub Releases + Updates tab, app logo,
   Apple-like liquid-glass app design, black camera-fit idle (or normal
   Dynamic Island size), long-press Search-or-Ask glass card, Siri-blob

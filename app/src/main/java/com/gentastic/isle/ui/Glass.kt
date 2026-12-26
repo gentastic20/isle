@@ -120,9 +120,10 @@ half4 main(float2 coord){
  * (and clip) in the modifier chain; it paints only the rim/glow, so
  * content drawn later stays crisp.
  *
- * @param time monotonic seconds; drives the orbiting specular, the
- *   travelling glint and the refraction-ring motion. Pass a frame-clock
- *   value for continuous motion, or a fixed value for a static rim.
+ * @param time provider of monotonic seconds; drives the orbiting
+ *   specular, travelling glint and refraction-ring motion. Read
+ *   inside drawBehind, so a frame-clock value invalidates drawing
+ *   only, never composition.
  * @param radiusDp corner radius matching [shape] in dp; values larger
  *   than half the smaller side clamp, so 50f suits a pill.
  * @param intensity overall strength, 1f nominal (clamped to 0..2).
@@ -132,7 +133,7 @@ half4 main(float2 coord){
  */
 @Composable
 fun Modifier.liquidGlass(
-    time: Float,
+    time: () -> Float,
     radiusDp: Float,
     intensity: Float = 1f,
     shape: RoundedCornerShape,
@@ -156,7 +157,7 @@ fun Modifier.liquidGlass(
     val brush = remember(shader) { ShaderBrush(shader) }
     return this.drawBehind {
         shader.setFloatUniform("size", size.width, size.height)
-        shader.setFloatUniform("time", time)
+        shader.setFloatUniform("time", time())
         shader.setFloatUniform("radius", radiusDp * density)
         shader.setFloatUniform("intensity", strength)
         shader.setFloatUniform("density", density)

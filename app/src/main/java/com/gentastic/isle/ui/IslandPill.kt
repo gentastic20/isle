@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.*
 import com.gentastic.isle.data.*
 import kotlinx.coroutines.*
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /** iOS behaviour: tap expand/collapse, long-press Search, swipe up
  * dismiss/collapse, swipe down expand, sideways track skip. Gesture
@@ -46,19 +47,44 @@ import kotlin.math.abs
 @Composable fun IslandPill(state:IslandState,idleMode:String="camera",holeWDp:Float=18f,
  holeHDp:Float=18f,calibScale:Float=1f,maxWDp:Float=368f,calibShape:String="circle"){
  var displayed by remember{mutableStateOf(state)}
- var previous by remember{mutableStateOf<IslandState?>(null)}
+ // Previous presentation kept only while a morph runs, so expand /
+ // collapse / minimal tier changes blur-morph icon+text exactly like
+ // a state change (Apple cross-blurs both ways; before, tap-expand
+ // swapped content instantly inside the resizing shell).
+ var previous by remember{mutableStateOf<Triple<IslandState,Boolean,Boolean>?>(null)}
+ var shownExpanded by remember{mutableStateOf(false)}
+ var shownMinimal by remember{mutableStateOf(false)}
  val morph=remember{Animatable(1f)}
  val expanded by IslandStore.expanded.collectAsState()
  val minimal by IslandStore.minimal.collectAsState()
  var lastTouch by remember{mutableLongStateOf(0L)}
  val haptics=LocalHapticFeedback.current
- LaunchedEffect(state){
-  if(displayed::class==state::class){displayed=state;previous=null;morph.snapTo(1f)
-   if(state is IslandState.Media&&state.playing)IslandStore.minimal.value=false}
-  else{previous=displayed;displayed=state;IslandStore.minimal.value=false
-   if(state !is IslandState.Media&&state !is IslandState.Peek&&state !is IslandState.Timer)
-    IslandStore.expanded.value=false
-   morph.snapTo(0f);morph.animateTo(1f,tween(320,easing=FastOutSlowInEasing));previous=null}}
+ // Data refresh in its own effect: keying the morph effect by the
+ // state object would cancel a running blur morph on any same-class
+ // update (e.g. media position) and strand the previous layer.
+ LaunchedEffect(state){if(displayed::class==state::class){displayed=state
+  if(state is IslandState.Media&&state.playing&&IslandStore.minimal.value)
+   IslandStore.minimal.value=false}}
+ LaunchedEffect(state::class,expanded,minimal){
+  val targetExpanded=expanded&&(state is IslandState.Media||
+   state is IslandState.Peek||state is IslandState.Timer)
+  val targetMinimal=minimal&&!targetExpanded&&
+   (state is IslandState.Media||state is IslandState.Timer)
+  if(displayed::class==state::class&&shownExpanded==targetExpanded&&
+   shownMinimal==targetMinimal){
+   // Same presentation: refresh data only. Never snap morph here --
+   // this branch also runs when we force expanded/minimal=false
+   // mid-morph, and snapping would kill the running blur crossfade.
+   displayed=state
+   if(state is IslandState.Media&&state.playing&&minimal)
+    IslandStore.minimal.value=false}
+  else{previous=Triple(displayed,shownExpanded,shownMinimal)
+   displayed=state;shownExpanded=targetExpanded;shownMinimal=targetMinimal
+   if(expanded&&!targetExpanded)IslandStore.expanded.value=false
+   if(minimal&&!targetMinimal)IslandStore.minimal.value=false
+   morph.snapTo(0f)
+   morph.animateTo(1f,spring(dampingRatio=0.82f,stiffness=420f))
+   previous=null}}
  // Apple timing: expanded shrinks to compact after 5s untouched;
  // paused media compact shrinks to minimal (art only) after 15s;
  // timer compact to minimal (icon only) after 30s. Playing media and
@@ -78,14 +104,14 @@ import kotlin.math.abs
    else{val d=(minOf(holeWDp,holeHDp)*calibScale).dp.coerceIn(12.dp,26.dp)
     if(calibShape=="capsule")(d*1.7f) to d else d to d}
   is IslandState.Search->368.dp to 384.dp
-  is IslandState.Media->when{expanded->368.dp to 168.dp;minimal->64.dp to 37.dp;else->156.dp to 37.dp}
-  is IslandState.Timer->when{expanded->368.dp to 128.dp;minimal->56.dp to 37.dp;else->144.dp to 37.dp}
+  is IslandState.Media->when{shownExpanded->368.dp to 168.dp;shownMinimal->64.dp to 37.dp;else->156.dp to 37.dp}
+  is IslandState.Timer->when{shownExpanded->368.dp to 128.dp;shownMinimal->56.dp to 37.dp;else->144.dp to 37.dp}
   is IslandState.Call->368.dp to 120.dp
   is IslandState.Assistant->368.dp to 140.dp
-  is IslandState.Peek->if(expanded)368.dp to 132.dp else 320.dp to 56.dp
+  is IslandState.Peek->if(shownExpanded)368.dp to 132.dp else 320.dp to 56.dp
   is IslandState.Alert->320.dp to 56.dp}
  val tw=minOf(tw0,maxWDp.dp)
- val big=displayed is IslandState.Search||expanded||displayed is IslandState.Call||
+ val big=displayed is IslandState.Search||shownExpanded||displayed is IslandState.Call||
   displayed is IslandState.Assistant
  val spec=remember{spring<Dp>(dampingRatio=0.72f,stiffness=520f)}
  val bigSpec=remember{spring<Dp>(dampingRatio=0.85f,stiffness=380f)}
@@ -93,13 +119,17 @@ import kotlin.math.abs
  val h by animateDpAsState(th,if(big)bigSpec else spec,label="h")
  val radius by animateDpAsState(if(big)44.dp else th/2,if(big)bigSpec else spec,label="r")
  val shape=RoundedCornerShape(radius)
- val clock=rememberInfiniteTransition(label="glass")
- val glassTime by clock.animateFloat(0f,6.283f,
-  infiniteRepeatable(tween(6000,easing=FastOutSlowInEasing),RepeatMode.Restart),label="t")
+ // Specular-orbit clock runs only while the big glass card is up:
+ // an always-on infinite transition kept frame callbacks (and the
+ // overlay process) awake even merged into the camera hole. The
+ // value is read inside drawBehind, so it never recomposes.
+ val glass=remember{Animatable(0f)}
+ LaunchedEffect(big){if(!big)return@LaunchedEffect
+  val t0=withFrameMillis{it}
+  while(true)withFrameMillis{glass.snapTo((it-t0)%6000/6000f*6.283f)}}
  var pressed by remember{mutableStateOf(false)}
  val pressScale by animateFloatAsState(if(pressed)0.96f else 1f,
   spring(dampingRatio=0.6f,stiffness=600f),label="press")
- val p=morph.value
  fun collapseOrDismiss(){when{
   expanded->IslandStore.expanded.value=false
   displayed is IslandState.Search||displayed is IslandState.Peek||
@@ -117,10 +147,10 @@ import kotlin.math.abs
  var dragX by remember{mutableFloatStateOf(0f)}
  var dragY by remember{mutableFloatStateOf(0f)}
  Box(Modifier.width(w+12.dp).height(h+12.dp)
-  .pointerInput(displayed::class,expanded){detectTapGestures(
+  .pointerInput(displayed::class,expanded,minimal){detectTapGestures(
    onPress={pressed=true;lastTouch=System.currentTimeMillis();tryAwaitRelease();pressed=false},
    onTap={onTap()},onLongPress={onLongPress()})}
-  .pointerInput(displayed::class,expanded){detectDragGestures(
+  .pointerInput(displayed::class,expanded,minimal){detectDragGestures(
    onDragStart={dragX=0f;dragY=0f;lastTouch=System.currentTimeMillis()},
    onDrag={change,amount->change.consume();dragX+=amount.x;dragY+=amount.y},
    onDragEnd={val ax=abs(dragX);val ay=abs(dragY);when{
@@ -133,20 +163,37 @@ import kotlin.math.abs
     ax>64f&&(displayed is IslandState.Peek||displayed is IslandState.Search)->
      IslandStore.state.value=IslandState.Idle}})},
   contentAlignment=Alignment.Center){
-  Box(Modifier.width(w).height(h)
+  var shell:Modifier=Modifier.width(w).height(h)
    .graphicsLayer{scaleX=pressScale;scaleY=pressScale}
    .clip(shape)
    .background(if(big)Brush.verticalGradient(listOf(Color(0xF21C1C1E),Color(0xE62C2C2E)))
     else Brush.verticalGradient(listOf(Color.Black,Color.Black)))
-   .liquidGlass(time=if(big)glassTime else p*3.14f,radiusDp=radius.value,
-    intensity=if(big)1f else 0f,shape=shape),
-   contentAlignment=Alignment.Center){
-   previous?.let{old->MorphLayer(1f-p,p*10f,1f-0.06f*p){Content(old,false,false)}}
-   MorphLayer(p,(1f-p)*10f,0.94f+0.06f*p){Content(displayed,expanded,true,minimal)}}}}
-@Composable private fun MorphLayer(alpha:Float,blurDp:Float,scale:Float,
- content:@Composable ()->Unit){
- if(alpha<=0.01f)return
- var m:Modifier=Modifier.fillMaxSize().graphicsLayer{this.alpha=alpha;scaleX=scale;scaleY=scale}
+  // Compact/idle shell is pure black like Apple's: no AGSL shader
+  // draw at all until the big glass card opens.
+  if(big)shell=shell.liquidGlass(time={glass.value},radiusDp=radius.value,
+   intensity=1f,shape=shape)
+  Box(shell,contentAlignment=Alignment.Center){
+   previous?.let{(old,oldExpanded,oldMinimal)->
+    MorphLayer(morph,false){Content(old,oldExpanded,false,oldMinimal)}}
+   MorphLayer(morph,true){Content(displayed,shownExpanded,true,shownMinimal)}}}}
+/** Apple icon/text blur morph: incoming content starts blurred,
+ * slightly small and low, sharpening as it settles; outgoing blurs
+ * away. Alpha/scale/offset read morph in the draw phase; blur is
+ * quantised to 0.5dp steps so the RenderEffect is rebuilt a handful
+ * of times per morph, not every frame (blur layers are the RAM/GPU
+ * cost here, and only exist mid-morph). */
+@Composable private fun MorphLayer(morph:Animatable<Float,AnimationVector1D>,
+ incoming:Boolean,content:@Composable ()->Unit){
+ val blurDp by remember(morph,incoming){derivedStateOf{
+  val p=morph.value.coerceIn(0f,1f)
+  val b=if(incoming)(1f-p)*12f else p*12f
+  (b*2f).roundToInt()/2f}}
+ var m:Modifier=Modifier.fillMaxSize().graphicsLayer{
+  val p=morph.value.coerceIn(0f,1f)
+  alpha=if(incoming)p else 1f-p
+  val sc=if(incoming)0.94f+0.06f*p else 1f-0.06f*p
+  scaleX=sc;scaleY=sc
+  translationY=if(incoming)(1f-p)*6.dp.toPx() else -p*4.dp.toPx()}
  if(blurDp>0.4f)m=m.blur(blurDp.dp)
  Box(m.padding(horizontal=16.dp),contentAlignment=Alignment.Center){content()}}
 @Composable private fun Content(s:IslandState,expanded:Boolean,interactive:Boolean,minimal:Boolean=false){
@@ -285,8 +332,10 @@ private fun fmtMs(ms:Long):String{val sec=ms/1000
   verticalAlignment=Alignment.CenterVertically){
   for(i in 0..3){val a by t.animateFloat(0.3f,1f,
    infiniteRepeatable(tween(400+i*90),RepeatMode.Reverse),label="b$i")
-   Box(Modifier.width(3.dp).height((6+14*a).dp).clip(RoundedCornerShape(2.dp))
-    .background(Color(0xFFFF9F0A)))}}}
+   // Fixed-size bar, scaleY read in draw phase: no per-frame layout.
+   Box(Modifier.width(3.dp).height(20.dp)
+    .graphicsLayer{scaleY=0.3f+0.7f*a}
+    .clip(RoundedCornerShape(2.dp)).background(Color(0xFFFF9F0A)))}}}
 private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
  override fun removeEldestEntry(eldest:MutableMap.MutableEntry<String,Bitmap>)=size>16}
 @Composable private fun AppIcon(pkg:String){

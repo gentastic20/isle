@@ -114,7 +114,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     val expanded by IslandStore.expanded.collectAsState()
     val minimal by IslandStore.minimal.collectAsState()
     val cut by CutoutStore.info.collectAsState()
-    val prefs=Prefs(this@IslandService)
+    val prefs=remember{Prefs(this@IslandService)}
     val key=cut?.let{"_${it.displayId}_${it.rotation}"}?: ""
     val anchor=(cut?.anchorOffsetFromCenterDp?:0f)+prefs.calibX(key)
     val centerY=(cut?.centerYDp?:18f)+prefs.calibY(key)

@@ -186,7 +186,7 @@ class MainActivity:ComponentActivity(){
    if(newer&&release!!.apkUrl!=null&&downloaded==null)
     Button({progress=0f
      scope.launch{val f=withContext(Dispatchers.IO){
-       Updater.download(this@MainActivity,release){p->scope.launch{progress=p}}}
+       Updater.download(this@MainActivity,release!!){p->scope.launch{progress=p}}}
       progress=null;downloaded=f}},
      enabled=progress==null){Text("Download ${release!!.tag}")}
    if(newer&&release!!.apkUrl==null)

@@ -7,29 +7,26 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import com.gentastic.isle.data.IslandState
-import kotlin.math.PI
-import kotlin.math.roundToInt
-import kotlin.math.sin
 
 /**
  * OriginOS-style water-drop morph: on a state-class change the island
  * stretches toward the opening direction like a gel droplet — pivoting
  * from the trailing edge, pinching vertically to roughly preserve
  * volume, then overshooting into the opposite squish as the spring
- * settles. Blur exists only mid-morph (sine envelope: zero at both
- * ends, peak halfway), so at rest there is no blur layer and the
- * scale/alpha work happens in the draw phase via [graphicsLayer].
+ * settles. No whole-shell blur here: the icon/text blur morph lives
+ * in IslandPill's content layers, and blurring the shell too meant
+ * two stacked blur RenderEffects per morph (and a smeared edge
+ * against the camera hole). Scale/alpha work happens in the draw
+ * phase via [graphicsLayer].
  */
 @Composable
 fun WaterDrop(
@@ -62,16 +59,7 @@ fun WaterDrop(
         targetX, spring(dampingRatio = 0.68f, stiffness = 460f), label = "anchorX",
     )
 
-    // Mid-morph blur only, quantised to 0.5dp steps so recomposition
-    // happens a handful of times per morph instead of every frame.
-    val blurDp by remember {
-        derivedStateOf {
-            val p = morph.value.coerceIn(0f, 1f)
-            (sin(PI * p) * 14.0).roundToInt() / 2f
-        }
-    }
-
-    var m: Modifier = Modifier
+    val m: Modifier = Modifier
         .offset(x = x.dp)
         .graphicsLayer {
             // Read in the draw phase: per-frame morph updates invalidate
@@ -90,6 +78,5 @@ fun WaterDrop(
             translationX = dir * drive * 10.dp.toPx()
             alpha = (0.45f + 0.55f * p).coerceIn(0f, 1f)
         }
-    if (blurDp > 0.4f) m = m.blur(blurDp.dp)
     Box(m) { content() }
 }
