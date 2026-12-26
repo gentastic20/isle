@@ -15,8 +15,8 @@ mkdir -p screenshots
 
 diag() {
   echo "--- diagnostics (logcat tail -> screenshots/logcat.txt) ---"
-  adb logcat -d -t 800 > screenshots/logcat.txt 2>&1 || true
-  adb shell dumpsys activity processes "$PKG" >> screenshots/logcat.txt 2>&1 || true
+  timeout 20 adb logcat -d -t 800 > screenshots/logcat.txt 2>&1 || true
+  timeout 20 adb shell dumpsys activity processes "$PKG" >> screenshots/logcat.txt 2>&1 || true
   ls -lh screenshots/ || true
 }
 trap 'rc=$?; [ "$rc" -ne 0 ] && diag; exit "$rc"' EXIT
@@ -27,9 +27,9 @@ retry() {
   local attempts=$1; shift
   local i
   for i in $(seq 1 "$attempts"); do
-    "$@" && return 0
+    timeout 90 "$@" && return 0
     echo "retry $i/$attempts failed: $*"
-    adb wait-for-device 2>/dev/null || true
+    timeout 10 adb wait-for-device 2>/dev/null || true
     sleep 2
   done
   echo "FAILED after $attempts attempts: $*"
@@ -49,15 +49,15 @@ start_demo() {
 shot() {
   local name=$1 i sz
   for i in 1 2 3; do
-    if adb shell screencap -p "/sdcard/$name.png" \
-       && adb pull "/sdcard/$name.png" "screenshots/$name.png"; then
+    if timeout 30 adb shell screencap -p "/sdcard/$name.png" \
+       && timeout 30 adb pull "/sdcard/$name.png" "screenshots/$name.png"; then
       sz=$(stat -c%s "screenshots/$name.png" 2>/dev/null || echo 0)
       echo "$name.png $sz bytes (attempt $i)"
       [ "$sz" -gt 20000 ] && return 0
     else
       echo "screencap/pull failed for $name (attempt $i)"
     fi
-    adb wait-for-device 2>/dev/null || true
+    timeout 10 adb wait-for-device 2>/dev/null || true
     sleep 2
   done
   echo "MISSING/BLANK screenshot: $name.png"
@@ -74,7 +74,7 @@ retry 3 adb wait-for-device
 # classic source of intermittent adb failures).
 booted=""
 for i in $(seq 1 90); do
-  if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then
+  if [ "$(timeout 10 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then
     booted=1; break
   fi
   sleep 2
@@ -95,42 +95,44 @@ start_demo 0;            sleep 4; shot 01-tab-island
 start_demo 1;            sleep 2; shot 02-tab-updates
 start_demo 2;            sleep 2; shot 03-tab-about
 start_demo 0 media;      sleep 5; shot 04-island-media
-swipe 540 75 540 300 250; sleep 2; shot 05-island-media-expanded
+swipe 540 47 760 47 250; sleep 2; shot 05-island-media-expanded
 start_demo 0 idle;       sleep 3
-swipe 540 75 540 75 700; sleep 2; key 111; sleep 1
+swipe 540 47 540 47 700; sleep 2; key 111; sleep 1
 shot 06-island-idle-wiggle
 start_demo 0 peek;       sleep 3; shot 07-island-peek
-swipe 540 90 540 320 250; sleep 2; shot 08-island-peek-expanded
+swipe 540 150 540 340 250; sleep 2; shot 08-island-peek-expanded
 start_demo 0 timer;      sleep 3; shot 09-island-timer
 start_demo 0 privacy;    sleep 3; shot 10-island-privacy
 start_demo 0 idle;       sleep 3; key 3;   sleep 2; shot 11-island-idle-home
 start_demo 0 call;       sleep 3; shot 12-island-call
 start_demo 0 live;       sleep 3; shot 13-island-live
 start_demo 0 timer;      sleep 3
-swipe 540 75 540 300 250; sleep 2; shot 14-island-timer-expanded
+swipe 540 47 760 47 250; sleep 2; shot 14-island-timer-expanded
 start_demo 0 idle;       sleep 3
-swipe 540 75 540 260 300; sleep 2; key 111; sleep 1
-shot 15-island-idle-swipedown
+swipe 540 47 760 47 300; sleep 2; key 111; sleep 1
+shot 15-island-idle-swipe
 start_demo 0 onboarding; sleep 3; shot 16-onboarding
 start_demo 0 assistant; sleep 3; shot 17-island-assistant
 # Interaction sequence, captured MID-MORPH (Gen: animation glitches
-# when interacting -- static end states hid them): swipe-down
-# expand, swipe-up collapse, swipe-up to minimal split, tap the
-# bubble/shell to restore. Frames land ~halfway through the spring;
-# even if a slow emulator settles first, the shot still verifies
-# the end state visually.
+# when interacting -- static end states hid them): centre-outward
+# expand, side-inward collapse, side-inward to minimal split, tap
+# the shell to restore. Vertical swipes starting in the status-bar
+# strip belong to the system shade, never the overlay, so every
+# gesture here is horizontal. Frames land ~halfway through the
+# spring; even if a slow emulator settles first, the shot still
+# verifies the end state visually.
 start_demo 0 media;      sleep 3
-swipe 540 75 540 300 250; shot 18-island-expand-midmorph
+swipe 540 47 760 47 250; shot 18-island-expand-midmorph
 sleep 2
-swipe 540 300 540 75 250; shot 19-island-collapse-midmorph
+swipe 900 47 700 47 250; shot 19-island-collapse-midmorph
 sleep 2
-swipe 540 75 540 15 250; sleep 2; shot 20-island-minimal-split
-swipe 540 75 540 75 120; sleep 2; shot 21-island-minimal-restored
+swipe 720 47 560 47 250; sleep 2; shot 20-island-minimal-split
+swipe 540 47 540 47 120; sleep 2; shot 21-island-minimal-restored
 # Gen S24 regression: Samsung timer expanded was empty black
 # (generic Live fallback, no countdown/controls). Unknown-end
 # timer must show label + status + Open Clock, never empty.
 start_demo 0 timer-unknown; sleep 3
-swipe 540 75 540 300 250; sleep 2; shot 22-island-timer-unknown-expanded
+swipe 540 47 760 47 250; sleep 2; shot 22-island-timer-unknown-expanded
 # Gen S24 regression: charging was a 371x84 banner. Apple is a
 # compact 320x37 peek: bolt + green battery fill + green percent.
 start_demo 0 charging;   sleep 3; shot 23-island-charging
@@ -143,7 +145,7 @@ for f in 01-tab-island 02-tab-updates 03-tab-about 04-island-media \
          07-island-peek 08-island-peek-expanded 09-island-timer \
          10-island-privacy 11-island-idle-home 12-island-call \
          13-island-live 14-island-timer-expanded \
-         15-island-idle-swipedown 16-onboarding 17-island-assistant \
+         15-island-idle-swipe 16-onboarding 17-island-assistant \
          18-island-expand-midmorph 19-island-collapse-midmorph \
          20-island-minimal-split 21-island-minimal-restored \
          22-island-timer-unknown-expanded 23-island-charging; do
@@ -166,6 +168,7 @@ for pair in "04-island-media 05-island-media-expanded" \
             "07-island-peek 09-island-timer" \
             "12-island-call 13-island-live" \
             "13-island-live 14-island-timer-expanded" \
+            "09-island-timer 14-island-timer-expanded" \
             "19-island-collapse-midmorph 20-island-minimal-split" \
             "20-island-minimal-split 21-island-minimal-restored"; do
   set -- $pair
