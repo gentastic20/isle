@@ -91,7 +91,7 @@ class MainActivity:ComponentActivity(){
  override fun onNewIntent(i:Intent){super.onNewIntent(i);setIntent(i);applyDemo(i)}
  // Debug-only demo/screenshot hook, e.g.:
  //   am start -n com.gentastic.isle/.MainActivity --ei tab 1 --es demo media
- // demo: media|search|peek|timer. No-op in release (DEBUG=false, R8 strips).
+ // demo: media|privacy|peek|timer. No-op in release (DEBUG=false, R8 strips).
  private fun applyDemo(i:Intent?){
   if(!BuildConfig.DEBUG||i==null)return
   if(i.hasExtra("tab")){tab=i.getIntExtra("tab",0).coerceIn(0,2);showOnboarding=false}
@@ -115,7 +115,9 @@ class MainActivity:ComponentActivity(){
   fun showDemo(){when(state){is IslandState.Peek,is IslandState.Assistant,is IslandState.Alert->
     IslandStore.showTransient(state);is IslandState.Idle->IslandStore.dismissTransient()
    else->IslandStore.setActivity(state)}}
+  // Privacy demo dots must not leak into later demo shots.
   if(i.getStringExtra("demo")=="privacy")IslandStore.setPrivacy(camera=true,mic=false,location=true)
+  else IslandStore.setPrivacy(PrivacyState())
   showDemo()
   // First service start races this: MediaRepo.refresh() with no live
   // session resets Media->Idle. Re-assert once the service has settled

@@ -141,7 +141,7 @@ ls -lh screenshots/
 for f in 01-tab-island 02-tab-updates 03-tab-about 04-island-media \
          05-island-media-expanded 06-island-idle-wiggle \
          07-island-peek 08-island-peek-expanded 09-island-timer \
-         10-island-search 11-island-idle-home 12-island-call \
+         10-island-privacy 11-island-idle-home 12-island-call \
          13-island-live 14-island-timer-expanded \
          15-island-idle-swipedown 16-onboarding 17-island-assistant \
          18-island-expand-midmorph 19-island-collapse-midmorph \
