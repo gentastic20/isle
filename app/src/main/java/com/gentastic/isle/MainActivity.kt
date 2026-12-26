@@ -8,6 +8,7 @@ import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.*
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -16,17 +17,16 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.gentastic.isle.data.*
 import com.gentastic.isle.service.IslandService
-import com.gentastic.isle.ui.GlassBackdrop
-import com.gentastic.isle.ui.GlassCard
+import com.gentastic.isle.ui.*
 import com.gentastic.isle.update.ReleaseInfo
 import com.gentastic.isle.update.Updater
 import kotlinx.coroutines.Dispatchers
@@ -34,6 +34,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
+/**
+ * App UI in Apple iPhone design language: black background, large
+ * titles, inset grouped lists with coloured icon tiles, green
+ * switches, segmented controls, and a floating liquid-glass tab
+ * bar (iOS 26). See ui/Ios.kt. The island overlay is separate.
+ */
 class MainActivity:ComponentActivity(){
  // Hoisted out of setContent so onNewIntent (screenshot script re-launches
  // with --activity-clear-top --activity-single-top) can switch tabs too.
@@ -97,62 +103,78 @@ class MainActivity:ComponentActivity(){
   applyDemo(intent)
   window.decorView.setOnApplyWindowInsetsListener{v,insets->
    CutoutStore.info.value=CutoutProbe.probe(this,insets.displayCutout);v.onApplyWindowInsets(insets)}
-  setContent{MaterialTheme(colorScheme=darkColorScheme()){
+  setContent{MaterialTheme(colorScheme=darkColorScheme(
+   primary=Ios.Blue,background=Ios.Bg,surface=Ios.Group,
+   onBackground=Ios.Label,onSurface=Ios.Label)){
    var update by remember{mutableStateOf<ReleaseInfo?>(null)}
    LaunchedEffect(Unit){
     if(prefs.autoUpdate){
      prefs.lastUpdateCheck=System.currentTimeMillis()
      val r=withContext(Dispatchers.IO){Updater.checkLatest()}
      if(r!=null)update=r}}
-   GlassBackdrop(Modifier.fillMaxSize()){
+   Box(Modifier.fillMaxSize().background(Ios.Bg)){
     if(showOnboarding){Onboarding(prefs){showOnboarding=false}}
-    else Scaffold(containerColor=Color.Transparent,bottomBar={
-     // Translucent glass bar: backdrop colour shows through, with a
-     // bright top edge fading to a faint counter-edge, like the cards.
-     NavigationBar(containerColor=Color(0x8C101828),tonalElevation=0.dp,
-      modifier=Modifier.border(1.dp,Brush.verticalGradient(listOf(
-       Color.White.copy(alpha=0.55f),Color.White.copy(alpha=0.10f),
-       Color.White.copy(alpha=0.28f))),RoundedCornerShape(0.dp))){
-      listOf("Island","Updates","About").forEachIndexed{i,label->
-       NavigationBarItem(tab==i,{tab=i},{Text(listOf("◉","⬇","♥")[i])},label={Text(label)})}}}){pad->
-     Column(Modifier.padding(pad).padding(20.dp).verticalScroll(rememberScrollState()),
-      verticalArrangement=Arrangement.spacedBy(16.dp)){
-      Row(verticalAlignment=Alignment.CenterVertically){
-       Image(painterResource(R.drawable.ic_launcher_foreground),"Isle logo",
-        Modifier.size(56.dp).clip(RoundedCornerShape(16.dp)))
-       Spacer(Modifier.size(14.dp))
-       Column{Text("Isle",fontSize=30.sp,fontWeight=FontWeight.Bold,color=Color.White)
-        Text("v${Updater.currentVersion(this@MainActivity)} · liquid glass island",
-         color=Color.White.copy(alpha=0.65f),fontSize=13.sp)}}
+    else{
+     Column(Modifier.fillMaxSize().statusBarsPadding()
+      .verticalScroll(rememberScrollState())
+      .padding(horizontal=16.dp).padding(bottom=118.dp),
+      verticalArrangement=Arrangement.spacedBy(22.dp)){
+      IosLargeTitle(listOf("Island","Updates","About")[tab])
       update?.takeIf{Updater.isNewer(it.version,Updater.currentVersion(this@MainActivity))}
-       ?.let{r->GlassCard(Modifier.fillMaxWidth()){Column{
-       Text("Update available: ${r.tag}",color=Color.White,fontWeight=FontWeight.SemiBold,fontSize=17.sp)
-       Spacer(Modifier.height(8.dp))
-       val scope=rememberCoroutineScope();var busy by remember{mutableStateOf(false)}
-       Button({if(!busy){busy=true;scope.launch{
-        val f=withContext(Dispatchers.IO){Updater.download(this@MainActivity,r){}}
-        busy=false;if(f!=null)Updater.install(this@MainActivity,f)
-        else tab=1}}},enabled=!busy){
-        Text(if(busy)"Downloading…" else "Download & install")}}}}
-      when(tab){0->SettingsTab(prefs);1->UpdatesTab(prefs,update){update=it};else->AboutTab()}}}}}}}
+       ?.let{r->
+        val scope=rememberCoroutineScope();var busy by remember{mutableStateOf(false)}
+        IosGroup{
+         IosRow(IosIconKind.Download,Ios.Blue,"Update available",
+          "Isle ${r.tag} is ready to install")
+         IosDivider()
+         Box(Modifier.padding(16.dp)){
+          IosButton(if(busy)"Downloading…" else "Download & Install",enabled=!busy){
+           if(!busy){busy=true;scope.launch{
+            val f=withContext(Dispatchers.IO){Updater.download(this@MainActivity,r){}}
+            busy=false;if(f!=null)Updater.install(this@MainActivity,f)
+            else tab=1}}}}}}
+      when(tab){0->SettingsTab(prefs);1->UpdatesTab(prefs,update){update=it};else->AboutTab()}}
+     // Floating liquid-glass tab bar, iOS 26 style.
+     val glassTime=rememberGlassTime()
+     val barShape=RoundedCornerShape(32.dp)
+     Row(Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
+      .padding(horizontal=18.dp,vertical=12.dp).fillMaxWidth().height(64.dp)
+      .clip(barShape).background(Color(0xB31C1C1E))
+      .liquidGlass(time=glassTime,radiusDp=32f,intensity=0.9f,shape=barShape)
+      .border(0.5.dp,Color.White.copy(alpha=0.16f),barShape)
+      .padding(5.dp),
+      verticalAlignment=Alignment.CenterVertically){
+      val items=listOf(
+       Triple("Island",IosIconKind.Island,0),
+       Triple("Updates",IosIconKind.Download,1),
+       Triple("About",IosIconKind.Heart,2))
+      items.forEach{(label,kind,i)->
+       val sel=tab==i
+       Column(Modifier.weight(1f).fillMaxHeight()
+        .clip(RoundedCornerShape(27.dp))
+        .background(if(sel)Color.White.copy(alpha=0.13f) else Color.Transparent)
+        .clickable(interactionSource=remember{MutableInteractionSource()},
+         indication=null){tab=i},
+        horizontalAlignment=Alignment.CenterHorizontally,
+        verticalArrangement=Arrangement.Center){
+        IosGlyph(kind,if(sel)Ios.Blue else Ios.Secondary,Modifier.size(25.dp))
+        Text(label,color=if(sel)Ios.Blue else Ios.Secondary,fontSize=10.sp,
+         fontWeight=FontWeight.Medium)}}}}}}}}
 
+ @Composable private fun AppIcon(size:androidx.compose.ui.unit.Dp){
+  Image(painterResource(R.drawable.ic_launcher_foreground),"Isle",
+   Modifier.size(size).clip(RoundedCornerShape(size*0.24f)))}
 
- @Composable private fun PermRow(title:String,why:String,ok:Boolean,grant:()->Unit){
-  Row(verticalAlignment=Alignment.CenterVertically){
-   Column(Modifier.weight(1f)){
-    Text(title,color=Color.White,fontSize=16.sp,fontWeight=FontWeight.SemiBold)
-    Text(why,color=Color.White.copy(alpha=0.65f),fontSize=13.sp)}
-   Spacer(Modifier.size(10.dp))
-   Button(grant,enabled=!ok,colors=ButtonDefaults.buttonColors(
-    containerColor=if(ok)Color(0xFF1E4620) else Color(0xFFD0BCFF),
-    contentColor=if(ok)Color.White else Color(0xFF381E72),
-    disabledContainerColor=Color(0xFF1E4620),disabledContentColor=Color.White)){
-    Text(if(ok)"✓ Granted" else "Grant")}}}
+ @Composable private fun PermRow(kind:IosIconKind,tile:Color,title:String,
+  why:String,ok:Boolean,grant:()->Unit){
+  IosRow(kind,tile,title,why,
+   value=if(ok)"✓" else "Grant",
+   valueColor=if(ok)Ios.Green else Ios.Blue,
+   chevron=!ok,onClick=if(ok)null else grant)}
 
- // First-launch flow: every permission Isle needs, asked in order.
- // One primary button always points at the next missing grant, so
- // returning from a Settings screen lands on the next step. Status
- // re-checks every second (Settings grants have no result callback).
+ // First-launch flow, Apple welcome-sheet style: app icon, large
+ // title, feature list of every permission Isle needs, one primary
+ // button that always points at the next missing grant.
  @Composable private fun Onboarding(prefs:Prefs,done:()->Unit){
   var tick by remember{mutableStateOf(0)}
   LaunchedEffect(Unit){while(true){tick++;kotlinx.coroutines.delay(1000)}}
@@ -165,188 +187,206 @@ class MainActivity:ComponentActivity(){
    if(prefs.enabled&&Settings.canDrawOverlays(this@MainActivity))
     try{startForegroundService(Intent(this@MainActivity,IslandService::class.java))}catch(e:Exception){}
    done()}
+  fun grantOverlay(){startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+   Uri.parse("package:$packageName")))}
+  fun grantListener(){startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))}
+  fun grantRuntime(){requestPermissions(runtimeMissing().toTypedArray(),7)}
+  fun grantInstall(){Updater.requestInstallPermission(this@MainActivity)}
+  fun grantBattery(){try{startActivity(Intent(
+    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+    Uri.parse("package:$packageName")))}catch(e:Exception){
+    startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))}}
   val next:Pair<String,()->Unit>?=when{
-   !overlayOk->"Allow display over other apps" to {
-    startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-     Uri.parse("package:$packageName")))}
-   !listenOk->"Allow notification access" to {
-    startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))}
-   !runtimeOk->"Allow microphone, calls & notifications" to {
-    requestPermissions(runtimeMissing().toTypedArray(),7)}
-   !installOk->"Allow Isle to install updates" to {
-    Updater.requestInstallPermission(this@MainActivity)}
-   !battOk->"Allow unrestricted battery" to {
-    try{startActivity(Intent(
-     Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-     Uri.parse("package:$packageName")))}catch(e:Exception){
-     startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))}}
+   !overlayOk->"Allow Display Over Other Apps" to {grantOverlay()}
+   !listenOk->"Allow Notification Access" to {grantListener()}
+   !runtimeOk->"Allow Microphone, Calls & Notifications" to {grantRuntime()}
+   !installOk->"Allow Isle to Install Updates" to {grantInstall()}
+   !battOk->"Allow Unrestricted Battery" to {grantBattery()}
    else->null}
-  Column(Modifier.fillMaxSize().padding(20.dp)
-   .verticalScroll(rememberScrollState()),
-   verticalArrangement=Arrangement.spacedBy(16.dp)){
-   Row(verticalAlignment=Alignment.CenterVertically){
-    Image(painterResource(R.drawable.ic_launcher_foreground),"Isle logo",
-     Modifier.size(56.dp).clip(RoundedCornerShape(16.dp)))
-    Spacer(Modifier.size(14.dp))
-    Column{Text("Welcome to Isle",fontSize=28.sp,
-      fontWeight=FontWeight.Bold,color=Color.White)
-     Text("A few permissions, then it just works.",
-      color=Color.White.copy(alpha=0.65f),fontSize=13.sp)}}
-   GlassCard(Modifier.fillMaxWidth()){
-    Column(verticalArrangement=Arrangement.spacedBy(16.dp)){
-     PermRow("Display over other apps",
-      "Draws the island on top of everything.",overlayOk){
-      startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-       Uri.parse("package:$packageName")))}
-     PermRow("Notification access",
-      "Media, calls, timers and live activities come from here.",listenOk){
-      startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))}
-     PermRow("Microphone, calls & notifications",
-      "Voice search, answering calls from the island, and its lockscreen presence.",runtimeOk){
-      requestPermissions(runtimeMissing().toTypedArray(),7)}
-     PermRow("Install updates",
-      "So Isle can update itself in-app.",installOk){
-      Updater.requestInstallPermission(this@MainActivity)}
-     PermRow("Unrestricted battery",
-      "Keeps the island alive across lock and unlock.",battOk){
-      try{startActivity(Intent(
-       Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-       Uri.parse("package:$packageName")))}catch(e:Exception){
-       startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))}}}}
-   if(next!=null)Button(next.second,Modifier.fillMaxWidth()){Text(next.first)}
-   else Button({finish()},Modifier.fillMaxWidth()){Text("Done — start Isle")}
-   TextButton({finish()},Modifier.fillMaxWidth()){
-    Text("Skip for now",color=Color.White.copy(alpha=0.65f))}}}
-
- @Composable private fun ToggleRow(label:String,initial:Boolean,onChange:(Boolean)->Unit){
-  var v by remember{mutableStateOf(initial)}
-  Row(verticalAlignment=Alignment.CenterVertically){
-   Text(label,Modifier.weight(1f),color=Color.White,fontSize=16.sp)
-   Switch(v,{v=it;onChange(it)})}}
+  val grantedCount=listOf(overlayOk,listenOk,runtimeOk,installOk,battOk).count{it}
+  Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
+   .padding(horizontal=24.dp)){
+   Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),
+    horizontalAlignment=Alignment.CenterHorizontally){
+    Spacer(Modifier.height(36.dp))
+    AppIcon(84.dp)
+    Spacer(Modifier.height(20.dp))
+    Text("Welcome to Isle",color=Ios.Label,fontSize=32.sp,
+     fontWeight=FontWeight.Bold,letterSpacing=(-0.5).sp,textAlign=TextAlign.Center)
+    Spacer(Modifier.height(8.dp))
+    Text("A few permissions, then it just works.\n$grantedCount of 5 granted",
+     color=Ios.Secondary,fontSize=15.sp,lineHeight=20.sp,textAlign=TextAlign.Center)
+    Spacer(Modifier.height(30.dp))
+    IosGroup{
+     PermRow(IosIconKind.Layers,Ios.Indigo,"Display Over Other Apps",
+      "Draws the island on top of everything.",overlayOk){grantOverlay()}
+     IosDivider()
+     PermRow(IosIconKind.Bell,Ios.Red,"Notification Access",
+      "Media, calls, timers and live activities come from here.",listenOk){grantListener()}
+     IosDivider()
+     PermRow(IosIconKind.Mic,Ios.Orange,"Microphone, Calls & Notifications",
+      "Voice search, answering calls from the island, and its lockscreen presence.",runtimeOk){grantRuntime()}
+     IosDivider()
+     PermRow(IosIconKind.Install,Ios.Blue,"Install Updates",
+      "So Isle can update itself in-app.",installOk){grantInstall()}
+     IosDivider()
+     PermRow(IosIconKind.Battery,Ios.Green,"Unrestricted Battery",
+      "Keeps the island alive across lock and unlock.",battOk){grantBattery()}}
+    Spacer(Modifier.height(16.dp))}
+   if(next!=null)IosButton(next.first){next.second()}
+   else IosButton("Done — Start Isle"){finish()}
+   IosPlainButton("Skip for Now",color=Ios.Secondary){finish()}
+   Spacer(Modifier.height(8.dp))}}
 
  @Composable private fun SettingsTab(prefs:Prefs){
-  GlassCard(Modifier.fillMaxWidth()){Column(verticalArrangement=Arrangement.spacedBy(12.dp)){
-   ToggleRow("Island enabled",prefs.enabled){prefs.enabled=it
+  // Profile-style hero card, like the top of iOS Settings.
+  IosGroup{
+   Row(Modifier.fillMaxWidth().padding(16.dp),
+    verticalAlignment=Alignment.CenterVertically){
+    AppIcon(60.dp)
+    Spacer(Modifier.width(14.dp))
+    Column(Modifier.weight(1f)){
+     Text("Isle",color=Ios.Label,fontSize=22.sp,fontWeight=FontWeight.SemiBold)
+     Text("Version ${Updater.currentVersion(this@MainActivity)} · Liquid Glass",
+      color=Ios.Secondary,fontSize=13.sp)}
+    Text("●",color=Ios.Green,fontSize=12.sp)}}
+  IosGroup(header="Island",
+   footer="Liquid glass is always on — no screen capture, ever. The shell stays black like Apple's, with a glass rim, specular edge and sheen."){
+   IosToggleRow(IosIconKind.Island,Color(0xFF000000),"Island",null,prefs.enabled){prefs.enabled=it
     if(it&&Settings.canDrawOverlays(this@MainActivity))
      try{startForegroundService(Intent(this@MainActivity,IslandService::class.java))}catch(e:Exception){}
     else if(!it)stopService(Intent(this@MainActivity,IslandService::class.java))}
-   ToggleRow("Media",prefs.media){prefs.media=it}
-   ToggleRow("Notification peeks",prefs.peeks){prefs.peeks=it}
-   ToggleRow("Assistant blob (opt-in)",prefs.assistant){prefs.assistant=it}
-   ToggleRow("Auto-check updates",prefs.autoUpdate){prefs.autoUpdate=it}
-   ToggleRow("Real backdrop blur (Search)",prefs.glassBlur){prefs.glassBlur=it}
-   Row(verticalAlignment=Alignment.CenterVertically){
-    Text("Liquid glass: on",Modifier.weight(1f),
-     color=Color.White,fontSize=16.sp)
-    Text("●",color=Color(0xFF7EE2A8),fontSize=14.sp)}
-   Text("Always on, no screen capture — ever. The island shell " +
-    "stays black like Apple's, with a liquid-glass rim, specular " +
-    "edge and sheen; the cards in this app are translucent glass " +
-    "over the backdrop. Nothing to grant, nothing running in the " +
-    "background to feed it.",
-    color=Color.White.copy(alpha=0.65f),fontSize=13.sp)
-   Text(if(try{getSystemService(android.view.WindowManager::class.java)
+   IosDivider()
+   IosToggleRow(IosIconKind.Music,Ios.Pink,"Media",null,prefs.media){prefs.media=it}
+   IosDivider()
+   IosToggleRow(IosIconKind.Bell,Ios.Red,"Notification Peeks",null,prefs.peeks){prefs.peeks=it}
+   IosDivider()
+   IosToggleRow(IosIconKind.Sparkle,Ios.Purple,"Assistant Blob",
+    "Replace the Gemini pill with the blob",prefs.assistant){prefs.assistant=it}}
+  var mode by remember{mutableStateOf(prefs.idleMode)}
+  IosGroup(header="Appearance",
+   footer=if(try{getSystemService(android.view.WindowManager::class.java)
      .isCrossWindowBlurEnabled}catch(e:Exception){false})
-    "Cross-window blur: on — Search also blurs the real backdrop behind the glass."
-    else "Cross-window blur: off on this device (common on Samsung / Battery Saver) — Search uses the black glass shell instead. Liquid glass itself is unaffected.",
-    color=Color.White.copy(alpha=0.65f),fontSize=13.sp)}}
-  GlassCard(Modifier.fillMaxWidth()){Column(verticalArrangement=Arrangement.spacedBy(10.dp)){
-   Text("Idle size",color=Color.White,fontWeight=FontWeight.SemiBold,fontSize=17.sp)
-   var mode by remember{mutableStateOf(prefs.idleMode)}
-   Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-    listOf("camera" to "Fit camera","dynamic" to "Dynamic Island").forEach{(m,label)->
-     val sel=mode==m
-     Button({mode=m;prefs.idleMode=m},
-      colors=ButtonDefaults.buttonColors(
-       containerColor=if(sel)Color(0xFFD0BCFF) else Color.White.copy(alpha=0.12f),
-       contentColor=if(sel)Color(0xFF381E72) else Color.White)){Text(label)}}}
-   Text(if(mode=="camera")"Glass capsule hugging your camera. Grows when something happens."
-    else "Normal Dynamic Island size glass pill, always visible.",
-    color=Color.White.copy(alpha=0.65f),fontSize=13.sp)
-   Text("Long-press the island for Search or Ask.",
-    color=Color.White.copy(alpha=0.65f),fontSize=13.sp)}}
+    "Cross-window blur is on — Search also blurs the real backdrop behind the glass."
+    else "Cross-window blur is off on this device (common on Samsung / Battery Saver) — Search uses the black glass shell instead. Liquid glass itself is unaffected."){
+   Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+    Text("Idle Size",color=Ios.Label,fontSize=17.sp)
+    IosSegmented(listOf("Fit Camera","Dynamic Island"),
+     if(mode=="camera")0 else 1){i->
+     mode=if(i==0)"camera" else "dynamic";prefs.idleMode=mode}
+    Text(if(mode=="camera")"Glass capsule hugging your camera. Grows when something happens."
+     else "Normal Dynamic Island size glass pill, always visible.",
+     color=Ios.Secondary,fontSize=13.sp,lineHeight=18.sp)}
+   IosDivider(inset=16.dp)
+   IosRow(IosIconKind.Drop,Ios.Teal,"Liquid Glass",value="On")
+   IosDivider()
+   IosToggleRow(IosIconKind.Waveform,Ios.Indigo,"Real Backdrop Blur",
+    "Blur behind Search where supported",prefs.glassBlur){prefs.glassBlur=it}}
   var permTick by remember{mutableStateOf(0)}
   LaunchedEffect(Unit){while(true){permTick++;kotlinx.coroutines.delay(2000)}}
   val overlayOk=remember(permTick){Settings.canDrawOverlays(this@MainActivity)}
-  val listenerOk=remember(permTick){
-   Settings.Secure.getString(contentResolver,"enabled_notification_listeners")
-    ?.contains(packageName)==true}
+  val listenOk=remember(permTick){listenerOk()}
   val runtimeOk=remember(permTick){runtimeMissing().isEmpty()}
   val installOk=remember(permTick){Updater.canInstall(this@MainActivity)}
   val battOk=remember(permTick){batteryOk()}
-  GlassCard(Modifier.fillMaxWidth()){Column(verticalArrangement=Arrangement.spacedBy(14.dp)){
-   Text("Permissions",color=Color.White,fontWeight=FontWeight.SemiBold,fontSize=17.sp)
-   Text(if(overlayOk&&listenerOk&&runtimeOk&&installOk&&battOk)
-     "All set — island starts automatically."
-    else "Grant them all and the island just works. No Start button needed.",
-    color=Color.White.copy(alpha=0.65f),fontSize=13.sp)
-   PermRow("Display over other apps","Draws the island on top of everything.",overlayOk){
+  IosGroup(header="Permissions",
+   footer=if(overlayOk&&listenOk&&runtimeOk&&installOk&&battOk)
+     "All set — the island starts automatically."
+    else "Grant them all and the island just works. No Start button needed."){
+   PermRow(IosIconKind.Layers,Ios.Indigo,"Display Over Other Apps",
+    "Draws the island on top of everything.",overlayOk){
     startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
      Uri.parse("package:$packageName")))}
-   PermRow("Notification access",
-    "Media, calls, timers and live activities come from here.",listenerOk){
+   IosDivider()
+   PermRow(IosIconKind.Bell,Ios.Red,"Notification Access",
+    "Media, calls, timers and live activities come from here.",listenOk){
     startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))}
-   PermRow("Microphone, calls & notifications",
+   IosDivider()
+   PermRow(IosIconKind.Mic,Ios.Orange,"Microphone, Calls & Notifications",
     "Voice search, answering calls, lockscreen presence.",runtimeOk){
     requestPermissions(runtimeMissing().toTypedArray(),7)}
-   PermRow("Install updates","So Isle can update itself in-app.",installOk){
+   IosDivider()
+   PermRow(IosIconKind.Install,Ios.Blue,"Install Updates",
+    "So Isle can update itself in-app.",installOk){
     Updater.requestInstallPermission(this@MainActivity)}
-   PermRow("Unrestricted battery",
+   IosDivider()
+   PermRow(IosIconKind.Battery,Ios.Green,"Unrestricted Battery",
     "Keeps the island alive across lock and unlock.",battOk){
     try{startActivity(Intent(
      Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
      Uri.parse("package:$packageName")))}catch(e:Exception){
      startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))}}
-   Button({startForegroundService(Intent(this@MainActivity,IslandService::class.java))}){
-     Text("Restart island")}}}
+   IosDivider(inset=16.dp)
+   IosPlainButton("Restart Island"){
+    startForegroundService(Intent(this@MainActivity,IslandService::class.java))}}
   CalibrationCard(prefs)
-  Text("Assistant: set Isle as default assistant in system settings to replace the Gemini pill with the blob. Trade-off: lose Hey Google hotword.",
-   color=Color.White.copy(alpha=0.65f),fontSize=13.sp)}
+  Text("Assistant: set Isle as the default assistant in system settings to replace the Gemini pill with the blob. Trade-off: lose the Hey Google hotword. Long-press the island for Search or Ask.",
+   color=Ios.Secondary,fontSize=13.sp,lineHeight=18.sp,
+   modifier=Modifier.padding(horizontal=16.dp))}
 
  @Composable private fun CalibrationCard(prefs:Prefs){
-  GlassCard(Modifier.fillMaxWidth()){Column(verticalArrangement=Arrangement.spacedBy(10.dp)){
-   Text("Camera calibration",color=Color.White,fontWeight=FontWeight.SemiBold,fontSize=17.sp)
-   val cut by CutoutStore.info.collectAsState()
-   val key=cut?.let{"_${it.displayId}_${it.rotation}"}?:""
-   var cx by remember(key){mutableStateOf(prefs.calibX(key))}
-   var cy by remember(key){mutableStateOf(prefs.calibY(key))}
-   var cs by remember(key){mutableStateOf(prefs.calibScale(key))}
-   Text(cut?.let{"Detected: ${it.type} hole ${it.widthDp.toInt()}x${it.heightDp.toInt()}dp at ${it.centerXDp.toInt()},${it.centerYDp.toInt()}dp"}?:"Detecting camera…",
-    color=Color.White.copy(alpha=0.8f),fontSize=13.sp)
-   Text("Drag a slider and the real island moves live. In the preview, align the black pill over the white camera ring.",
-    color=Color.White.copy(alpha=0.65f),fontSize=13.sp)
-   var shape by remember{mutableStateOf(prefs.calibShape)}
-   // Preview = actual idle geometry (same formula as IslandPill):
-   // black 37dp pill, width from hole*scale + shape padding, offset
-   // by the sliders; white ring = fixed physical camera to align to.
-   val holeMin=minOf(cut?.widthDp?:18f,cut?.heightDp?:18f)
-   val pillW=((holeMin*cs).coerceIn(16f,26f)+
-    if(shape=="capsule")44f else 24f)
-   Box(Modifier.fillMaxWidth().height(90.dp).background(Color(0xFF1B2A22),RoundedCornerShape(16.dp)),
-    contentAlignment=Alignment.Center){
-    Box(Modifier.size(holeMin.dp).clip(CircleShape)
-     .border(2.dp,Color.White,CircleShape))
-    Box(Modifier.offset(x=cx.dp,y=cy.dp).width(pillW.dp).height(37.dp)
-     .clip(RoundedCornerShape(50)).background(Color.Black)
-     .border(1.dp,Color.White.copy(alpha=0.35f),RoundedCornerShape(50)),
+  val cut by CutoutStore.info.collectAsState()
+  val key=cut?.let{"_${it.displayId}_${it.rotation}"}?:""
+  var cx by remember(key){mutableStateOf(prefs.calibX(key))}
+  var cy by remember(key){mutableStateOf(prefs.calibY(key))}
+  var cs by remember(key){mutableStateOf(prefs.calibScale(key))}
+  var shape by remember{mutableStateOf(prefs.calibShape)}
+  var opening by remember{mutableStateOf(prefs.opening)}
+  var done by remember{mutableStateOf(prefs.calibrated)}
+  // Preview = actual idle geometry (same formula as IslandPill):
+  // black 37dp pill, width from hole*scale + shape padding, offset
+  // by the sliders; white ring = fixed physical camera to align to.
+  val holeMin=minOf(cut?.widthDp?:18f,cut?.heightDp?:18f)
+  val pillW=((holeMin*cs).coerceIn(16f,26f)+
+   if(shape=="capsule")44f else 24f)
+  IosGroup(header="Camera Calibration",
+   footer="Drag a slider and the real island moves live. In the preview, align the black pill over the white camera ring."){
+   Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
+    IosRow(IosIconKind.Camera,Ios.Gray,"Camera",
+     cut?.let{"${it.type} hole ${it.widthDp.toInt()}×${it.heightDp.toInt()}dp at ${it.centerXDp.toInt()}, ${it.centerYDp.toInt()}dp"}
+      ?:"Detecting…")
+    Box(Modifier.fillMaxWidth().height(96.dp)
+     .clip(RoundedCornerShape(12.dp)).background(Color(0xFF101410)),
      contentAlignment=Alignment.Center){
-     Box(Modifier.size((holeMin*cs).coerceIn(10f,26f).dp)
-      .clip(CircleShape).background(Color(0xFF222222))
-      .border(1.dp,Color.White.copy(alpha=0.5f),CircleShape))}}
-   Text("X offset ${cx.toInt()}dp",color=Color.White)
-   Slider(cx,{cx=kotlin.math.round(it);prefs.setCalibX(cx,key)},valueRange=-24f..24f)
-   Text("Y offset ${cy.toInt()}dp",color=Color.White)
-   Slider(cy,{cy=kotlin.math.round(it);prefs.setCalibY(cy,key)},valueRange=-12f..12f)
-   Text("Size ${(cs*100).toInt()}%",color=Color.White)
-   Slider(cs,{cs=it;prefs.setCalibScale(it,key)},valueRange=0.7f..1.4f)
-   Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-    Button({shape=if(shape=="circle")"capsule" else "circle";prefs.calibShape=shape}){Text("Shape: $shape")}
-    var opening by remember{mutableStateOf(prefs.opening)}
-    Button({opening=when(opening){"auto"->"left";"left"->"right";"right"->"centre";else->"auto"};prefs.opening=opening}){Text("Opens: $opening")}}
-   Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-    Button({cx=0f;cy=0f;cs=1f;prefs.resetCalibration(key)}){Text("Auto reset")}
-    var done by remember{mutableStateOf(prefs.calibrated)}
-    Button({done=true;prefs.calibrated=true}){Text(if(done)"Calibrated ✓" else "Done")}}}}}
+     Box(Modifier.size(holeMin.dp).clip(CircleShape)
+      .border(2.dp,Color.White,CircleShape))
+     Box(Modifier.offset(x=cx.dp,y=cy.dp).width(pillW.dp).height(37.dp)
+      .clip(CircleShape).background(Color.Black)
+      .border(0.5.dp,Color.White.copy(alpha=0.35f),CircleShape),
+      contentAlignment=Alignment.Center){
+      Box(Modifier.size((holeMin*cs).coerceIn(10f,26f).dp)
+       .clip(CircleShape).background(Color(0xFF222222))
+       .border(0.5.dp,Color.White.copy(alpha=0.5f),CircleShape))}}
+    CalibSlider("X Offset","${cx.toInt()}dp",cx,-24f..24f){
+     cx=kotlin.math.round(it);prefs.setCalibX(cx,key)}
+    CalibSlider("Y Offset","${cy.toInt()}dp",cy,-12f..12f){
+     cy=kotlin.math.round(it);prefs.setCalibY(cy,key)}
+    CalibSlider("Size","${(cs*100).toInt()}%",cs,0.7f..1.4f){
+     cs=it;prefs.setCalibScale(it,key)}
+    Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+     Text("Shape",color=Ios.Label,fontSize=17.sp)
+     IosSegmented(listOf("Circle","Capsule"),if(shape=="circle")0 else 1){i->
+      shape=if(i==0)"circle" else "capsule";prefs.calibShape=shape}}
+    Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+     Text("Opens",color=Ios.Label,fontSize=17.sp)
+     IosSegmented(listOf("Auto","Left","Right","Centre"),
+      listOf("auto","left","right","centre").indexOf(opening).coerceAtLeast(0)){i->
+      opening=listOf("auto","left","right","centre")[i];prefs.opening=opening}}
+    Row(horizontalArrangement=Arrangement.spacedBy(12.dp)){
+     Box(Modifier.weight(1f)){IosSecondaryButton("Auto Reset"){
+      cx=0f;cy=0f;cs=1f;prefs.resetCalibration(key)}}
+     Box(Modifier.weight(1f)){IosButton(if(done)"Calibrated ✓" else "Done"){
+      done=true;prefs.calibrated=true}}}}}}
+
+ @Composable private fun CalibSlider(label:String,value:String,v:Float,
+  range:ClosedFloatingPointRange<Float>,onChange:(Float)->Unit){
+  Column{
+   Row(Modifier.fillMaxWidth()){
+    Text(label,color=Ios.Label,fontSize=17.sp,modifier=Modifier.weight(1f))
+    Text(value,color=Ios.Secondary,fontSize=17.sp)}
+   Slider(v,onChange,valueRange=range,
+    colors=SliderDefaults.colors(thumbColor=Color.White,
+     activeTrackColor=Ios.Blue,inactiveTrackColor=Ios.Separator))}}
 
  @Composable private fun UpdatesTab(prefs:Prefs,release:ReleaseInfo?,
   onRelease:(ReleaseInfo?)->Unit){
@@ -365,47 +405,83 @@ class MainActivity:ComponentActivity(){
   LaunchedEffect(Unit){check()}
   val newer=release!=null&&
    Updater.isNewer(release.version,Updater.currentVersion(ctx))
-  GlassCard(Modifier.fillMaxWidth()){Column(verticalArrangement=Arrangement.spacedBy(12.dp)){
-   Text("Updates",color=Color.White,fontWeight=FontWeight.SemiBold,fontSize=18.sp)
-   Text(when{checking&&release==null->"Checking GitHub Releases…"
-     newer->"Update available: ${release!!.tag} (you're on v${Updater.currentVersion(ctx)})"
-     release!=null->"You're up to date on v${Updater.currentVersion(ctx)} (${release.tag} is latest)."
-     else->"You're on v${Updater.currentVersion(ctx)}. Couldn't reach GitHub yet."},
-    color=Color.White.copy(alpha=0.85f),fontSize=14.sp)
-   if(newer&&release!!.notes.isNotBlank())
-    Text(release!!.notes.take(1200),color=Color.White.copy(alpha=0.75f),fontSize=13.sp)
-   // Download / Install: always visible whenever an update exists.
+  val checkErr by Updater.checkError.collectAsState()
+  Column(Modifier.fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally){
+   AppIcon(76.dp)
+   Spacer(Modifier.height(14.dp))
+   Text("Isle",color=Ios.Label,fontSize=24.sp,fontWeight=FontWeight.SemiBold)
+   Text("Version ${Updater.currentVersion(ctx)}",color=Ios.Secondary,fontSize=15.sp)
+   Spacer(Modifier.height(10.dp))
+   Text(when{checking&&release==null->"Checking for updates…"
+     newer->"Isle ${release!!.tag} is available."
+     release!=null->"Isle is up to date."
+     else->checkErr?:"Couldn't reach GitHub yet."},
+    color=Ios.Secondary,fontSize=15.sp,textAlign=TextAlign.Center)}
+  if(newer&&release!!.notes.isNotBlank())
+   IosGroup(header="What's New"){
+    Text(release!!.notes.take(1200),color=Ios.Label,fontSize=15.sp,
+     lineHeight=21.sp,modifier=Modifier.padding(16.dp))}
+  Column(verticalArrangement=Arrangement.spacedBy(12.dp)){
    if(newer&&release!!.apkUrl!=null&&downloaded==null)
-    Button({progress=0f
+    IosButton("Download ${release!!.tag}",enabled=progress==null){
+     progress=0f
      scope.launch{val f=withContext(Dispatchers.IO){
        Updater.download(this@MainActivity,release!!){p->scope.launch{progress=p}}}
       progress=null;downloaded=f
       // Updater.download sets installStatus to the specific reason.
       if(f==null&&Updater.installStatus.value==null)
-       Updater.installStatus.value="Download failed — try again."}},
-     enabled=progress==null){Text("Download ${release!!.tag}")}
+       Updater.installStatus.value="Download failed — try again."}}
    if(newer&&release!!.apkUrl==null)
-    Text("Release has no APK attached yet.",color=Color.White.copy(alpha=0.75f))
-   progress?.let{p->if(p>=0f)LinearProgressIndicator(progress={p},Modifier.fillMaxWidth())
-    else LinearProgressIndicator(Modifier.fillMaxWidth())}
+    Text("This release has no APK attached yet.",color=Ios.Secondary,
+     fontSize=15.sp,textAlign=TextAlign.Center,
+     modifier=Modifier.fillMaxWidth())
+   progress?.let{p->if(p>=0f)LinearProgressIndicator(progress={p},
+     Modifier.fillMaxWidth(),color=Ios.Blue,trackColor=Ios.Separator)
+    else LinearProgressIndicator(Modifier.fillMaxWidth(),
+     color=Ios.Blue,trackColor=Ios.Separator)}
    downloaded?.let{f->
     if(!Updater.canInstall(this@MainActivity))
-     Button({Updater.requestInstallPermission(this@MainActivity)}){
-      Text("Allow Isle to install updates")}
-    Button({Updater.install(this@MainActivity,f)}){Text("Install update")}}
+     IosSecondaryButton("Allow Isle to Install Updates"){
+      Updater.requestInstallPermission(this@MainActivity)}
+    IosButton("Install Update"){Updater.install(this@MainActivity,f)}}
    Updater.installStatus.collectAsState().value?.let{msg->
-    Text(msg,color=Color.White.copy(alpha=0.85f),fontSize=14.sp)}
-   ToggleRow("Auto-check on launch",prefs.autoUpdate){prefs.autoUpdate=it}
-   Button({check()},enabled=!checking){
-    Text(if(checking)"Checking…" else "Check for updates")}
-   Button({startActivity(Intent(Intent.ACTION_VIEW,
-     Uri.parse("https://github.com/gentastic20/isle/releases")))}){Text("Open GitHub Releases")}}}}
+    Text(msg,color=Ios.Secondary,fontSize=15.sp,textAlign=TextAlign.Center,
+     modifier=Modifier.fillMaxWidth())}
+   IosSecondaryButton(if(checking)"Checking…" else "Check for Updates",
+    enabled=!checking){check()}}
+  IosGroup{
+   IosToggleRow(IosIconKind.Refresh,Ios.Blue,"Automatic Updates",
+    "Check GitHub on launch",prefs.autoUpdate){prefs.autoUpdate=it}
+   IosDivider()
+   IosRow(IosIconKind.Globe,Ios.Gray,"GitHub Releases",chevron=true){
+    startActivity(Intent(Intent.ACTION_VIEW,
+     Uri.parse("https://github.com/gentastic20/isle/releases")))}}}
 
  @Composable private fun AboutTab(){
-  GlassCard(Modifier.fillMaxWidth()){Column(verticalArrangement=Arrangement.spacedBy(12.dp)){
-   Text("A liquid-glass dynamic island for Android. Media, calls, timers, live notifications — pulled from Android, presented our way. On-device only; the only network use is checking GitHub for updates.",
-    color=Color.White.copy(alpha=0.9f),fontSize=15.sp)
-   Text("Support",color=Color.White,fontWeight=FontWeight.SemiBold,fontSize=17.sp)
-   Text("If this helped, buy me a coffee. UPI: gentastic@slc",color=Color.White)
-   Image(painterResource(R.drawable.upi_qr),"Donate UPI QR",Modifier.size(220.dp))
-   Text("Made by Gen · gentastic20",color=Color.White.copy(alpha=0.65f))}}}}
+  Column(Modifier.fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally){
+   AppIcon(84.dp)
+   Spacer(Modifier.height(16.dp))
+   Text("Isle",color=Ios.Label,fontSize=28.sp,fontWeight=FontWeight.Bold)
+   Text("Version ${Updater.currentVersion(this@MainActivity)}",
+    color=Ios.Secondary,fontSize=15.sp)
+   Spacer(Modifier.height(12.dp))
+   Text("A liquid-glass dynamic island for Android. Media, calls, timers and live notifications — pulled from Android, presented our way. On-device only; the only network use is checking GitHub for updates.",
+    color=Ios.Secondary,fontSize=15.sp,lineHeight=21.sp,
+    textAlign=TextAlign.Center,modifier=Modifier.padding(horizontal=8.dp))}
+  IosGroup{
+   IosRow(IosIconKind.Info,Ios.Blue,"Developer",value="Gen")
+   IosDivider()
+   IosRow(IosIconKind.Globe,Ios.Gray,"GitHub",value="gentastic20",chevron=true){
+    startActivity(Intent(Intent.ACTION_VIEW,
+     Uri.parse("https://github.com/gentastic20/isle")))}
+   IosDivider()
+   IosRow(IosIconKind.Heart,Ios.Pink,"Support",value="gentastic@slc")}
+  IosGroup(header="Buy Me a Coffee",
+   footer="If Isle helped, scan to support development. UPI: gentastic@slc"){
+   Box(Modifier.fillMaxWidth().padding(20.dp),contentAlignment=Alignment.Center){
+    Image(painterResource(R.drawable.upi_qr),"Donate UPI QR",
+     Modifier.size(210.dp).clip(RoundedCornerShape(16.dp)).background(Color.White)
+      .padding(10.dp))}}
+  Text("Made by Gen · gentastic20",color=Ios.Secondary,fontSize=13.sp,
+   textAlign=TextAlign.Center,modifier=Modifier.fillMaxWidth())}
+}

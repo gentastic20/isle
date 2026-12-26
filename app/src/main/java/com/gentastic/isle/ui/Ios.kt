@@ -1,0 +1,462 @@
+package com.gentastic.isle.ui
+
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+
+/**
+ * Apple iPhone app design language (iOS Settings / system apps,
+ * dark mode, iOS 26 liquid-glass chrome):
+ *
+ *  - pure-black system background, inset grouped lists on
+ *    #1C1C1E cards with hairline separators inset past the icon
+ *  - large 34pt bold titles, 17pt row labels, 13pt secondary
+ *    footers, uppercase 13pt section headers
+ *  - coloured 29pt rounded icon tiles with white SF-symbol-style
+ *    line glyphs (drawn, no icon font / emoji)
+ *  - green #30D158 switches, blue #0A84FF accent, grey segmented
+ *    controls, capsule filled buttons
+ *
+ * The island overlay itself is untouched; this is only the app.
+ */
+object Ios {
+    val Bg = Color(0xFF000000)
+    val Group = Color(0xFF1C1C1E)          // secondarySystemGroupedBackground
+    val GroupElevated = Color(0xFF2C2C2E)  // tertiarySystemGroupedBackground
+    val Separator = Color(0xFF38383A)
+    val Label = Color(0xFFFFFFFF)
+    val Secondary = Color(0xFF8E8E93)      // secondaryLabel (dark)
+    val Tertiary = Color(0xFF48484A)
+    val Fill = Color(0x3D767680)           // tertiarySystemFill
+    val Blue = Color(0xFF0A84FF)
+    val Green = Color(0xFF30D158)
+    val Red = Color(0xFFFF453A)
+    val Orange = Color(0xFFFF9F0A)
+    val Yellow = Color(0xFFFFD60A)
+    val Pink = Color(0xFFFF375F)
+    val Purple = Color(0xFFBF5AF2)
+    val Indigo = Color(0xFF5E5CE6)
+    val Teal = Color(0xFF64D2FF)
+    val Mint = Color(0xFF63E6BE)
+    val Gray = Color(0xFF8E8E93)
+    val SwitchOff = Color(0xFF39393D)
+    val SegmentSelected = Color(0xFF636366)
+}
+
+enum class IosIconKind {
+    Island, Music, Bell, Sparkle, Download, Drop, Layers, Mic, Phone,
+    Install, Battery, Camera, Check, Heart, Gear, Refresh, Globe,
+    Waveform, Info, Expand, Shield, Clock
+}
+
+/** SF-symbol-style line glyph, drawn on canvas (no emoji, no font). */
+@Composable
+fun IosGlyph(kind: IosIconKind, color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val w = size.width; val h = size.height
+        val s = minOf(w, h)
+        val sw = s * 0.09f
+        val stroke = Stroke(width = sw, cap = StrokeCap.Round)
+        fun p(x: Float, y: Float) = Offset(w * x, h * y)
+        fun line(x1: Float, y1: Float, x2: Float, y2: Float) =
+            drawLine(color, p(x1, y1), p(x2, y2), sw, StrokeCap.Round)
+        fun circle(cx: Float, cy: Float, r: Float, fill: Boolean = false) {
+            if (fill) drawCircle(color, s * r, p(cx, cy))
+            else drawCircle(color, s * r, p(cx, cy), style = stroke)
+        }
+        when (kind) {
+            IosIconKind.Island -> {
+                drawRoundRect(color, p(0.06f, 0.30f), Size(w * 0.88f, h * 0.40f),
+                    CornerRadius(h * 0.20f, h * 0.20f), style = stroke)
+                circle(0.50f, 0.50f, 0.07f, fill = true)
+            }
+            IosIconKind.Music -> {
+                line(0.38f, 0.72f, 0.38f, 0.24f); line(0.74f, 0.64f, 0.74f, 0.16f)
+                line(0.38f, 0.24f, 0.74f, 0.16f)
+                drawCircle(color, s * 0.13f, p(0.27f, 0.74f))
+                drawCircle(color, s * 0.13f, p(0.63f, 0.66f))
+            }
+            IosIconKind.Bell -> {
+                val path = Path().apply {
+                    moveTo(w * 0.50f, h * 0.14f)
+                    cubicTo(w * 0.68f, h * 0.14f, w * 0.74f, h * 0.30f, w * 0.74f, h * 0.48f)
+                    lineTo(w * 0.80f, h * 0.72f); lineTo(w * 0.20f, h * 0.72f)
+                    lineTo(w * 0.26f, h * 0.48f)
+                    cubicTo(w * 0.26f, h * 0.30f, w * 0.32f, h * 0.14f, w * 0.50f, h * 0.14f)
+                    close()
+                }
+                drawPath(path, color, style = stroke)
+                circle(0.50f, 0.84f, 0.06f, fill = true)
+            }
+            IosIconKind.Sparkle -> {
+                val path = Path().apply {
+                    moveTo(w * 0.50f, h * 0.06f)
+                    quadraticBezierTo(w * 0.56f, h * 0.40f, w * 0.94f, h * 0.50f)
+                    quadraticBezierTo(w * 0.56f, h * 0.60f, w * 0.50f, h * 0.94f)
+                    quadraticBezierTo(w * 0.44f, h * 0.60f, w * 0.06f, h * 0.50f)
+                    quadraticBezierTo(w * 0.44f, h * 0.40f, w * 0.50f, h * 0.06f)
+                    close()
+                }
+                drawPath(path, color)
+            }
+            IosIconKind.Download -> {
+                line(0.50f, 0.12f, 0.50f, 0.62f)
+                line(0.32f, 0.46f, 0.50f, 0.64f); line(0.68f, 0.46f, 0.50f, 0.64f)
+                line(0.18f, 0.82f, 0.82f, 0.82f)
+            }
+            IosIconKind.Install -> {
+                line(0.50f, 0.10f, 0.50f, 0.54f)
+                line(0.34f, 0.38f, 0.50f, 0.56f); line(0.66f, 0.38f, 0.50f, 0.56f)
+                val path = Path().apply {
+                    moveTo(w * 0.16f, h * 0.62f); lineTo(w * 0.16f, h * 0.88f)
+                    lineTo(w * 0.84f, h * 0.88f); lineTo(w * 0.84f, h * 0.62f)
+                }
+                drawPath(path, color, style = stroke)
+            }
+            IosIconKind.Drop -> {
+                val path = Path().apply {
+                    moveTo(w * 0.50f, h * 0.08f)
+                    cubicTo(w * 0.50f, h * 0.08f, w * 0.80f, h * 0.46f, w * 0.80f, h * 0.64f)
+                    cubicTo(w * 0.80f, h * 0.82f, w * 0.66f, h * 0.92f, w * 0.50f, h * 0.92f)
+                    cubicTo(w * 0.34f, h * 0.92f, w * 0.20f, h * 0.82f, w * 0.20f, h * 0.64f)
+                    cubicTo(w * 0.20f, h * 0.46f, w * 0.50f, h * 0.08f, w * 0.50f, h * 0.08f)
+                    close()
+                }
+                drawPath(path, color, style = stroke)
+            }
+            IosIconKind.Layers -> {
+                drawRoundRect(color, p(0.14f, 0.30f), Size(w * 0.72f, h * 0.52f),
+                    CornerRadius(s * 0.10f, s * 0.10f), style = stroke)
+                line(0.26f, 0.18f, 0.86f, 0.18f)
+            }
+            IosIconKind.Mic -> {
+                drawRoundRect(color, p(0.38f, 0.08f), Size(w * 0.24f, h * 0.48f),
+                    CornerRadius(w * 0.12f, w * 0.12f), style = stroke)
+                drawArc(color, 0f, 180f, false, p(0.24f, 0.30f),
+                    Size(w * 0.52f, h * 0.52f), style = stroke)
+                line(0.50f, 0.82f, 0.50f, 0.94f)
+            }
+            IosIconKind.Phone -> {
+                val path = Path().apply {
+                    moveTo(w * 0.24f, h * 0.14f)
+                    cubicTo(w * 0.24f, h * 0.60f, w * 0.40f, h * 0.76f, w * 0.86f, h * 0.76f)
+                    lineTo(w * 0.86f, h * 0.60f); lineTo(w * 0.66f, h * 0.56f)
+                    cubicTo(w * 0.52f, h * 0.48f, w * 0.44f, h * 0.38f, w * 0.40f, h * 0.26f)
+                    lineTo(w * 0.38f, h * 0.14f); close()
+                }
+                drawPath(path, color, style = stroke)
+            }
+            IosIconKind.Battery -> {
+                drawRoundRect(color, p(0.08f, 0.30f), Size(w * 0.72f, h * 0.40f),
+                    CornerRadius(s * 0.10f, s * 0.10f), style = stroke)
+                drawRoundRect(color, p(0.13f, 0.36f), Size(w * 0.44f, h * 0.28f),
+                    CornerRadius(s * 0.05f, s * 0.05f))
+                line(0.88f, 0.42f, 0.88f, 0.58f)
+            }
+            IosIconKind.Camera -> {
+                drawRoundRect(color, p(0.08f, 0.26f), Size(w * 0.84f, h * 0.56f),
+                    CornerRadius(s * 0.10f, s * 0.10f), style = stroke)
+                circle(0.50f, 0.54f, 0.16f)
+                line(0.34f, 0.26f, 0.42f, 0.16f); line(0.58f, 0.16f, 0.66f, 0.26f)
+            }
+            IosIconKind.Check -> {
+                line(0.20f, 0.54f, 0.42f, 0.76f); line(0.42f, 0.76f, 0.82f, 0.26f)
+            }
+            IosIconKind.Heart -> {
+                val path = Path().apply {
+                    moveTo(w * 0.50f, h * 0.86f)
+                    cubicTo(w * 0.10f, h * 0.58f, w * 0.14f, h * 0.18f, w * 0.34f, h * 0.18f)
+                    cubicTo(w * 0.44f, h * 0.18f, w * 0.50f, h * 0.26f, w * 0.50f, h * 0.32f)
+                    cubicTo(w * 0.50f, h * 0.26f, w * 0.56f, h * 0.18f, w * 0.66f, h * 0.18f)
+                    cubicTo(w * 0.86f, h * 0.18f, w * 0.90f, h * 0.58f, w * 0.50f, h * 0.86f)
+                    close()
+                }
+                drawPath(path, color)
+            }
+            IosIconKind.Gear -> {
+                circle(0.50f, 0.50f, 0.16f)
+                for (i in 0 until 8) {
+                    val a = i * PI / 4
+                    line(0.50f + 0.26f * cos(a).toFloat(), 0.50f + 0.26f * sin(a).toFloat(),
+                        0.50f + 0.40f * cos(a).toFloat(), 0.50f + 0.40f * sin(a).toFloat())
+                }
+            }
+            IosIconKind.Refresh -> {
+                drawArc(color, -40f, 290f, false, p(0.16f, 0.16f),
+                    Size(w * 0.68f, h * 0.68f), style = stroke)
+                line(0.86f, 0.14f, 0.84f, 0.36f); line(0.86f, 0.14f, 0.64f, 0.16f)
+            }
+            IosIconKind.Globe -> {
+                circle(0.50f, 0.50f, 0.40f)
+                drawArc(color, 90f, 180f, false, p(0.32f, 0.10f),
+                    Size(w * 0.36f, h * 0.80f), style = stroke)
+                drawArc(color, -90f, 180f, false, p(0.32f, 0.10f),
+                    Size(w * 0.36f, h * 0.80f), style = stroke)
+                line(0.12f, 0.50f, 0.88f, 0.50f)
+            }
+            IosIconKind.Waveform -> {
+                val heights = listOf(0.30f, 0.58f, 0.86f, 0.48f, 0.70f, 0.36f)
+                heights.forEachIndexed { i, hh ->
+                    val x = 0.14f + i * 0.145f
+                    line(x, 0.50f - hh / 2, x, 0.50f + hh / 2)
+                }
+            }
+            IosIconKind.Info -> {
+                circle(0.50f, 0.50f, 0.42f)
+                circle(0.50f, 0.32f, 0.05f, fill = true)
+                line(0.50f, 0.46f, 0.50f, 0.70f)
+            }
+            IosIconKind.Expand -> {
+                line(0.38f, 0.14f, 0.14f, 0.14f); line(0.14f, 0.14f, 0.14f, 0.38f)
+                line(0.14f, 0.14f, 0.40f, 0.40f)
+                line(0.62f, 0.86f, 0.86f, 0.86f); line(0.86f, 0.86f, 0.86f, 0.62f)
+                line(0.86f, 0.86f, 0.60f, 0.60f)
+            }
+            IosIconKind.Shield -> {
+                val path = Path().apply {
+                    moveTo(w * 0.50f, h * 0.08f)
+                    lineTo(w * 0.82f, h * 0.20f); lineTo(w * 0.82f, h * 0.50f)
+                    cubicTo(w * 0.82f, h * 0.74f, w * 0.66f, h * 0.86f, w * 0.50f, h * 0.94f)
+                    cubicTo(w * 0.34f, h * 0.86f, w * 0.18f, h * 0.74f, w * 0.18f, h * 0.50f)
+                    lineTo(w * 0.18f, h * 0.20f); close()
+                }
+                drawPath(path, color, style = stroke)
+            }
+            IosIconKind.Clock -> {
+                circle(0.50f, 0.50f, 0.42f)
+                line(0.50f, 0.50f, 0.50f, 0.28f); line(0.50f, 0.50f, 0.66f, 0.60f)
+            }
+        }
+    }
+}
+
+/** Coloured rounded icon tile, exactly like iOS Settings rows. */
+@Composable
+fun IosIconTile(kind: IosIconKind, tile: Color, size: androidx.compose.ui.unit.Dp = 29.dp) {
+    Box(
+        Modifier.size(size).clip(RoundedCornerShape(size * 0.24f)).background(tile),
+        contentAlignment = Alignment.Center,
+    ) {
+        IosGlyph(kind, Color.White, Modifier.size(size * 0.66f))
+    }
+}
+
+/** Inset grouped list card with optional uppercase header / footer. */
+@Composable
+fun IosGroup(
+    header: String? = null,
+    footer: String? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column {
+        if (header != null) Text(
+            header.uppercase(), color = Ios.Secondary, fontSize = 13.sp,
+            modifier = Modifier.padding(start = 16.dp, bottom = 7.dp),
+        )
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Ios.Group),
+            content = content,
+        )
+        if (footer != null) Text(
+            footer, color = Ios.Secondary, fontSize = 13.sp, lineHeight = 18.sp,
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 7.dp),
+        )
+    }
+}
+
+/** Hairline separator, inset past the icon tile like iOS. */
+@Composable
+fun IosDivider(inset: androidx.compose.ui.unit.Dp = 57.dp) {
+    Box(Modifier.fillMaxWidth().padding(start = inset).height(0.5.dp).background(Ios.Separator))
+}
+
+/** Standard iOS settings row: icon tile, label (+subtitle), value/chevron. */
+@Composable
+fun IosRow(
+    kind: IosIconKind? = null,
+    tile: Color = Ios.Gray,
+    title: String,
+    subtitle: String? = null,
+    value: String? = null,
+    valueColor: Color = Ios.Secondary,
+    chevron: Boolean = false,
+    titleColor: Color = Ios.Label,
+    onClick: (() -> Unit)? = null,
+) {
+    Row(
+        Modifier.fillMaxWidth()
+            .then(if (onClick != null) Modifier.clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null, onClick = onClick) else Modifier)
+            .padding(horizontal = 16.dp, vertical = if (subtitle == null) 10.dp else 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (kind != null) {
+            IosIconTile(kind, tile)
+            Spacer(Modifier.width(12.dp))
+        }
+        Column(Modifier.weight(1f)) {
+            Text(title, color = titleColor, fontSize = 17.sp)
+            if (subtitle != null) Text(
+                subtitle, color = Ios.Secondary, fontSize = 13.sp, lineHeight = 17.sp)
+        }
+        if (value != null) Text(value, color = valueColor, fontSize = 17.sp)
+        if (chevron) {
+            Spacer(Modifier.width(6.dp))
+            Text("›", color = Ios.Tertiary, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+/** iOS switch: 51x31, green on, white knob. */
+@Composable
+fun IosSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
+    val knobX by animateDpAsState(if (checked) 22.dp else 2.dp, tween(220), label = "switch")
+    Box(
+        Modifier.size(51.dp, 31.dp).clip(CircleShape)
+            .background(if (checked) Ios.Green else Ios.SwitchOff)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null, role = Role.Switch) { onChange(!checked) },
+    ) {
+        Box(
+            Modifier.offset(x = knobX, y = 2.dp).size(27.dp)
+                .shadow(2.dp, CircleShape).clip(CircleShape).background(Color.White)
+        )
+    }
+}
+
+@Composable
+fun IosToggleRow(
+    kind: IosIconKind, tile: Color, title: String,
+    subtitle: String? = null, initial: Boolean, onChange: (Boolean) -> Unit,
+) {
+    var v by remember(initial) { mutableStateOf(initial) }
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IosIconTile(kind, tile)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, color = Ios.Label, fontSize = 17.sp)
+            if (subtitle != null) Text(
+                subtitle, color = Ios.Secondary, fontSize = 13.sp, lineHeight = 17.sp)
+        }
+        Spacer(Modifier.width(10.dp))
+        IosSwitch(v) { v = it; onChange(it) }
+    }
+}
+
+/** iOS segmented control. */
+@Composable
+fun IosSegmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(9.dp)).background(Ios.Fill)
+            .padding(2.dp),
+    ) {
+        options.forEachIndexed { i, label ->
+            val sel = i == selected
+            Box(
+                Modifier.weight(1f)
+                    .then(if (sel) Modifier.shadow(2.dp, RoundedCornerShape(7.dp)) else Modifier)
+                    .clip(RoundedCornerShape(7.dp))
+                    .background(if (sel) Ios.SegmentSelected else Color.Transparent)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null) { onSelect(i) }
+                    .padding(vertical = 6.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    label, color = Ios.Label, fontSize = 13.sp,
+                    fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+    }
+}
+
+/** Filled blue capsule button (iOS prominent). */
+@Composable
+fun IosButton(text: String, enabled: Boolean = true, onClick: () -> Unit) {
+    Box(
+        Modifier.fillMaxWidth().height(50.dp).clip(CircleShape)
+            .background(if (enabled) Ios.Blue else Ios.GroupElevated)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null, enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text, color = if (enabled) Color.White else Ios.Secondary,
+            fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
+        )
+    }
+}
+
+/** Grey-filled capsule button (iOS secondary). */
+@Composable
+fun IosSecondaryButton(text: String, enabled: Boolean = true, onClick: () -> Unit) {
+    Box(
+        Modifier.fillMaxWidth().height(50.dp).clip(CircleShape)
+            .background(Ios.Fill)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null, enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text, color = Ios.Blue, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+/** Plain blue text button. */
+@Composable
+fun IosPlainButton(text: String, color: Color = Ios.Blue, onClick: () -> Unit) {
+    Box(
+        Modifier.fillMaxWidth().clickable(
+            interactionSource = remember { MutableInteractionSource() },
+            indication = null, onClick = onClick).padding(vertical = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text, color = color, fontSize = 17.sp)
+    }
+}
+
+/** iOS large title. */
+@Composable
+fun IosLargeTitle(title: String) {
+    Text(
+        title, color = Ios.Label, fontSize = 34.sp, fontWeight = FontWeight.Bold,
+        letterSpacing = (-0.5).sp,
+        modifier = Modifier.padding(start = 4.dp, top = 8.dp, bottom = 4.dp),
+    )
+}
