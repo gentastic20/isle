@@ -258,7 +258,13 @@ class IsleNotificationListener:NotificationListenerService(){
      // notification -- but a known end already in the past is
      // stale/fabricated, not knowledge: keeping it froze the
      // island on a fake red "0:00". Past end + unknown = unknown.
-     ends<=0L->if(sameSource&&prev!=null&&!prev.paused&&
+     // Unknown never erases a known future end, even from a
+     // DIFFERENT notification key: Samsung Clock posts more
+     // than one clock notification (Now Bar + summary), and
+     // the bare second post used to overwrite the scavenged
+     // countdown with a bare "Timer" (compact truncating to
+     // "Tim" beside the lens).
+     ends<=0L->if(prev!=null&&!prev.paused&&
       prev.endsAtMs>nowMs)prev.endsAtMs else 0L
      ends<=nowMs->0L
      prev!=null&&!prev.paused&&!paused&&sameSource&&
@@ -489,8 +495,11 @@ class IsleNotificationListener:NotificationListenerService(){
     val v=try{b.get(k)}catch(e:Exception){null}?:continue
     val key=prefix+k
     when(v){
-     is CharSequence->if(v.isNotBlank())
+     is CharSequence->if(v.isNotBlank()){
       strings.add(score(key) to v.toString())
+      // Epoch/base values sometimes ride as numeric strings.
+      v.toString().trim().toLongOrNull()?.let{
+       longs.add(Triple(score(key),key,it))}}
      is Long->longs.add(Triple(score(key),key,v))
      is Int->longs.add(Triple(score(key),key+"#int",v.toLong()))
      is android.os.Bundle->walk(v,"$key.",depth+1)
@@ -630,10 +639,18 @@ class IsleNotificationListener:NotificationListenerService(){
   return 0L to false}
  override fun onNotificationRemoved(sbn:StatusBarNotification){
   peekSeen.remove(sbn.key) // a re-post after removal is a new peek
-  // Source-matched: only the creating notification removes its activity.
+  // Source-matched removal with a grace period: Samsung (and
+  // media apps) remove+repost the same ongoing notification
+  // on updates; instant removal made the island randomly
+  // vanish and pop back. If the same source re-posts within
+  // the grace window, sources[key] is set again and the
+  // pending removal no-ops.
   for(key in listOf("call:${sbn.packageName}","live:${sbn.packageName}","timer")){
-   if(sources[key]==sbn.key){sources.remove(key)
-    IslandStore.removeActivity(key)}}
+   if(sources[key]==sbn.key){
+    sources.remove(key)
+    android.os.Handler(android.os.Looper.getMainLooper())
+     .postDelayed({
+      if(sources[key]==null)IslandStore.removeActivity(key)},1800)}}
   val t=IslandStore.currentTransient()
   if(t is IslandState.Peek&&t.key=="peek:${sbn.key}"){
    dismiss?.let{handler.removeCallbacks(it)}

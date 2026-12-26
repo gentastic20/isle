@@ -248,6 +248,24 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
   locked=getSystemService(KeyguardManager::class.java).isKeyguardLocked
   if(locked)launchLockPill()
   lifecycleScope.launch{IslandStore.primary.collect{postLockLive(it)}}
+  // Foreground suppression + self-healing, one slow loop:
+  //  - poll usage events (only meaningful with the grant; the
+  //    query is a short in-memory window) so an activity whose
+  //    app is on screen hides and returns on home/recents;
+  //  - re-attach the overlay if the system removed the view
+  //    and resync the lock flag -- a detached view or a latched
+  //    locked=true was the island "randomly disappearing"
+  //    until the app was opened again.
+  lifecycleScope.launch{
+   var since=System.currentTimeMillis()-60_000
+   while(true){
+    delay(800)
+    val fg=Foreground.current(this@IslandService,since)
+    since=System.currentTimeMillis()-2_000
+    if(fg!=null)IslandStore.setForegroundPkg(fg)
+    if(view?.parent==null&&!locked)ensureOverlay()
+    val kg=getSystemService(KeyguardManager::class.java).isKeyguardLocked
+    if(!kg&&locked)handback()}}
   media=MediaRepo(this).also{it.start()}
   updateCutout();showOverlay()
   lifecycleRegistry.currentState=Lifecycle.State.STARTED}
@@ -498,7 +516,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     // a fresh idle island must never eat a status-bar tap.
     WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
     WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-   PixelFormat.TRANSLUCENT).apply{gravity=Gravity.TOP or Gravity.CENTER_HORIZONTAL;x=0;y=0
+   PixelFormat.TRANSLUCENT).apply{gravity=Gravity.TOP or Gravity.LEFT;x=0;y=0
     // Always lay out into the cutout area: the shell sits on
     // the lens, inside what would otherwise be letterboxed.
     // (Shade layering limit is documented at the class header:
@@ -597,7 +615,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     val bubbleKind=if(effMinimal)s else secondary?.takeIf{
      (s as? IslandState.Alert)?.label!="Charging"}
     val bubbleW=if(bubbleKind!=null&&!big)
-     IslandGeom.bubbleWidthDp(bubbleKind is IslandState.Timer,scaleX)
+     IslandGeom.bubbleWidthDp(bubbleKind is IslandState.Timer,scaleX,holeH,scaleY)
      else null
     val privacyOutside=privacyActive&&s !is IslandState.Idle&&
      !big&&presetW<=320f
@@ -620,10 +638,13 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     // through entirely, expanded is touch-modal so an outside
     // tap collapses without clicking through, everything else
     // is shell/bubble-gated with outside pass-through.
-    val touchMode=when{
-     s is IslandState.Idle&&secondary==null->0
-     effExpanded->2
-     else->1}
+    // Idle is touchable-but-gated (mode 1), NOT pass-through:
+    // holding the blank island must wiggle. The idle window is
+    // only the shell plus a few dp, touches on the transparent
+    // pad are consumed+ignored by the gate, and everything
+    // beyond the window passes through (NOT_TOUCH_MODAL) -- so
+    // the rest of the screen is never blocked.
+    val touchMode=if(effExpanded)2 else 1
     LaunchedEffect(targetW,targetH,anchor,centerY,holeH,scaleY,
      touchMode,presetW,presetH,bubbleW){
      // Always unfocusable, never dim/blur behind: no text field
@@ -662,7 +683,16 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
         (IslandGeom.SIDE_GAP_DP*density).roundToInt()
        android.graphics.Rect(bLeft-pad,top-pad,
         bLeft+(bw*density).roundToInt()+pad,top+shellHpx+pad)}}
-     params.x=(anchor*density).roundToInt()
+     // Explicit left gravity + computed x: with centre gravity
+     // the system clamps a near-screen-width window inside the
+     // display, so growing/shrinking the tier window shifted
+     // the shell sideways (the collapse horizontal jump).
+     // Here the shell centre is screen-centre+anchor by
+     // construction at every window width, updated atomically
+     // with each width change below.
+     fun placeX(){params.x=(((screenWDp/2f+anchor)-
+      params.width/density/2f)*density).roundToInt()}
+     placeX()
      // Shell centre must sit ON the cutout centre: shell top is
      // TOUCH_TOP_DP below the window top and the compact/idle
      // shell is pillHeight tall, so y=centerY-top-pillHeight/2.
@@ -673,12 +703,12 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
       .roundToInt()
      params.width=maxOf(params.width,targetW)
      params.height=maxOf(params.height,targetH)
-     updateTouchRects()
+     placeX();updateTouchRects()
      try{wm.updateViewLayout(view,params)}catch(e:Exception){}
      if(params.width!=targetW||params.height!=targetH){
       delay(550)
       params.width=targetW;params.height=targetH
-      updateTouchRects()
+      placeX();updateTouchRects()
       try{wm.updateViewLayout(view,params)}catch(e:Exception){}}}
     Box(Modifier.fillMaxSize(),contentAlignment=Alignment.TopCenter){
      IslandPill(s,prefs.idleMode,holeW,holeH,scaleX,scaleY,maxW,prefs.calibShape,

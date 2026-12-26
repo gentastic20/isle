@@ -59,14 +59,27 @@ object IslandGeom{
   * scale defaults to 1 (auto); it is a tweak, not the fit. */
  fun idleSizeDp(idleMode:String,holeWDp:Float,holeHDp:Float,
   scaleX:Float,scaleY:Float,shape:String,privacy:Boolean):Pair<Float,Float>{
-  var w=if(idleMode=="dynamic")maxOf(124f*scaleX,holeWDp+36f)
-   else(holeWDp+if(shape=="capsule")40f else 16f)*scaleX
+  // Fit-camera is EXACT: the physical cutout plus ~1dp (a few
+  // px) of padding per side, nothing more. Circle = a disc the
+  // size of the lens; capsule = same height, wider pill. The
+  // old +16/+40dp padding and fixed 37dp height made a fat
+  // oval floating around the camera. Calibration scale is the
+  // user override on top of the exact fit.
+  if(idleMode!="dynamic"){
+   val d=maxOf(holeWDp,holeHDp)
+   var w=(if(shape=="capsule")holeWDp+26f else d+2f)*scaleX
+   if(privacy)w=maxOf(w,holeWDp+44f)
+   return Pair(w,(holeHDp+2f)*scaleY)}
+  var w=maxOf(124f*scaleX,holeWDp+36f)
   if(privacy)w=maxOf(w,holeWDp+48f)
   return Pair(w,pillHeightDp(holeHDp,scaleY))}
  fun compactWidthDp(holeWDp:Float,scaleX:Float):Float=
   maxOf(164f*scaleX,holeWDp+72f)
- fun bubbleWidthDp(isTimer:Boolean,scaleX:Float):Float=
-  (if(isTimer)62f else 37f)*scaleX
+ // Detached bubble is a CIRCLE: width always equals the shell
+ // height it sits beside (pillHeightDp), never a 62dp oval for
+ // timers or a 37dp-wide/49dp-tall oval for media.
+ fun bubbleWidthDp(isTimer:Boolean,scaleX:Float,holeHDp:Float=18f,
+  scaleY:Float=1f):Float=pillHeightDp(holeHDp,scaleY)
  /** Distance from the shell's right edge to the far edge of the
   * right-side extras, in shell order: bubble, then privacy. */
  fun rightExtraDp(bubbleWDp:Float?,privacyOutside:Boolean):Float{

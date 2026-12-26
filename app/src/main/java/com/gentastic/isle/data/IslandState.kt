@@ -99,6 +99,27 @@ data class PrivacyState(val camera:Boolean=false,
  val mic:Boolean=false,val location:Boolean=false)
 
 object IslandStore{
+ /** Package currently in the foreground (usage-stats poll in
+  * IslandService; null = unknown/no access). An activity whose
+  * own app is on screen is suppressed -- media playing inside
+  * the player app, a timer inside Clock, navigation inside
+  * Maps: the app itself is the interface, the island would be
+  * a duplicate. It returns the moment the user leaves for
+  * home/recents/another app. Incoming calls always show. */
+ val foregroundPkg=MutableStateFlow<String?>(null)
+ @Synchronized fun setForegroundPkg(pkg:String?){
+  if(foregroundPkg.value==pkg)return
+  foregroundPkg.value=pkg;recompute()}
+ private fun pkgOf(s:IslandState):String=when(s){
+  is IslandState.Media->s.pkg;is IslandState.Live->s.pkg
+  is IslandState.Timer->s.pkg;is IslandState.Call->s.pkg
+  is IslandState.Peek->s.pkg;else->""}
+ private fun suppressed(s:IslandState):Boolean{
+  val fg=foregroundPkg.value?:return false
+  if(fg.isBlank()||pkgOf(s)!=fg)return false
+  // Incoming call is the one thing that must break through
+  // its own app; everything else waits until the app leaves.
+  return !(s is IslandState.Call&&s.incoming)}
  /** Live privacy-indicator state; see [PrivacyState]. */
  val privacy=MutableStateFlow(PrivacyState())
  fun setPrivacy(state:PrivacyState){privacy.value=state}
@@ -144,7 +165,7 @@ object IslandStore{
   * dormant ones. A retired activity that turns active again
   * (playing / timer resumed) is visible by definition. */
  private fun visible()=activities.filter{
-  it.key !in retired||!isDormant(it)}
+  (it.key !in retired||!isDormant(it))&&!suppressed(it)}
 
  @Synchronized private fun recompute(){
   // Focus (swipe-across) is temporary: it used to pin media at
@@ -161,8 +182,9 @@ object IslandStore{
    if(it.key==focusKey&&!callPreempts&&
     (focusPinned||it.priority>=topPriority))1000 else it.priority})
   primary.value=vis.maxByOrNull{it.priority}
-  state.value=transient?:sorted.firstOrNull()?:IslandState.Idle
-  secondary.value=if(transient==null)sorted.getOrNull(1) else sorted.firstOrNull()}
+  val shownTransient=transient?.takeIf{!suppressed(it)}
+  state.value=shownTransient?:sorted.firstOrNull()?:IslandState.Idle
+  secondary.value=if(shownTransient==null)sorted.getOrNull(1) else sorted.firstOrNull()}
  /** Back-swipe dismissed the lock pill for THIS lock session:
   * the normal lockscreen (clock/widgets/Now Bar, no pill) must
   * stay until the next lock. IslandService must not relaunch

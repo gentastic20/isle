@@ -88,10 +88,20 @@ class LockPillActivity:ComponentActivity(){
   WindowCompat.setDecorFitsSystemWindows(window,false)
   window.setBackgroundDrawableResource(android.R.color.transparent)
   window.setDimAmount(0f)
+  // NOT_FOCUSABLE + NOT_TOUCHABLE: a pure visual band over the
+  // keyguard. The focusable version made Samsung treat this
+  // activity as the top app and hide the keyguard clock/
+  // widgets behind it (power wake showed a black screen with
+  // only the pill). Unfocused, the keyguard stays the focused
+  // surface -- clock, widgets, Now Bar, unlock swipe and the
+  // back gesture all behave as the normal lockscreen, with
+  // the compact pill drawn over the camera band.
   window.addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+   WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
-  window.clearFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
+  window.setBackgroundDrawable(
+   android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
   // Compact-pill band only: wide enough for the compact shell
   // plus a detached secondary bubble, tall enough for the shell
   // around the camera centre plus morph overshoot -- and no
@@ -117,8 +127,11 @@ class LockPillActivity:ComponentActivity(){
    centerYDp-18.5f*scaleY+88f)
   window.setLayout((widthDp*density).toInt(),(heightDp*density).toInt())
   window.attributes=window.attributes.apply{
-   gravity=Gravity.TOP or Gravity.CENTER_HORIZONTAL
-   x=(anchorDp*density).toInt();y=0}
+   // Explicit left gravity + computed x (centre gravity gets
+   // clamped inside the display at near-full width and shifts
+   // the shell sideways -- same jump as the overlay).
+   gravity=Gravity.TOP or Gravity.LEFT
+   x=((screenWDp/2f+anchorDp-widthDp/2f)*density).toInt();y=0}
   registerReceiver(unlock,IntentFilter(Intent.ACTION_USER_PRESENT))
   setContent{
    val state by IslandStore.state.collectAsState()
@@ -147,6 +160,11 @@ class LockPillActivity:ComponentActivity(){
    // Incoming call would render the big card; compact it.
    val shown=if(raw is IslandState.Call&&raw.incoming)
     raw.copy(incoming=false) else raw
+   // Activity ended while locked: leave the normal lockscreen
+   // completely alone instead of lingering as an idle band.
+   LaunchedEffect(primary,state){
+    if(primary==null&&state !is IslandState.Alert)
+     finishAndRemoveTask()}
    val key=cut?.let{"_${it.displayId}_${it.rotation}"}?:""
    val anchor=(cut?.anchorOffsetFromCenterDp?:0f)+prefs.calibX(key)
    val centerY=(cut?.centerYDp?:18f)+prefs.calibY(key)

@@ -334,7 +334,7 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
  val bubbleState=if(shownMinimal)displayed else secondary?.takeIf{!big&&
   (displayed as? IslandState.Alert)?.label!="Charging"}
  val bubbleWDp=bubbleState?.let{
-  IslandGeom.bubbleWidthDp(it is IslandState.Timer,calibScaleX)}
+  IslandGeom.bubbleWidthDp(it is IslandState.Timer,calibScaleX,holeHDp,calibScaleY)}
  // Bubble enter/exit fraction on the shell spring spec: scale,
  // alpha and glyph blur all read it in the layer phase. The
  // bubble keeps its last width while shrinking out so it does
@@ -818,7 +818,7 @@ private class MorphBlurCache{var step=-1;var effect:BlurEffect?=null}
    else if(expanded)TimerExpanded(s,interactive,holeGuardDp)
    else HoleSlots(holeGuardDp,
     {IosGlyph(IosIconKind.Clock,Color(0xFFFF9F0A),Modifier.size(17.dp))},
-    {TimerText(s,15.sp)})
+    {TimerText(s,14.sp)})
   is IslandState.Peek->Column(Modifier.fillMaxWidth()){
    // Top row slots either side of the hole; title/text below it.
    HoleSlots(holeGuardDp,{AppIcon(s.pkg)},

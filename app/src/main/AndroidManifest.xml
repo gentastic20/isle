@@ -12,6 +12,12 @@
       intent is ignored and the direct launch still works. -->
  <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT"/>
  <uses-permission android:name="android.permission.VIBRATE"/>
+ <!-- Foreground-app detection so the island does not duplicate
+      the app already on screen. User-granted in system settings;
+      without it suppression simply stays off. -->
+ <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS"
+  tools:ignore="ProtectedPermissions"
+  xmlns:tools="http://schemas.android.com/tools"/>
  <uses-permission android:name="android.permission.RECORD_AUDIO"/>
  <uses-permission android:name="android.permission.ANSWER_PHONE_CALLS"/>
  <uses-permission android:name="android.permission.INTERNET"/>
