@@ -527,7 +527,8 @@ class MainActivity:ComponentActivity(){
   val key=cut?.let{"_${it.displayId}_${it.rotation}"}?:""
   var cx by remember(key){mutableStateOf(prefs.calibX(key))}
   var cy by remember(key){mutableStateOf(prefs.calibY(key))}
-  var cs by remember(key){mutableStateOf(prefs.calibScale(key))}
+  var csx by remember(key){mutableStateOf(prefs.calibScaleX(key))}
+  var csy by remember(key){mutableStateOf(prefs.calibScaleY(key))}
   var shape by remember{mutableStateOf(prefs.calibShape)}
   var opening by remember{mutableStateOf(prefs.opening)}
   var done by remember{mutableStateOf(prefs.calibrated)}
@@ -535,8 +536,9 @@ class MainActivity:ComponentActivity(){
   // black 37dp pill, width from hole*scale + shape padding, offset
   // by the sliders; white ring = fixed physical camera to align to.
   val holeMin=minOf(cut?.widthDp?:18f,cut?.heightDp?:18f)
-  val pillW=((holeMin*cs).coerceIn(16f,26f)+
+  val pillW=((holeMin*csx).coerceIn(16f,26f)+
    if(shape=="capsule")44f else 24f)
+  val pillH=37f*csy
   IosGroup(header="Camera Calibration",
    footer="Drag a slider and the real island moves live. In the preview, align the black pill over the white camera ring."){
    Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
@@ -548,19 +550,22 @@ class MainActivity:ComponentActivity(){
      contentAlignment=Alignment.Center){
      Box(Modifier.size(holeMin.dp).clip(CircleShape)
       .border(2.dp,Color.White,CircleShape))
-     Box(Modifier.offset(x=cx.dp,y=cy.dp).width(pillW.dp).height(37.dp)
+     Box(Modifier.offset(x=cx.dp,y=cy.dp).width(pillW.dp).height(pillH.dp)
       .clip(CircleShape).background(Color.Black)
       .border(0.5.dp,Color.White.copy(alpha=0.35f),CircleShape),
       contentAlignment=Alignment.Center){
-      Box(Modifier.size((holeMin*cs).coerceIn(10f,26f).dp)
+      Box(Modifier.width((holeMin*csx).coerceIn(10f,26f).dp)
+       .height((holeMin*csy).coerceIn(10f,26f).dp)
        .clip(CircleShape).background(Color(0xFF222222))
        .border(0.5.dp,Color.White.copy(alpha=0.5f),CircleShape))}}
     CalibSlider("X Offset","${cx.toInt()}dp",cx,-24f..24f){
      cx=kotlin.math.round(it);prefs.setCalibX(cx,key)}
     CalibSlider("Y Offset","${cy.toInt()}dp",cy,-12f..12f){
      cy=kotlin.math.round(it);prefs.setCalibY(cy,key)}
-    CalibSlider("Size","${(cs*100).toInt()}%",cs,0.7f..1.4f){
-     cs=it;prefs.setCalibScale(it,key)}
+    CalibSlider("Horizontal Size","${(csx*100).toInt()}%",csx,0.7f..1.4f){
+     csx=it;prefs.setCalibScaleX(it,key)}
+    CalibSlider("Vertical Size","${(csy*100).toInt()}%",csy,0.7f..1.4f){
+     csy=it;prefs.setCalibScaleY(it,key)}
     Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
      Text("Shape",color=Ios.Label,fontSize=17.sp)
      IosSegmented(listOf("Circle","Capsule"),if(shape=="circle")0 else 1){i->
@@ -572,7 +577,7 @@ class MainActivity:ComponentActivity(){
       opening=listOf("auto","left","right","centre")[i];prefs.opening=opening}}
     Row(horizontalArrangement=Arrangement.spacedBy(12.dp)){
      Box(Modifier.weight(1f)){IosSecondaryButton("Auto Reset"){
-      cx=0f;cy=0f;cs=1f;prefs.resetCalibration(key)}}
+      cx=0f;cy=0f;csx=1f;csy=1f;prefs.resetCalibration(key)}}
      Box(Modifier.weight(1f)){IosButton(if(done)"Calibrated ✓" else "Done"){
       done=true;prefs.calibrated=true}}}}}}
 

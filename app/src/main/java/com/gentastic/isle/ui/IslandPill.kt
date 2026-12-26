@@ -54,7 +54,7 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
  * swipe across = switch activities. The service owns a fixed
  * window per presentation tier; the shell springs inside it. */
 @Composable fun IslandPill(state:IslandState,idleMode:String="dynamic",holeWDp:Float=18f,
- holeHDp:Float=18f,calibScale:Float=1f,maxWDp:Float=371f,calibShape:String="circle",glassBlur:Boolean=true,
+ holeHDp:Float=18f,calibScaleX:Float=1f,calibScaleY:Float=1f,maxWDp:Float=371f,calibShape:String="circle",glassBlur:Boolean=true,
  anchorDp:Float=0f,centerYDp:Float=18f,screenWDp:Float=0f){
  var displayed by remember{mutableStateOf(state)}
  // Previous presentation kept only while a morph runs, so expand /
@@ -156,12 +156,12 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
  // is one size, and minimal SPLITS -- the shell returns to the
  // exact idle size around the camera and the activity detaches
  // into the round bubble beside it (see bubbleState below).
- val idleW=if(idleMode=="dynamic")(124f*calibScale).dp
-  else{val d=(minOf(holeWDp,holeHDp)*calibScale).coerceIn(12f,32f)
+ val idleW=if(idleMode=="dynamic")(124f*calibScaleX).dp
+  else{val d=(minOf(holeWDp,holeHDp)*calibScaleX).coerceIn(12f,32f)
    // Calibration shape: capsule hugs wider, circle tighter.
    (d+if(calibShape=="capsule")44f else 24f).dp}
- val compactW=(164f*calibScale).dp
- val pillH=(37f*calibScale).dp
+ val compactW=(164f*calibScaleX).dp
+ val pillH=(37f*calibScaleY).dp
  // Target geometry per presentation, shared by the shell spring
  // and BOTH morph layers: each layer renders at its own final
  // size (see MorphLayer), so content never reflows inside the
@@ -239,7 +239,7 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
  // Central exclusion zone: physical hole (calibrated) + clearance.
  // No glyph/text may render inside it -- the lens hides it (Gen's
  // S24 photos: title/countdown/label ran under the camera).
- val holeGuardDp=(maxOf(holeWDp,holeHDp)*calibScale).coerceIn(16f,30f)+12f
+ val holeGuardDp=(maxOf(holeWDp,holeHDp)*calibScaleX).coerceIn(16f,30f)+12f
  val ctx0=LocalContext.current
  val density0=LocalDensity.current
  fun openApp(){val d=displayed
@@ -312,7 +312,7 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
  // wider): fixed 90dp clipped it and read uneven. The bubble
  // container below is exactly secRoom wide and springs with it.
  val secRoomTarget=if(bubbleState!=null)
-  ((if(bubbleState is IslandState.Timer)140f else 90f)*calibScale-16f).dp
+  ((if(bubbleState is IslandState.Timer)140f else 90f)*calibScaleX-16f).dp
    .coerceAtLeast(0.dp) else 0.dp
  val secRoomState=animateDpAsState(secRoomTarget,spec,label="sec")
  val rootCoords=remember{CoordsHolder()}
@@ -465,7 +465,7 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
    contentAlignment=Alignment.CenterStart){
    bubbleState?.let{sec->
     Box(Modifier.height(pillH)
-     .width(((if(sec is IslandState.Timer)62f else 37f)*calibScale).dp)
+     .width(((if(sec is IslandState.Timer)62f else 37f)*calibScaleX).dp)
      .graphicsLayer{
       val f=if(secRoomTarget.value>0f)
        (secRoomState.value/secRoomTarget).coerceIn(0f,1f) else 0f

@@ -11,7 +11,14 @@ class Prefs(c:Context){private val p=c.getSharedPreferences("isle",0)
  // Calibration (Material Capsule style), per display+rotation via key suffix.
  fun calibX(k:String="")=p.getFloat("calibX$k",0f); fun setCalibX(v:Float,k:String="")=p.edit().putFloat("calibX$k",v).apply()
  fun calibY(k:String="")=p.getFloat("calibY$k",0f); fun setCalibY(v:Float,k:String="")=p.edit().putFloat("calibY$k",v).apply()
- fun calibScale(k:String="")=p.getFloat("calibScale$k",1f); fun setCalibScale(v:Float,k:String="")=p.edit().putFloat("calibScale$k",v).apply()
+ // Independent horizontal / vertical size calibration (Gen:
+ // one uniform Size slider could not fit the camera both ways).
+ // Both fall back to the legacy uniform calibScale, so an
+ // existing 86% install migrates to 86% x 86% untouched.
+ fun calibScaleX(k:String="")=p.getFloat("calibScaleX$k",p.getFloat("calibScale$k",1f))
+ fun setCalibScaleX(v:Float,k:String="")=p.edit().putFloat("calibScaleX$k",v).apply()
+ fun calibScaleY(k:String="")=p.getFloat("calibScaleY$k",p.getFloat("calibScale$k",1f))
+ fun setCalibScaleY(v:Float,k:String="")=p.edit().putFloat("calibScaleY$k",v).apply()
  var calibShape get()=p.getString("calibShape","circle")?:"circle"; set(v)=p.edit().putString("calibShape",v).apply()
  var opening get()=p.getString("opening","auto")?:"auto"; set(v)=p.edit().putString("opening",v).apply()
  var idleVisibility get()=p.getString("idleVisibility","invisible")?:"invisible"; set(v)=p.edit().putString("idleVisibility",v).apply()
@@ -34,4 +41,5 @@ class Prefs(c:Context){private val p=c.getSharedPreferences("isle",0)
   p.registerOnSharedPreferenceChangeListener(l);return l}
  fun unlisten(l:SharedPreferences.OnSharedPreferenceChangeListener)=
   p.unregisterOnSharedPreferenceChangeListener(l)
- fun resetCalibration(k:String=""){p.edit().remove("calibX$k").remove("calibY$k").remove("calibScale$k").apply()}}
+ fun resetCalibration(k:String=""){p.edit().remove("calibX$k").remove("calibY$k")
+  .remove("calibScale$k").remove("calibScaleX$k").remove("calibScaleY$k").apply()}}

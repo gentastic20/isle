@@ -271,38 +271,38 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
    .notify(2,b.build())}
   catch(e:Exception){}}
  private fun presetDp(s:IslandState,expanded:Boolean,minimal:Boolean,prefs:Prefs,
-  holeW:Float,holeH:Float,scale:Float,maxW:Float):Pair<Float,Float>{
+  holeW:Float,holeH:Float,scaleX:Float,scaleY:Float,maxW:Float):Pair<Float,Float>{
   // EVEN SIZES, matching IslandPill exactly: one compact size
   // (164x37 scaled) for every activity, minimal = exact idle
   // size (activity detaches into the bubble, secRoom below),
   // every expanded/banner card 371 wide. Idle height was
   // unscaled here while the pill scaled it -- window tier and
   // shell disagreed whenever calibration scale != 1.
-  val idleW=if(prefs.idleMode=="dynamic")124f*scale
-   else{val d=(minOf(holeW,holeH)*scale).coerceIn(12f,32f)
+  val idleW=if(prefs.idleMode=="dynamic")124f*scaleX
+   else{val d=(minOf(holeW,holeH)*scaleX).coerceIn(12f,32f)
     d+if(prefs.calibShape=="capsule")44f else 24f}
   // Explicit Pair(...) throughout, same as IslandPill.sizeFor:
   // `371f to if/when{...}` does not parse (a control-structure
   // expression cannot be the right operand of an infix call).
   val (w,h)=when(s){
-   is IslandState.Idle->Pair(idleW,37f*scale)
+   is IslandState.Idle->Pair(idleW,37f*scaleY)
    is IslandState.Search->Pair(371f,360f)
    // Must match IslandPill geometry exactly: compact slots either
    // side of the hole, expanded content below it, minimal glyph
    // in the detached bubble. This preset IS the fixed window tier.
    is IslandState.Media->when{
     expanded->Pair(371f,196f)
-    minimal->Pair(idleW,37f*scale)
-    else->Pair(164f*scale,37f*scale)}
+    minimal->Pair(idleW,37f*scaleY)
+    else->Pair(164f*scaleX,37f*scaleY)}
    is IslandState.Timer->when{
     expanded->Pair(371f,156f)
-    minimal->Pair(idleW,37f*scale)
-    else->Pair(164f*scale,37f*scale)}
+    minimal->Pair(idleW,37f*scaleY)
+    else->Pair(164f*scaleX,37f*scaleY)}
    is IslandState.Live->
-    if(expanded)Pair(371f,140f) else Pair(164f*scale,37f*scale)
+    if(expanded)Pair(371f,140f) else Pair(164f*scaleX,37f*scaleY)
    is IslandState.Call->
     if(s.incoming||expanded)Pair(371f,128f)
-    else Pair(164f*scale,37f*scale)
+    else Pair(164f*scaleX,37f*scaleY)
    is IslandState.Assistant->Pair(371f,
     if(s.response.isNotBlank())200f else 150f)
    is IslandState.Peek->Pair(371f,when{
@@ -369,7 +369,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     val anchor=(cut?.anchorOffsetFromCenterDp?:0f)+prefs.calibX(key)
     val centerY=(cut?.centerYDp?:18f)+prefs.calibY(key)
     val holeW=cut?.widthDp?:18f;val holeH=cut?.heightDp?:18f
-    val scale=prefs.calibScale(key)
+    val scaleX=prefs.calibScaleX(key);val scaleY=prefs.calibScaleY(key)
     val glassBlur=prefs.glassBlur
     val secondary by IslandStore.secondary.collectAsState()
     val crossBlur by GlassState.crossBlur.collectAsState()
@@ -387,14 +387,14 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
      s is IslandState.Assistant||s is IslandState.Alert||
      (s as? IslandState.Call)?.incoming==true||(s is IslandState.Call&&effExpanded)
     val (presetW,presetH)=presetDp(s,effExpanded,effMinimal,prefs,
-     holeW,holeH,scale,maxW)
+     holeW,holeH,scaleX,scaleY,maxW)
     // Bubble room beside the shell: secondary activity, or the
     // primary itself shrunk to minimal (Apple split). Sized to
     // the bubble kind exactly as IslandPill (timer countdown
     // bubble is wider; fixed 90 clipped it mid-spring).
     val bubbleKind=if(effMinimal)s else secondary
     val secRoom=if(bubbleKind!=null&&!big)
-     ((if(bubbleKind is IslandState.Timer)140f else 90f)*scale-16f)
+     ((if(bubbleKind is IslandState.Timer)140f else 90f)*scaleX-16f)
       .coerceAtLeast(0f) else 0f
     // Window = shell + 16dp width / 28dp height touch pad (+ bubble
     // room). Anything outside falls through to the app below
@@ -430,7 +430,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
      // pinned y=0 for the ENTIRE +-12dp slider range (Y slider
      // dead, pill permanently ~15dp below the lens). Negative y
      // is legal: FLAG_LAYOUT_NO_LIMITS is set on this window.
-     params.y=((centerY-32.5f)*density).roundToInt()
+     params.y=((centerY-14f-18.5f*scaleY)*density).roundToInt()
      params.width=maxOf(params.width,targetW)
      params.height=maxOf(params.height,targetH)
      try{wm.updateViewLayout(view,params)}catch(e:Exception){}
@@ -439,7 +439,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
       params.width=targetW;params.height=targetH
       try{wm.updateViewLayout(view,params)}catch(e:Exception){}}}
     Box(Modifier.fillMaxSize(),contentAlignment=Alignment.TopCenter){
-     IslandPill(s,prefs.idleMode,holeW,holeH,scale,maxW,prefs.calibShape,
+     IslandPill(s,prefs.idleMode,holeW,holeH,scaleX,scaleY,maxW,prefs.calibShape,
       prefs.glassBlur,anchor,centerY,screenWDp)}
     LaunchedEffect(s){if(s is IslandState.Idle)media?.refresh()}}}
   if(android.provider.Settings.canDrawOverlays(this))
