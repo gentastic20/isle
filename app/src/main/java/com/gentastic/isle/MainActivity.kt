@@ -20,7 +20,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -231,7 +234,11 @@ class MainActivity:ComponentActivity(){
     Spacer(Modifier.height(36.dp))
     AppIcon(84.dp)
     Spacer(Modifier.height(20.dp))
-    Text("Welcome to Isle",color=Ios.Label,fontSize=32.sp,
+    Text(buildAnnotatedString{
+      append("Welcome to ")
+      withStyle(SpanStyle(fontFamily=IsleScript,fontSize=42.sp,
+       fontWeight=FontWeight.Normal)){append("isle")}},
+     color=Ios.Label,fontSize=32.sp,
      fontWeight=FontWeight.Bold,letterSpacing=(-0.5).sp,textAlign=TextAlign.Center)
     Spacer(Modifier.height(8.dp))
     Text("A few permissions, then it just works.\n$grantedCount of 5 granted",
@@ -266,7 +273,7 @@ class MainActivity:ComponentActivity(){
     AppIcon(60.dp)
     Spacer(Modifier.width(14.dp))
     Column(Modifier.weight(1f)){
-     Text("Isle",color=Ios.Label,fontSize=22.sp,fontWeight=FontWeight.SemiBold)
+     IsleWordmark(30.sp)
      Text("Version ${Updater.currentVersion(this@MainActivity)} · Liquid Glass",
       color=Ios.Secondary,fontSize=13.sp)}
     Text("●",color=Ios.Green,fontSize=12.sp)}}
@@ -429,7 +436,7 @@ class MainActivity:ComponentActivity(){
   Column(Modifier.fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally){
    AppIcon(76.dp)
    Spacer(Modifier.height(14.dp))
-   Text("Isle",color=Ios.Label,fontSize=24.sp,fontWeight=FontWeight.SemiBold)
+   IsleWordmark(32.sp)
    Text("Version ${Updater.currentVersion(ctx)}",color=Ios.Secondary,fontSize=15.sp)
    Spacer(Modifier.height(10.dp))
    Text(when{checking&&release==null->"Checking for updates…"
@@ -481,7 +488,7 @@ class MainActivity:ComponentActivity(){
   Column(Modifier.fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally){
    AppIcon(84.dp)
    Spacer(Modifier.height(16.dp))
-   Text("Isle",color=Ios.Label,fontSize=28.sp,fontWeight=FontWeight.Bold)
+   IsleWordmark(38.sp)
    Text("Version ${Updater.currentVersion(this@MainActivity)}",
     color=Ios.Secondary,fontSize=15.sp)
    Spacer(Modifier.height(12.dp))

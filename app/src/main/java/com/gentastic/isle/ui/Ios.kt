@@ -24,10 +24,14 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.gentastic.isle.R
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -69,6 +73,24 @@ object Ios {
     val Gray = Color(0xFF8E8E93)
     val SwitchOff = Color(0xFF39393D)
     val SegmentSelected = Color(0xFF636366)
+}
+
+/**
+ * Brand wordmark: "isle" in modern bold cursive (Pacifico, OFL),
+ * the same lettering baked into the launcher logo. The bundled
+ * font is subset to just the wordmark glyphs (1.7 KB), so this
+ * is ONLY for the word "isle" in headings/logo lockups -- body
+ * text and other headings stay in the system sans, Apple-style.
+ * Script x-height runs small, so callers size it ~1.3x the sans
+ * heading it replaces.
+ */
+val IsleScript = FontFamily(Font(R.font.isle_script))
+
+@Composable
+fun IsleWordmark(fontSize: TextUnit, color: Color = Ios.Label,
+                 modifier: Modifier = Modifier) {
+    Text("isle", color = color, fontSize = fontSize,
+        fontFamily = IsleScript, modifier = modifier)
 }
 
 enum class IosIconKind {
