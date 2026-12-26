@@ -1,6 +1,7 @@
 package com.gentastic.isle.service
 import android.app.*
 import android.content.*
+import android.content.pm.ServiceInfo
 import android.graphics.PixelFormat
 import android.hardware.camera2.*
 import android.media.session.*
@@ -27,8 +28,10 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
   lifecycleRegistry.currentState=Lifecycle.State.CREATED
   val ch=NotificationChannel("isle","Isle",NotificationManager.IMPORTANCE_LOW)
   getSystemService(NotificationManager::class.java).createNotificationChannel(ch)
-  startForeground(1,NotificationCompat.Builder(this,"isle").setContentTitle("Isle")
-   .setSmallIcon(android.R.drawable.ic_dialog_info).build())
+  val notif=NotificationCompat.Builder(this,"isle").setContentTitle("Isle")
+   .setSmallIcon(android.R.drawable.ic_dialog_info).build()
+  if(Build.VERSION.SDK_INT>=34)startForeground(1,notif,ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+  else startForeground(1,notif)
   registerReceiver(battery,IntentFilter(Intent.ACTION_BATTERY_CHANGED))
   val cam=getSystemService(CameraManager::class.java)
   cam.registerTorchCallback(object:CameraManager.TorchCallback(){
