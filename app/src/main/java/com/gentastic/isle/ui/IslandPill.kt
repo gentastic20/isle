@@ -104,10 +104,18 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
    // it had the frame before; on a reversal the returning layer
    // likewise resumes at the alpha it had faded to. Settled
    // morph (p=1) starts at 0 as before.
+   val wasSettled=morph.value>=0.99f
    morph.snapTo((1f-morph.value).coerceIn(0f,1f))
-   // Same spec as the size spring below: content and shell settle
-   // together (Apple response ~0.45s), never out of sync.
-   morph.animateTo(1f,spring(dampingRatio=0.90f,stiffness=342f))
+   // iOS order of events: the SHELL spring leads. The black
+   // capsule starts stretching first (~70ms head start), only
+   // then does content cross-blur -- outgoing blurring/fading
+   // away, incoming resolving from scale 0.90 + blur + fade.
+   // Content spring is deliberately slower/softer than the
+   // shell spring (195/0.85) so the shape is already most of
+   // the way there before text/icons sharpen. Reversals skip
+   // the delay so interruption stays 1:1 with the finger.
+   if(wasSettled)delay(70)
+   morph.animateTo(1f,spring(dampingRatio=0.92f,stiffness=240f))
    previous=null}}
  // Apple timing, Gen's rule: when the island is done -- music
  // not playing, no timer running, nothing happening for ~10s --
@@ -315,6 +323,8 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
   ((if(bubbleState is IslandState.Timer)140f else 90f)*calibScaleX-16f).dp
    .coerceAtLeast(0.dp) else 0.dp
  val secRoomState=animateDpAsState(secRoomTarget,spec,label="sec")
+ // Detached-bubble blur cache (plain holder, layer-phase writes).
+ val bubbleBlurCache=remember{MorphBlurCache()}
  val rootCoords=remember{CoordsHolder()}
  // No geometry callback: the service sizes the window ONCE per
  // presentation tier (grow immediately, shrink ~480ms after
@@ -438,13 +448,26 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
    verticalAlignment=Alignment.CenterVertically,
    horizontalArrangement=Arrangement.spacedBy(8.dp)){
   Box(shell,contentAlignment=Alignment.Center){
+   // Shared-element glide (Apple): media art + waveform are the
+   // SAME elements in compact and expanded -- they travel and
+   // resize between slots instead of cross-blurring. During a
+   // media expand/collapse both content layers hide their copy
+   // and one glide layer moves art/waveform on the morph curve.
+   val glideFrom=previous?.takeIf{(old,oe,om)->
+    old is IslandState.Media&&displayed is IslandState.Media&&
+    oe!=shownExpanded&&!om&&!shownMinimal}
    previous?.let{(old,oldExpanded,oldMinimal)->
     val (pw,ph)=sizeFor(old,oldExpanded,oldMinimal)
     MorphLayer(morph,false,old,oldExpanded,oldMinimal,
      minOf(pw,maxWDp.dp),ph){
-     Content(old,oldExpanded,false,oldMinimal,holeGuardDp)}}
+     Content(old,oldExpanded,false,oldMinimal,holeGuardDp,
+      hideShared=glideFrom!=null)}}
    MorphLayer(morph,true,displayed,shownExpanded,shownMinimal,tw,th){
-    Content(displayed,shownExpanded,true,shownMinimal,holeGuardDp)}}
+    Content(displayed,shownExpanded,true,shownMinimal,holeGuardDp,
+     hideShared=glideFrom!=null)}
+   glideFrom?.let{(_,fromExpanded,_)->
+    SharedMediaGlide(morph,displayed as IslandState.Media,
+     fromExpanded,compactW)}}
   // Apple minimal: detached circular bubble beside the shell --
   // the shrunk primary activity, or the secondary activity.
   // Tap restores a minimal primary to compact; tap on a
@@ -475,15 +498,72 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
      .clickable(interactionSource=remember{MutableInteractionSource()},
       indication=null,enabled=!big){if(shownMinimal)IslandStore.minimal.value=false
        else IslandStore.focusNext()},
-     contentAlignment=Alignment.Center){MinimalGlyph(sec)}}}}}}
+     contentAlignment=Alignment.Center){
+     // Apple blur morph for the detached bubble too: its icon /
+     // countdown text resolves out of blur as it splits off (and
+     // blurs away merging back), same cheap recipe as MorphLayer
+     // -- layer-phase read of the secRoom spring, 0.5dp-quantized
+     // cached effect, null once settled or invisible, so idle
+     // cost stays zero. Blur is on the glyph only, inside the
+     // crisp black shell: blurring the shell edge would feather
+     // it into the grey boundary Gen rejected.
+     Box(Modifier.graphicsLayer{
+      val f=if(secRoomTarget.value>0f)
+       (secRoomState.value/secRoomTarget).coerceIn(0f,1f) else 0f
+      val blurDp=if(f<=0.01f||f>=0.99f)0f else 4f*(1f-f)*(1f-f)
+      val step=(blurDp/0.5f).toInt()
+      renderEffect=if(step<=0){bubbleBlurCache.step=-1
+       bubbleBlurCache.effect=null;null}
+       else{if(bubbleBlurCache.step!=step){val r=(step*0.5f).dp.toPx()
+         bubbleBlurCache.step=step
+         bubbleBlurCache.effect=BlurEffect(r,r,TileMode.Decal)}
+        bubbleBlurCache.effect}}){MinimalGlyph(sec)}}}}}}}
 private class CoordsHolder{var c:LayoutCoordinates?=null}
+/** Shared art/waveform glide between compact and expanded media.
+ * Positions are shell-absolute dp (compact slots vs expanded
+ * header row); interpolation reads morph in the layout/layer
+ * phase only -- zero recomposition per frame. Art scales
+ * 24->56 from its top-left corner, waveform travels to the
+ * trailing header slot and grows 14->18. */
+@Composable private fun SharedMediaGlide(
+ morph:Animatable<Float,AnimationVector1D>,s:IslandState.Media,
+ fromExpanded:Boolean,compactW:Dp){
+ fun lerp(a:Float,b:Float,t:Float)=a+(b-a)*t
+ Box(Modifier.fillMaxSize()){
+  Box(Modifier.layout{measurable,_->
+    val p=morph.value.coerceIn(0f,1f);val e=p*p*(3f-2f*p)
+    val t=if(fromExpanded)1f-e else e
+    val placeable=measurable.measure(Constraints.fixed(
+     56.dp.roundToPx(),56.dp.roundToPx()))
+    layout(placeable.width,placeable.height){
+     placeable.place(lerp(14f,18f,t).dp.roundToPx(),
+      lerp(6.5f,18f,t).dp.roundToPx())}}
+   .graphicsLayer{val p=morph.value.coerceIn(0f,1f)
+    val e=p*p*(3f-2f*p);val t=if(fromExpanded)1f-e else e
+    val sc=lerp(24f/56f,1f,t);scaleX=sc;scaleY=sc
+    transformOrigin=TransformOrigin(0f,0f)}){
+   Art(s.art,56.dp)}
+  Box(Modifier.layout{measurable,_->
+    val p=morph.value.coerceIn(0f,1f);val e=p*p*(3f-2f*p)
+    val t=if(fromExpanded)1f-e else e
+    val placeable=measurable.measure(Constraints.fixed(
+     18.dp.roundToPx(),18.dp.roundToPx()))
+    layout(placeable.width,placeable.height){
+     placeable.place(
+      lerp(compactW.value-32f,335f,t).dp.roundToPx(),
+      lerp(11.5f,37f,t).dp.roundToPx())}}
+   .graphicsLayer{val p=morph.value.coerceIn(0f,1f)
+    val e=p*p*(3f-2f*p);val t=if(fromExpanded)1f-e else e
+    val sc=lerp(14f/18f,1f,t);scaleX=sc;scaleY=sc
+    transformOrigin=TransformOrigin(0f,0f)}){
+   Wave(s.playing,18.dp)}}}
 private class MorphBlurCache{var step=-1;var effect:BlurEffect?=null}
 /** Apple icon/text blur morph, cheap edition. The v0.9 removal was
  * Modifier.blur with the radius read in composition: every morph
  * frame recomposed + relaid the layer and churned RenderEffects.
  * Here the radius is read inside graphicsLayer (layer/draw phase,
- * zero recomposition), quantized to 0.75dp steps with the effect
- * object cached between steps, capped at 9dp, and set to null the
+ * zero recomposition), quantized to 0.5dp steps with the effect
+ * object cached between steps, capped at 6dp, and set to null the
  * moment the morph settles -- so the offscreen blur pass exists
  * only for the ~0.45s of a transition, never at idle, and settled
  * text is never sitting in a blur layer. Same spring spec as the
@@ -502,12 +582,24 @@ private class MorphBlurCache{var step=-1;var effect:BlurEffect?=null}
   // Apple resolves content before the shell settles: outgoing is
   // gone by p=0.55, incoming smoothsteps in 0.15..0.75 -- no 50/50
   // double-exposure ghost at mid-morph.
-  alpha=if(incoming){val t=((p-0.15f)/0.6f).coerceIn(0f,1f);t*t*(3f-2f*t)}
-   else (1f-p/0.55f).coerceIn(0f,1f)
-  val sc=if(incoming)0.96f+0.04f*p else 1f-0.04f*p
+  // Incoming waits (delay window), then fades in smoothstep
+  // while unblurring and growing 0.90 -> 1.00 -- iOS content
+  // resolves INTO the already-moving shell, never ahead of it.
+  // Outgoing blurs, shrinks toward 0.90 and is gone by p=0.45,
+  // so there is no 50/50 double-exposure ghost at mid-morph.
+  val a=if(incoming){val t=((p-0.18f)/0.67f).coerceIn(0f,1f);t*t*(3f-2f*t)}
+   else{val t=(p/0.45f).coerceIn(0f,1f);1f-t*t*(3f-2f*t)}
+  alpha=a
+  val e=p*p*(3f-2f*p)
+  val sc=if(incoming)0.90f+0.10f*e else 1f-0.10f*e
   scaleX=sc;scaleY=sc;transformOrigin=TransformOrigin(0.5f,0f)
-  translationY=if(incoming)(1f-p)*4.dp.toPx() else -p*3.dp.toPx()
-  val blurDp=6f*if(incoming)(1f-p)*(1f-p) else p*p
+  translationY=if(incoming)(1f-e)*6.dp.toPx() else -e*4.dp.toPx()
+  // No blur pass on an invisible layer: incoming is alpha 0 until
+  // p=0.15 (where its blur is near max) and outgoing is alpha 0
+  // from p=0.55 while the spring still settles -- both used to
+  // pay a full offscreen BlurEffect pass for zero visible pixels
+  // on every morph. Visible frames keep the exact same blur.
+  val blurDp=if(a<=0.01f)0f else 10f*if(incoming)(1f-p)*(1f-p) else p*p
   val step=(blurDp/0.5f).toInt()
   renderEffect=if(step<=0){blurCache.step=-1;blurCache.effect=null;null}
    else{if(blurCache.step!=step){val r=(step*0.5f).dp.toPx()
@@ -538,15 +630,18 @@ private class MorphBlurCache{var step=-1;var effect:BlurEffect?=null}
   Spacer(Modifier.width(holeGuardDp.dp))
   Box(Modifier.weight(1f),contentAlignment=Alignment.CenterEnd){trailing()}}}
 @Composable private fun Content(s:IslandState,expanded:Boolean,interactive:Boolean,
- minimal:Boolean=false,holeGuardDp:Float=31f){
+ minimal:Boolean=false,holeGuardDp:Float=31f,hideShared:Boolean=false){
  val ctx=LocalContext.current
  when(s){
   is IslandState.Idle->Unit // pure black, camera alone (Apple idle)
   // Minimal: shell is back at exact idle size, empty black
   // around the camera; the glyph lives in the detached bubble.
   is IslandState.Media->if(minimal)Unit
-   else if(expanded)MediaExpanded(s,interactive,holeGuardDp)
-   else HoleSlots(holeGuardDp,{Art(s.art,24.dp)},{Wave(s.playing)})
+   else if(expanded)MediaExpanded(s,interactive,holeGuardDp,hideShared)
+   else HoleSlots(holeGuardDp,
+    {if(hideShared)Spacer(Modifier.size(24.dp)) else Art(s.art,24.dp)},
+    {if(hideShared)Spacer(Modifier.width(18.dp).height(14.dp))
+     else Wave(s.playing)})
   is IslandState.Timer->if(minimal)Unit
    else if(expanded)TimerExpanded(s,interactive,holeGuardDp)
    else HoleSlots(holeGuardDp,
@@ -674,7 +769,8 @@ private class MorphBlurCache{var step=-1;var effect:BlurEffect?=null}
  * elapsed/remaining under its ends, centred transport controls.
  * The 6dp top spacer drops the title line below the camera hole's
  * bottom edge, so long titles ellipsise without crossing the lens. */
-@Composable private fun MediaExpanded(s:IslandState.Media,interactive:Boolean,holeGuardDp:Float=31f){
+@Composable private fun MediaExpanded(s:IslandState.Media,interactive:Boolean,holeGuardDp:Float=31f,
+ hideShared:Boolean=false){
  var tick by remember(s.title,s.positionMs){mutableLongStateOf(0L)}
  LaunchedEffect(s.title,s.playing,s.positionMs){tick=0L
   while(s.playing){delay(1000);tick+=1000}}
@@ -685,7 +781,7 @@ private class MorphBlurCache{var step=-1;var effect:BlurEffect?=null}
  Column(Modifier.fillMaxWidth()){
   Spacer(Modifier.height(6.dp))
   Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-   Art(s.art,56.dp)
+   if(hideShared)Spacer(Modifier.size(56.dp)) else Art(s.art,56.dp)
    Spacer(Modifier.width(14.dp))
    Column(Modifier.weight(1f)){
     Text(s.title.ifBlank{"Now Playing"},color=Color.White,fontSize=17.sp,
@@ -693,7 +789,8 @@ private class MorphBlurCache{var step=-1;var effect:BlurEffect?=null}
     if(s.artist.isNotBlank())Text(s.artist,color=Color.White.copy(alpha=0.6f),
      fontSize=15.sp,maxLines=1,overflow=TextOverflow.Ellipsis)}
    Spacer(Modifier.width(12.dp))
-   Wave(s.playing,18.dp)}
+   if(hideShared)Spacer(Modifier.width(18.dp).height(18.dp))
+   else Wave(s.playing,18.dp)}
   Spacer(Modifier.height(16.dp))
   var barW by remember{mutableFloatStateOf(1f)}
   Box(Modifier.fillMaxWidth().height(16.dp)
