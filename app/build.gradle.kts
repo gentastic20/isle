@@ -1,6 +1,6 @@
 plugins{id("com.android.application");id("org.jetbrains.kotlin.android");id("org.jetbrains.kotlin.plugin.compose")}
 android{namespace="com.gentastic.isle";compileSdk=35
- defaultConfig{applicationId="com.gentastic.isle";minSdk=31;targetSdk=35;versionCode=6;versionName="0.5.1"}
+ defaultConfig{applicationId="com.gentastic.isle";minSdk=31;targetSdk=35;versionCode=7;versionName="0.6.0"}
  // Sideload signing: R8 release signed with the (CI-cached) debug key so the
  // APK is installable, small, and update-over-previous works run to run.
  // A real release keystore in repo secrets replaces this before Play Store.

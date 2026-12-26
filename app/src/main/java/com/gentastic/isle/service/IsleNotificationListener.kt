@@ -6,6 +6,13 @@ import android.service.notification.*
 import com.gentastic.isle.data.*
 class IsleNotificationListener:NotificationListenerService(){
  private val handler=Handler(Looper.getMainLooper())
+ // System binds us at boot / after grant: reliable auto-start hook
+ // (BOOT_COMPLETED FGS starts are restricted; this is not).
+ override fun onListenerConnected(){
+  val p=Prefs(this)
+  if(p.enabled&&android.provider.Settings.canDrawOverlays(this))
+   try{startForegroundService(android.content.Intent(this,IslandService::class.java))}
+   catch(e:Exception){}}
  private var dismiss:Runnable?=null
  override fun onNotificationPosted(sbn:StatusBarNotification){
   if(sbn.packageName==packageName)return // own FGS notification must never peek
@@ -25,6 +32,7 @@ class IsleNotificationListener:NotificationListenerService(){
      if(ends>0)IslandStore.state.value=IslandState.Timer(ends)}
    n.category==Notification.CATEGORY_TRANSPORT->Unit // media session owns island
    else->{
+     if(!Prefs(this).peeks)return
      val peek=IslandState.Peek(title,text,sbn.packageName)
      IslandStore.state.value=peek
      // Transient peeks shrink back like Apple's; ongoing/live ones stay.

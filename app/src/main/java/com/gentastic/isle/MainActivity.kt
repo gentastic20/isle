@@ -49,6 +49,7 @@ class MainActivity:ComponentActivity(){
    "search"->IslandState.Search
    "peek"->IslandState.Peek("Isle","Island demo peek — tap to expand",packageName)
    "timer"->IslandState.Timer(System.currentTimeMillis()+15*60_000L)
+   "idle"->IslandState.Idle
    else->return}
   startForegroundService(Intent(this,IslandService::class.java))
   IslandStore.expanded.value=false // each demo starts compact
@@ -58,7 +59,18 @@ class MainActivity:ComponentActivity(){
   // notification into a Peek. Re-assert once the service has settled
   // (the peek's 4.5s dismiss only fires if it is still the state).
   Handler(Looper.getMainLooper()).postDelayed({IslandStore.state.value=state},1200)}
+ // Auto-start whenever we come to foreground with permission granted
+ // (covers: grant overlay in Settings -> back to Isle). No manual
+ // Start tap needed; service onStartCommand re-attaches overlay.
+ override fun onResume(){super.onResume()
+  val prefs=Prefs(this)
+  if(prefs.enabled&&Settings.canDrawOverlays(this))
+   try{startForegroundService(Intent(this,IslandService::class.java))}catch(e:Exception){}}
  override fun onCreate(b:Bundle?){super.onCreate(b);val prefs=Prefs(this);applyDemo(intent)
+  if(android.os.Build.VERSION.SDK_INT>=33&&
+   checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=
+   android.content.pm.PackageManager.PERMISSION_GRANTED)
+   requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS),7)
   window.decorView.setOnApplyWindowInsetsListener{v,insets->
    CutoutStore.info.value=CutoutProbe.probe(this,insets.displayCutout);v.onApplyWindowInsets(insets)}
   setContent{MaterialTheme(colorScheme=darkColorScheme()){
@@ -96,7 +108,10 @@ class MainActivity:ComponentActivity(){
 
  @Composable private fun SettingsTab(prefs:Prefs){
   GlassCard(Modifier.fillMaxWidth()){Column(verticalArrangement=Arrangement.spacedBy(12.dp)){
-   ToggleRow("Island enabled",prefs.enabled){prefs.enabled=it}
+   ToggleRow("Island enabled",prefs.enabled){prefs.enabled=it
+    if(it&&Settings.canDrawOverlays(this@MainActivity))
+     try{startForegroundService(Intent(this@MainActivity,IslandService::class.java))}catch(e:Exception){}
+    else if(!it)stopService(Intent(this@MainActivity,IslandService::class.java))}
    ToggleRow("Media",prefs.media){prefs.media=it}
    ToggleRow("Notification peeks",prefs.peeks){prefs.peeks=it}
    ToggleRow("Assistant blob (opt-in)",prefs.assistant){prefs.assistant=it}
@@ -105,20 +120,41 @@ class MainActivity:ComponentActivity(){
    Text("Idle size",color=Color.White,fontWeight=FontWeight.SemiBold,fontSize=17.sp)
    var mode by remember{mutableStateOf(prefs.idleMode)}
    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-    Button({mode="camera";prefs.idleMode=mode},enabled=mode!="camera"){Text("Fit camera")}
-    Button({mode="dynamic";prefs.idleMode=mode},enabled=mode!="dynamic"){Text("Dynamic Island")}}
-   Text(if(mode=="camera")"Black, fits your camera alone. Grows when something happens."
-    else "Normal Dynamic Island size pill, always visible.",
+    listOf("camera" to "Fit camera","dynamic" to "Dynamic Island").forEach{(m,label)->
+     val sel=mode==m
+     Button({mode=m;prefs.idleMode=m},
+      colors=ButtonDefaults.buttonColors(
+       containerColor=if(sel)Color(0xFFD0BCFF) else Color.White.copy(alpha=0.12f),
+       contentColor=if(sel)Color(0xFF381E72) else Color.White)){Text(label)}}}
+   Text(if(mode=="camera")"Glass capsule hugging your camera. Grows when something happens."
+    else "Normal Dynamic Island size glass pill, always visible.",
     color=Color.White.copy(alpha=0.65f),fontSize=13.sp)
    Text("Long-press the island for Search or Ask.",
     color=Color.White.copy(alpha=0.65f),fontSize=13.sp)}}
+  var permTick by remember{mutableStateOf(0)}
+  LaunchedEffect(Unit){while(true){permTick++;kotlinx.coroutines.delay(2000)}}
+  val overlayOk=remember(permTick){Settings.canDrawOverlays(this@MainActivity)}
+  val listenerOk=remember(permTick){
+   Settings.Secure.getString(contentResolver,"enabled_notification_listeners")
+    ?.contains(packageName)==true}
   GlassCard(Modifier.fillMaxWidth()){Column(verticalArrangement=Arrangement.spacedBy(10.dp)){
+   Text("Permissions",color=Color.White,fontWeight=FontWeight.SemiBold,fontSize=17.sp)
+   Text(if(overlayOk&&listenerOk)"All set — island starts automatically."
+    else "Grant both, then the island starts by itself. No Start button needed.",
+    color=Color.White.copy(alpha=0.65f),fontSize=13.sp)
    Button({startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-     Uri.parse("package:$packageName")))}){Text("Allow display over other apps")}
-   Button({startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))}){
-     Text("Allow notification access")}
+     Uri.parse("package:$packageName")))},
+    colors=ButtonDefaults.buttonColors(
+     containerColor=if(overlayOk)Color(0xFF1E4620) else Color(0xFFD0BCFF),
+     contentColor=if(overlayOk)Color.White else Color(0xFF381E72))){
+     Text(if(overlayOk)"✓ Display over other apps" else "Allow display over other apps")}
+   Button({startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))},
+    colors=ButtonDefaults.buttonColors(
+     containerColor=if(listenerOk)Color(0xFF1E4620) else Color(0xFFD0BCFF),
+     contentColor=if(listenerOk)Color.White else Color(0xFF381E72))){
+     Text(if(listenerOk)"✓ Notification access" else "Allow notification access")}
    Button({startForegroundService(Intent(this@MainActivity,IslandService::class.java))}){
-     Text("Start island")}}}
+     Text("Restart island")}}}
   CalibrationCard(prefs)
   Text("Assistant: set Isle as default assistant in system settings to replace the Gemini pill with the blob. Trade-off: lose Hey Google hotword.",
    color=Color.White.copy(alpha=0.65f),fontSize=13.sp)}
@@ -133,7 +169,7 @@ class MainActivity:ComponentActivity(){
    var cs by remember(key){mutableStateOf(prefs.calibScale(key))}
    Text(cut?.let{"Detected: ${it.type} hole ${it.widthDp.toInt()}x${it.heightDp.toInt()}dp at ${it.centerXDp.toInt()},${it.centerYDp.toInt()}dp"}?:"Detecting camera…",
     color=Color.White.copy(alpha=0.8f),fontSize=13.sp)
-   Text("Align the red circle so it disappears behind the camera; white ring just visible.",
+   Text("Preview matches the idle glass capsule. Align it over the camera; offsets nudge the real island live on next state change.",
     color=Color.White.copy(alpha=0.65f),fontSize=13.sp)
    var shape by remember{mutableStateOf(prefs.calibShape)}
    Box(Modifier.fillMaxWidth().height(90.dp).background(Color(0xFF111111),RoundedCornerShape(16.dp)),
@@ -144,9 +180,9 @@ class MainActivity:ComponentActivity(){
      .background(Color.Red).border(2.dp,Color.White,
       if(shape=="capsule")RoundedCornerShape(50) else CircleShape))}
    Text("X offset ${cx.toInt()}dp",color=Color.White)
-   Slider(cx,{cx=it;prefs.setCalibX(it,key)},valueRange=-24f..24f,steps=47)
+   Slider(cx,{cx=kotlin.math.round(it);prefs.setCalibX(cx,key)},valueRange=-24f..24f)
    Text("Y offset ${cy.toInt()}dp",color=Color.White)
-   Slider(cy,{cy=it;prefs.setCalibY(it,key)},valueRange=-12f..12f,steps=23)
+   Slider(cy,{cy=kotlin.math.round(it);prefs.setCalibY(cy,key)},valueRange=-12f..12f)
    Text("Size ${(cs*100).toInt()}%",color=Color.White)
    Slider(cs,{cs=it;prefs.setCalibScale(it,key)},valueRange=0.7f..1.4f)
    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){

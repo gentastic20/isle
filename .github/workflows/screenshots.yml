@@ -110,6 +110,12 @@ jobs:
             adb shell input keyevent 111
             sleep 1
             adb shell screencap -p /sdcard/10-island-search.png && adb pull /sdcard/10-island-search.png screenshots/10-island-search.png
+            adb shell am start -n com.gentastic.isle/.MainActivity --activity-clear-top --activity-single-top --ei tab 0 --es demo idle
+            sleep 3
+            adb shell input keyevent 3
+            sleep 2
+            adb shell screencap -p /sdcard/11-island-idle-home.png && adb pull /sdcard/11-island-idle-home.png screenshots/11-island-idle-home.png
+            adb shell dumpsys activity services com.gentastic.isle | grep -i islandservice || true
             ls -lh screenshots/
             ls screenshots/01-tab-island.png screenshots/04-island-media.png screenshots/10-island-search.png && adb shell pidof com.gentastic.isle
       - uses: actions/upload-artifact@v4

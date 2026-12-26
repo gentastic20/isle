@@ -100,9 +100,12 @@ import kotlin.math.roundToInt
  val expandable=displayed is IslandState.Media||displayed is IslandState.Peek||
   displayed is IslandState.Timer
  val (tw0,th)=when(displayed){
+  // Idle must be VISIBLE (v0.5 fit-camera pill merged invisibly into
+  // the hole and read as "doesn't work"): camera mode is a glass
+  // capsule hugging the hole, dynamic mode the full pill.
   is IslandState.Idle->if(idleMode=="dynamic")124.dp to 36.dp
-   else{val d=(minOf(holeWDp,holeHDp)*calibScale).dp.coerceIn(12.dp,26.dp)
-    if(calibShape=="capsule")(d*1.7f) to d else d to d}
+   else{val d=(minOf(holeWDp,holeHDp)*calibScale).coerceIn(19f,26f)
+    (d*2.9f).coerceIn(56f,76f).dp to (d+8f).coerceIn(27f,34f).dp}
   is IslandState.Search->368.dp to 384.dp
   is IslandState.Media->when{shownExpanded->368.dp to 168.dp;shownMinimal->64.dp to 37.dp;else->156.dp to 37.dp}
   is IslandState.Timer->when{shownExpanded->368.dp to 128.dp;shownMinimal->56.dp to 37.dp;else->144.dp to 37.dp}
@@ -119,14 +122,10 @@ import kotlin.math.roundToInt
  val h by animateDpAsState(th,if(big)bigSpec else spec,label="h")
  val radius by animateDpAsState(if(big)44.dp else th/2,if(big)bigSpec else spec,label="r")
  val shape=RoundedCornerShape(radius)
- // Specular-orbit clock runs only while the big glass card is up:
- // an always-on infinite transition kept frame callbacks (and the
- // overlay process) awake even merged into the camera hole. The
- // value is read inside drawBehind, so it never recomposes.
- val glass=remember{Animatable(0f)}
- LaunchedEffect(big){if(!big)return@LaunchedEffect
-  val t0=withFrameMillis{it}
-  while(true){val ms=withFrameMillis{it};glass.snapTo((ms-t0)%6000/6000f*6.283f)}}
+ // Realtime liquid glass in EVERY state (idle included) -- Gen:
+ // "no actual realtime liquid glass yet" when it only ran on big
+ // cards. Clock throttled to 30fps, read in draw phase only.
+ val glassTime=rememberGlassTime()
  var pressed by remember{mutableStateOf(false)}
  val pressScale by animateFloatAsState(if(pressed)0.96f else 1f,
   spring(dampingRatio=0.6f,stiffness=600f),label="press")
@@ -168,10 +167,9 @@ import kotlin.math.roundToInt
    .clip(shape)
    .background(if(big)Brush.verticalGradient(listOf(Color(0xF21C1C1E),Color(0xE62C2C2E)))
     else Brush.verticalGradient(listOf(Color.Black,Color.Black)))
-  // Compact/idle shell is pure black like Apple's: no AGSL shader
-  // draw at all until the big glass card opens.
-  if(big)shell=shell.liquidGlass(time={glass.value},radiusDp=radius.value,
-   intensity=1f,shape=shape)
+  shell=shell.liquidGlass(time=glassTime,radiusDp=radius.value,
+   intensity=when{big->1f;displayed is IslandState.Idle->0.95f;else->0.8f},
+   shape=shape)
   Box(shell,contentAlignment=Alignment.Center){
    previous?.let{(old,oldExpanded,oldMinimal)->
     MorphLayer(morph,false){Content(old,oldExpanded,false,oldMinimal)}}
@@ -199,7 +197,13 @@ import kotlin.math.roundToInt
 @Composable private fun Content(s:IslandState,expanded:Boolean,interactive:Boolean,minimal:Boolean=false){
  val ctx=LocalContext.current
  when(s){
-  is IslandState.Idle->Unit
+  is IslandState.Idle->Row(horizontalArrangement=Arrangement.spacedBy(30.dp),
+   verticalAlignment=Alignment.CenterVertically){
+   // Sensor dots either side of the camera hole: idle reads alive.
+   Box(Modifier.size(4.dp).clip(CircleShape)
+    .background(Color.White.copy(alpha=0.55f)))
+   Box(Modifier.size(4.dp).clip(CircleShape)
+    .background(Color(0xFF64D2FF).copy(alpha=0.8f)))}
   is IslandState.Media->if(minimal)Art(s.art,24.dp)
    else if(expanded)MediaExpanded(s,interactive) else Row(
    Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,

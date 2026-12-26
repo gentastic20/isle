@@ -34,6 +34,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
  private val savedStateController=SavedStateRegistryController.create(this)
  override val savedStateRegistry get()=savedStateController.savedStateRegistry
  private var view:ComposeView?=null
+ private var attached=false
  private var wasPlugged:Boolean?=null
  private var media:MediaRepo?=null
  private var torchCb:CameraManager.TorchCallback?=null
@@ -75,8 +76,8 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
   holeW:Float,holeH:Float,scale:Float,maxW:Float):Pair<Float,Float>{
   val (w,h)=when(s){
    is IslandState.Idle->if(prefs.idleMode=="dynamic")124f to 36f
-    else{val d=(minOf(holeW,holeH)*scale).coerceIn(12f,26f)
-     if(prefs.calibShape=="capsule")(d*1.7f) to d else d to d}
+    else{val d=(minOf(holeW,holeH)*scale).coerceIn(19f,26f)
+     (d*2.9f).coerceIn(56f,76f) to (d+8f).coerceIn(27f,34f)}
    is IslandState.Search->368f to 384f
    is IslandState.Media->when{expanded->368f to 168f;minimal->64f to 37f;else->156f to 37f}
    is IslandState.Timer->when{expanded->368f to 128f;minimal->56f to 37f;else->144f to 37f}
@@ -115,6 +116,12 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     val minimal by IslandStore.minimal.collectAsState()
     val cut by CutoutStore.info.collectAsState()
     val prefs=remember{Prefs(this@IslandService)}
+    // Prefs are plain SharedPreferences (no flow): poll 1/s so idle
+    // mode / calibration changes in the app apply to the live island
+    // without waiting for a state change.
+    var prefTick by remember{mutableStateOf(0)}
+    LaunchedEffect(Unit){while(true){delay(1000);prefTick++}}
+    @Suppress("UNUSED_EXPRESSION") prefTick
     val key=cut?.let{"_${it.displayId}_${it.rotation}"}?: ""
     val anchor=(cut?.anchorOffsetFromCenterDp?:0f)+prefs.calibX(key)
     val centerY=(cut?.centerYDp?:18f)+prefs.calibY(key)
@@ -146,8 +153,16 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
       IslandPill(s,prefs.idleMode,holeW,holeH,scale,maxW,prefs.calibShape)}}
     LaunchedEffect(s){if(s is IslandState.Idle)media?.refresh()}}}
   if(android.provider.Settings.canDrawOverlays(this))
-   try{wm.addView(view,params)}catch(e:Exception){}}
- override fun onDestroy(){view?.let{try{getSystemService(WindowManager::class.java).removeView(it)}catch(e:Exception){}}
+   try{wm.addView(view,params);attached=true}catch(e:Exception){attached=false}}
+ // Re-start (app launch / boot / listener connect / Start button)
+ // must recover an overlay that never attached because permission
+ // was granted after first start -- v0.5 silently stayed invisible.
+ override fun onStartCommand(i:Intent?,flags:Int,startId:Int):Int{
+  if(!Prefs(this).enabled){stopSelf();return START_NOT_STICKY}
+  if(!attached)showOverlay()
+  return START_STICKY}
+ override fun onDestroy(){attached=false
+  view?.let{try{getSystemService(WindowManager::class.java).removeView(it)}catch(e:Exception){}}
   media?.stop();media=null
   torchCb?.let{try{getSystemService(CameraManager::class.java)
    .unregisterTorchCallback(it)}catch(e:Exception){}}

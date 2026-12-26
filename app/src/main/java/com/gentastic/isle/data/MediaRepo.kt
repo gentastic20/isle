@@ -92,6 +92,11 @@ class MediaRepo(private val ctx: Context) {
     }
 
     fun refresh() {
+        if (!Prefs(ctx).media) {
+            if (IslandStore.state.value is IslandState.Media)
+                IslandStore.state.value = IslandState.Idle
+            return
+        }
         val mgr = ctx.getSystemService(MediaSessionManager::class.java)
         if (mgr == null) { MediaControls.clear(); return }
         val sessions = try {
