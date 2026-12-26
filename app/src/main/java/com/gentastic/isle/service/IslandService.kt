@@ -23,12 +23,14 @@ import android.media.AudioManager
 import java.util.function.Consumer
 import kotlin.math.roundToInt
 
-/** Overlay window sized to island preset + touch padding (was full-width
- * x200dp: blocked status-bar/app touches across the top, and the tiny
- * camera-fit pill sat in the status-bar touch zone so tap/hold died).
- * Grow immediately, shrink after morph settles. Search state makes the
- * window focusable so the Search-or-Ask text field gets the keyboard;
- * outside touch dismisses it. */
+/** Overlay window FIXED per presentation tier: preset + touch padding.
+ * On a tier change the window grows immediately (transparent, shell
+ * springs inside it, top edge pinned to the camera) and shrinks only
+ * ~480ms after a collapse so the morph is never clipped. No per-frame
+ * window resizes -- that was updateViewLayout IPC every frame =
+ * jitter + heat. Search state makes the window focusable so the
+ * Search-or-Ask text field gets the keyboard; outside touch
+ * dismisses it. */
 class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegistryOwner{
  private val lifecycleRegistry=LifecycleRegistry(this)
  override val lifecycle get()=lifecycleRegistry
@@ -42,8 +44,6 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
  private var torchCb:CameraManager.TorchCallback?=null
  private var lastRinger=-1
  private var blurListener:Consumer<Boolean>?=null
- private var sensorMgr:android.hardware.SensorManager?=null
- private var tiltListener:android.hardware.SensorEventListener?=null
  // Apple transient glyphs: lock/unlock (Face ID), silent/DND, low battery.
  private val systemEvents=object:BroadcastReceiver(){
   override fun onReceive(c:Context,i:Intent){
@@ -54,8 +54,17 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     Handler(Looper.getMainLooper()).postDelayed(
      {IslandStore.dismissTransient(a)},ms)}
    when(i.action){
-    Intent.ACTION_SCREEN_OFF->flash(IslandState.Alert("Locked","","🔒"),1600)
-    Intent.ACTION_USER_PRESENT->flash(IslandState.Alert("Unlocked","","🔓"),1600)
+    // Lock: KEEP the mirror posted -- it IS the lockscreen / Now Bar
+    // island. Re-post so it is fresh going under the keyguard.
+    Intent.ACTION_SCREEN_OFF->{postMirror(IslandStore.primary.value)
+     flash(IslandState.Alert("Locked","","🔒"),1600)}
+    // Unlock: media sessions and the overlay can both go stale
+    // under the keyguard. Refresh media, re-attach the overlay if
+    // it detached, and FORCE-repost the mirror even when the
+    // primary activity is unchanged (StateFlow would not re-emit).
+    Intent.ACTION_USER_PRESENT->{media?.refresh();ensureOverlay()
+     postMirror(IslandStore.primary.value)
+     flash(IslandState.Alert("Unlocked","","🔓"),1600)}
     Intent.ACTION_BATTERY_LOW->flash(IslandState.Alert("Low battery","","🪫"),4000)
     AudioManager.RINGER_MODE_CHANGED_ACTION->{
      val mode=getSystemService(AudioManager::class.java).ringerMode
@@ -75,7 +84,12 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
  private fun mirrorJob(){
   val scope=kotlinx.coroutines.CoroutineScope(
    kotlinx.coroutines.Dispatchers.Main)
-  scope.launch{IslandStore.primary.collect{prim->
+  scope.launch{IslandStore.primary.collect{prim->postMirror(prim)}}}
+ /** Post (or cancel) the lockscreen mirror for [prim]. Called on
+  * every primary change AND directly on lock/unlock/start, so an
+  * unchanged primary still re-posts after unlock -- collect alone
+  * would never re-emit an equal value. */
+ private fun postMirror(prim:IslandState?){
    val s:IslandState=prim?:IslandState.Idle
    val (title,text,cat)=when(s){
     is IslandState.Media->Triple(s.title.ifBlank{"Now playing"},
@@ -98,14 +112,14 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     .setContentTitle(title).setContentText(text).setCategory(cat)
     .setSmallIcon(android.R.drawable.ic_dialog_info)
     .setOngoing(s !is IslandState.Idle).setOnlyAlertOnce(true)
-    .setShowWhen(false)
+    .setColorized(false).setShowWhen(false)
     .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
    if(s is IslandState.Timer&&!s.paused)b.setWhen(s.endsAtMs)
     .setUsesChronometer(true).setChronometerCountDown(true)
     .setShowWhen(true)
    try{val nm=getSystemService(NotificationManager::class.java)
     if(s is IslandState.Idle)nm.cancel(2) else nm.notify(2,b.build())}
-   catch(e:Exception){}}}}
+   catch(e:Exception){}}
  private val battery=object:BroadcastReceiver(){override fun onReceive(c:Context,i:Intent){
   val plugged=i.getIntExtra(BatteryManager.EXTRA_PLUGGED,0)!=0
   val prev=wasPlugged;wasPlugged=plugged
@@ -155,20 +169,9 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
    GlassState.crossBlur.value=en}
   try{wm0.addCrossWindowBlurEnabledListener(mainExecutor,blurListener!!)}
   catch(e:Exception){}
-  // Tilt-reactive specular: accelerometer low-pass nudges the
-  // shader light dir; UI rate, tiny deltas ignored (battery).
-  sensorMgr=getSystemService(android.hardware.SensorManager::class.java)
-  sensorMgr?.getDefaultSensor(android.hardware.Sensor.TYPE_ACCELEROMETER)?.let{acc->
-   tiltListener=object:android.hardware.SensorEventListener{
-    override fun onAccuracyChanged(s:android.hardware.Sensor?,a:Int){}
-    override fun onSensorChanged(ev:android.hardware.SensorEvent){
-     val lx=(-0.55f-ev.values[0]/9.8f*0.45f).coerceIn(-1f,1f)
-     val ly=(-0.83f+ev.values[1]/9.8f*0.30f).coerceIn(-1f,0.2f)
-     if(kotlin.math.abs(lx-GlassState.lightX)>0.02f||
-      kotlin.math.abs(ly-GlassState.lightY)>0.02f){
-      GlassState.lightX=lx;GlassState.lightY=ly}}}
-   sensorMgr?.registerListener(tiltListener,acc,
-    android.hardware.SensorManager.SENSOR_DELAY_UI)}
+  // No accelerometer tilt listener: an always-on sensor for a
+  // specular nudge is pure heat/battery. The glass rim uses a
+  // fixed light direction.
   media=MediaRepo(this).also{it.start()}
   CutoutStore.info.value=CutoutProbe.probe(this);showOverlay()
   lifecycleRegistry.currentState=Lifecycle.State.STARTED}
@@ -178,18 +181,20 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
   holeW:Float,holeH:Float,scale:Float,maxW:Float):Pair<Float,Float>{
   val (w,h)=when(s){
    is IslandState.Idle->if(prefs.idleMode=="dynamic")124f to 37f
-    else{val d=(minOf(holeW,holeH)*scale).coerceIn(16f,26f);(d+44f) to 37f}
-   is IslandState.Search->368f to 384f
-   // Must match IslandPill geometry: compact slots either side of
-   // the hole, expanded content below it, minimal glyph beside it.
-   is IslandState.Media->when{expanded->368f to 220f;minimal->96f to 37f;else->156f to 37f}
+    else{val d=(minOf(holeW,holeH)*scale).coerceIn(16f,26f)
+     (d+if(prefs.calibShape=="capsule")44f else 24f) to 37f}
+   is IslandState.Search->368f to 360f
+   // Must match IslandPill geometry exactly: compact slots either
+   // side of the hole, expanded content below it, minimal glyph
+   // beside it. This preset IS the fixed window tier.
+   is IslandState.Media->when{expanded->368f to 196f;minimal->96f to 37f;else->156f to 37f}
    is IslandState.Timer->when{expanded->368f to 156f;minimal->96f to 37f;else->164f to 37f}
    is IslandState.Live->if(expanded)368f to 140f else 164f to 37f
    is IslandState.Call->if(s.incoming)368f to 128f else 160f to 37f
    is IslandState.Assistant->368f to 132f
-   is IslandState.Peek->368f to when{!expanded->92f
+   is IslandState.Peek->368f to when{!expanded->84f
     s.actions.isNotEmpty()->176f;s.text.isBlank()->116f;else->140f}
-   is IslandState.Alert->320f to 56f}
+   is IslandState.Alert->320f to 52f}
   return minOf(w,maxW) to h}
  private fun showOverlay(){
   val wm=getSystemService(WindowManager::class.java)
@@ -238,24 +243,41 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     val centerY=(cut?.centerYDp?:18f)+prefs.calibY(key)
     val holeW=cut?.widthDp?:18f;val holeH=cut?.heightDp?:18f
     val scale=prefs.calibScale(key)
-    // Window = visual island + 12dp touch pad ONLY. Anything outside
-    // falls through to the app below (FLAG_NOT_TOUCH_MODAL); the old
-    // 80x64dp minimum + 170dp idle pill ate taps near the top of apps.
-    // Shrink delayed so the morph isn't clipped.
     val glassBlur=prefs.glassBlur
-    // Window follows the shell's animated size every frame, top
-    // edge pinned to the camera hole (Apple: island grows out of
-    // the camera, top never moves). Old code jumped the window to
-    // target instantly, delayed shrink 380ms, and moved y between
-    // hug/big anchors -- three separate snaps = jittery morph.
-    val geoState=remember{mutableStateOf(0f to 0f)}
-    LaunchedEffect(s,glassBlur,anchor,centerY){
-     // Flags/blur only change with state; size arrives via callback.
-     params.flags=if(s is IslandState.Search)
+    val secondary by IslandStore.secondary.collectAsState()
+    val crossBlur by GlassState.crossBlur.collectAsState()
+    // Fixed window per presentation tier, computed from the same
+    // preset the pill springs to. Effective expanded/minimal mirror
+    // IslandPill's shownExpanded/shownMinimal exactly, so a stale
+    // expanded flag on a non-expandable state can't inflate the
+    // window. Secondary bubble room only beside a compact primary.
+    val effExpanded=expanded&&(s is IslandState.Media||
+     s is IslandState.Peek||s is IslandState.Timer||s is IslandState.Live)
+    val effMinimal=minimal&&!effExpanded&&
+     (s is IslandState.Media||s is IslandState.Timer)
+    val big=s is IslandState.Search||effExpanded||s is IslandState.Peek||
+     s is IslandState.Assistant||(s as? IslandState.Call)?.incoming==true
+    val (presetW,presetH)=presetDp(s,effExpanded,effMinimal,prefs,
+     holeW,holeH,scale,maxW)
+    val secRoom=if(secondary!=null&&!big)90f else 0f
+    // Window = shell + 16dp width / 28dp height touch pad (+ bubble
+    // room). Anything outside falls through to the app below
+    // (FLAG_NOT_TOUCH_MODAL).
+    val targetW=((presetW+16f+secRoom)*density).roundToInt()
+    val targetH=((presetH+28f)*density).roundToInt()
+    val isSearch=s is IslandState.Search
+    // Tier change only -- same-tier data updates (media position,
+    // timer tick) never touch the window. Grow IMMEDIATELY to the
+    // larger of current/target per axis (transparent window, shell
+    // springs inside, top edge pinned to the camera); shrink after
+    // ~480ms so the collapse morph is never clipped. A new tier
+    // mid-delay cancels the pending shrink via effect restart.
+    LaunchedEffect(targetW,targetH,isSearch,glassBlur,crossBlur,
+     anchor,centerY){
+     params.flags=if(isSearch)
       params.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
      else params.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-     val blurOn=s is IslandState.Search&&glassBlur&&
-      GlassState.crossBlur.value
+     val blurOn=isSearch&&glassBlur&&crossBlur
      if(blurOn){params.flags=params.flags or
        WindowManager.LayoutParams.FLAG_BLUR_BEHIND or
        WindowManager.LayoutParams.FLAG_DIM_BEHIND
@@ -267,29 +289,34 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
       params.setBlurBehindRadius(0);params.dimAmount=0f}
      params.x=(anchor*density).roundToInt()
      // Shell top = centreY-18.5dp; 14dp of the window is top pad.
+     // y never changes with tier: island grows out of the camera.
      params.y=maxOf(0f,(centerY-32.5f)*density).roundToInt()
-     val (gw,gh)=geoState.value
-     if(gw>0f){params.width=(gw*density).roundToInt()
-      params.height=(gh*density).roundToInt()}
-     try{wm.updateViewLayout(view,params)}catch(e:Exception){}}
+     params.width=maxOf(params.width,targetW)
+     params.height=maxOf(params.height,targetH)
+     try{wm.updateViewLayout(view,params)}catch(e:Exception){}
+     if(params.width!=targetW||params.height!=targetH){
+      delay(480)
+      params.width=targetW;params.height=targetH
+      try{wm.updateViewLayout(view,params)}catch(e:Exception){}}}
     Box(Modifier.fillMaxSize(),contentAlignment=Alignment.TopCenter){
      IslandPill(s,prefs.idleMode,holeW,holeH,scale,maxW,prefs.calibShape,
-      prefs.glassBlur,anchor,centerY,screenWDp){gw,gh->
-      geoState.value=gw to gh
-      val nw=(gw*density).roundToInt();val nh=(gh*density).roundToInt()
-      if(kotlin.math.abs(nw-params.width)>=2||
-       kotlin.math.abs(nh-params.height)>=2){
-       params.width=nw;params.height=nh
-       try{wm.updateViewLayout(view,params)}catch(e:Exception){}}}}
+      prefs.glassBlur,anchor,centerY,screenWDp)}
     LaunchedEffect(s){if(s is IslandState.Idle)media?.refresh()}}}
   if(android.provider.Settings.canDrawOverlays(this))
    try{wm.addView(view,params);attached=true}catch(e:Exception){attached=false}}
- // Re-start (app launch / boot / listener connect / Start button)
- // must recover an overlay that never attached because permission
- // was granted after first start -- v0.5 silently stayed invisible.
+ /** Re-attach the overlay if it never attached (permission granted
+  * after first start -- v0.5 silently stayed invisible) or detached
+  * under the keyguard. Parent check catches system-removed views
+  * where our flag still says attached. */
+ private fun ensureOverlay(){
+  if(view?.parent==null)attached=false
+  if(!attached)showOverlay()}
+ // Re-start (app launch / boot / listener connect / Start button):
+ // recover the overlay, refresh media (sessions go stale while the
+ // service sits idle/locked), and force-repost the mirror.
  override fun onStartCommand(i:Intent?,flags:Int,startId:Int):Int{
   if(!Prefs(this).enabled){stopSelf();return START_NOT_STICKY}
-  if(!attached)showOverlay()
+  ensureOverlay();media?.refresh();postMirror(IslandStore.primary.value)
   return START_STICKY}
  override fun onDestroy(){attached=false
   view?.let{try{getSystemService(WindowManager::class.java).removeView(it)}catch(e:Exception){}}
@@ -298,7 +325,6 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
    .unregisterTorchCallback(it)}catch(e:Exception){}}
   blurListener?.let{try{getSystemService(WindowManager::class.java)
    .removeCrossWindowBlurEnabledListener(it)}catch(e:Exception){}}
-  tiltListener?.let{try{sensorMgr?.unregisterListener(it)}catch(e:Exception){}}
   try{unregisterReceiver(battery)}catch(e:Exception){}
   try{unregisterReceiver(systemEvents)}catch(e:Exception){};lifecycleRegistry.currentState=Lifecycle.State.DESTROYED
   super.onDestroy()}

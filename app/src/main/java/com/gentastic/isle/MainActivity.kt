@@ -7,7 +7,6 @@ import android.os.Looper
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -17,6 +16,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -24,7 +24,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.gentastic.isle.data.*
-import com.gentastic.isle.service.GlassCaptureService
 import com.gentastic.isle.service.IslandService
 import com.gentastic.isle.ui.GlassBackdrop
 import com.gentastic.isle.ui.GlassCard
@@ -39,39 +38,8 @@ class MainActivity:ComponentActivity(){
  // Hoisted out of setContent so onNewIntent (screenshot script re-launches
  // with --activity-clear-top --activity-single-top) can switch tabs too.
  private var tab by mutableStateOf(0)
- // Bumped when the MediaProjection consent sheet returns, so the
- // true-glass toggle re-reads its real state (grant or cancel).
- private var trueGlassTick by mutableStateOf(0)
- private val captureConsent=registerForActivityResult(
-  ActivityResultContracts.StartActivityForResult()){res->
-  val prefs=Prefs(this);trueGlassTick++
-  val data=res.data
-  if(res.resultCode==RESULT_OK&&data!=null){
-   prefs.trueGlass=true
-   try{GlassCaptureService.start(this,res.resultCode,data)}
-   catch(e:Exception){
-    GlassState.captureStatus.value="True glass could not start: ${e.message}"}}
-  else{prefs.trueGlass=false
-   GlassState.captureStatus.value=
-    "True glass off — screen-capture grant declined."}}
- /** Opt-in TRUE liquid glass: Android's consent sheet, every
-  * session (14+ single-use token). Nothing captures without it. */
- private fun requestTrueGlass(){
-  try{
-   val mpm=getSystemService(
-    android.media.projection.MediaProjectionManager::class.java)
-   val intent=if(android.os.Build.VERSION.SDK_INT>=34)
-    mpm.createScreenCaptureIntent(
-     android.media.projection.MediaProjectionConfig
-      .createConfigForDefaultDisplay())
-   else mpm.createScreenCaptureIntent()
-   captureConsent.launch(intent)
-  }catch(e:Exception){
-   GlassState.captureStatus.value="True glass unavailable: ${e.message}"}}
- private fun stopTrueGlass(){
-  Prefs(this).trueGlass=false
-  GlassCaptureService.stop(this)
-  GlassState.captureStatus.value="True glass off."}
+ // Liquid glass is always on with no screen capture, so there is
+ // no consent flow, capture service or glass toggle to manage here.
  override fun onNewIntent(i:Intent){super.onNewIntent(i);setIntent(i);applyDemo(i)}
  // Debug-only demo/screenshot hook, e.g.:
  //   am start -n com.gentastic.isle/.MainActivity --ei tab 1 --es demo media
@@ -122,7 +90,12 @@ class MainActivity:ComponentActivity(){
      if(r!=null)update=r}}
    GlassBackdrop(Modifier.fillMaxSize()){
     Scaffold(containerColor=Color.Transparent,bottomBar={
-     NavigationBar(containerColor=Color(0xCC141824)){
+     // Translucent glass bar: backdrop colour shows through, with a
+     // bright top edge fading to a faint counter-edge, like the cards.
+     NavigationBar(containerColor=Color(0x8C101828),tonalElevation=0.dp,
+      modifier=Modifier.border(1.dp,Brush.verticalGradient(listOf(
+       Color.White.copy(alpha=0.55f),Color.White.copy(alpha=0.10f),
+       Color.White.copy(alpha=0.28f))),RoundedCornerShape(0.dp))){
       listOf("Island","Updates","About").forEachIndexed{i,label->
        NavigationBarItem(tab==i,{tab=i},{Text(listOf("◉","⬇","♥")[i])},label={Text(label)})}}}){pad->
      Column(Modifier.padding(pad).padding(20.dp).verticalScroll(rememberScrollState()),
@@ -157,33 +130,26 @@ class MainActivity:ComponentActivity(){
    ToggleRow("Island enabled",prefs.enabled){prefs.enabled=it
     if(it&&Settings.canDrawOverlays(this@MainActivity))
      try{startForegroundService(Intent(this@MainActivity,IslandService::class.java))}catch(e:Exception){}
-    else if(!it){stopService(Intent(this@MainActivity,IslandService::class.java))
-     GlassCaptureService.stop(this@MainActivity)}}
+    else if(!it)stopService(Intent(this@MainActivity,IslandService::class.java))}
    ToggleRow("Media",prefs.media){prefs.media=it}
    ToggleRow("Notification peeks",prefs.peeks){prefs.peeks=it}
    ToggleRow("Assistant blob (opt-in)",prefs.assistant){prefs.assistant=it}
    ToggleRow("Auto-check updates",prefs.autoUpdate){prefs.autoUpdate=it}
    ToggleRow("Real backdrop blur (Search)",prefs.glassBlur){prefs.glassBlur=it}
-   val captureActive by GlassState.captureActive.collectAsState()
-   val captureStatus by GlassState.captureStatus.collectAsState()
-   key(trueGlassTick,captureActive){
-    ToggleRow("True liquid glass (screen capture)",captureActive){on->
-     if(on)requestTrueGlass() else stopTrueGlass()}}
-   Text("The real thing: Isle refracts the actual backdrop behind " +
-    "the island, like Apple. Android asks for screen-capture " +
-    "permission each session and shows its capture indicator; " +
-    "only the top strip is used, on-device only, never stored " +
-    "or sent. Off = black shell with glass rim.",
+   Row(verticalAlignment=Alignment.CenterVertically){
+    Text("Liquid glass: on",Modifier.weight(1f),
+     color=Color.White,fontSize=16.sp)
+    Text("●",color=Color(0xFF7EE2A8),fontSize=14.sp)}
+   Text("Always on, no screen capture — ever. The island shell " +
+    "stays black like Apple's, with a liquid-glass rim, specular " +
+    "edge and sheen; the cards in this app are translucent glass " +
+    "over the backdrop. Nothing to grant, nothing running in the " +
+    "background to feed it.",
     color=Color.White.copy(alpha=0.65f),fontSize=13.sp)
-   captureStatus?.let{Text(it,color=Color.White.copy(alpha=0.85f),
-    fontSize=13.sp)}
-   if(prefs.trueGlass&&!captureActive)
-    Button({requestTrueGlass()}){
-     Text("Start true liquid glass")}
    Text(if(try{getSystemService(android.view.WindowManager::class.java)
      .isCrossWindowBlurEnabled}catch(e:Exception){false})
-    "Cross-window blur: ON on this device — Search refracts the real backdrop."
-    else "Cross-window blur: OFF on this device (common on Samsung / Battery Saver) — black glass shell is the fallback.",
+    "Cross-window blur: on — Search also blurs the real backdrop behind the glass."
+    else "Cross-window blur: off on this device (common on Samsung / Battery Saver) — Search uses the black glass shell instead. Liquid glass itself is unaffected.",
     color=Color.White.copy(alpha=0.65f),fontSize=13.sp)}}
   GlassCard(Modifier.fillMaxWidth()){Column(verticalArrangement=Arrangement.spacedBy(10.dp)){
    Text("Idle size",color=Color.White,fontWeight=FontWeight.SemiBold,fontSize=17.sp)

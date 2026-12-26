@@ -43,13 +43,15 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       # pixel_6 profile = 1080x2400 @420dpi (density 2.625). Island pill is
       # centred on x=540 at the very top: compact media/timer pill is 37dp
-      # (~97px) tall, peek 56dp (~147px), expanded media 168dp (~441px,
-      # controls in its lower half, so long-press lands on the title row).
-      # Taps sit below the ~63px status bar so the shade doesn't eat them.
+      # (~97px) tall, peek banner 84dp, expanded media 196dp, Search 360dp.
+      # Expanded shots use LONG-PRESS (Apple touch-and-hold = expand;
+      # tap = open app), never tap. Gestures start at y=110, below the
+      # ~63px status bar so the shade doesn't eat them, inside the
+      # island's touch pad. Swipe-down on idle opens Search.
       # Search autofocuses its text field; ESC (111) hides the soft
       # keyboard before capture without dismissing the card.
       # Demo states come from MainActivity's debug-only intent hook:
-      #   --ei tab <0|1|2>   --es demo <media|search|peek|timer>
+      #   --ei tab <0|1|2>   --es demo <media|search|peek|timer|idle|call|live>
       # --activity-clear-top --activity-single-top reuses the running
       # activity via onNewIntent instead of stacking new instances.
       - name: Emulator screenshots
@@ -88,9 +90,11 @@ jobs:
             adb shell am start -n com.gentastic.isle/.MainActivity --activity-clear-top --activity-single-top --ei tab 0 --es demo media
             sleep 5
             adb shell screencap -p /sdcard/04-island-media.png && adb pull /sdcard/04-island-media.png screenshots/04-island-media.png
-            adb shell input tap 540 80
+            adb shell input swipe 540 110 540 110 700
             sleep 2
             adb shell screencap -p /sdcard/05-island-media-expanded.png && adb pull /sdcard/05-island-media-expanded.png screenshots/05-island-media-expanded.png
+            adb shell am start -n com.gentastic.isle/.MainActivity --activity-clear-top --activity-single-top --ei tab 0 --es demo idle
+            sleep 3
             adb shell input swipe 540 110 540 110 700
             sleep 2
             adb shell input keyevent 111
@@ -99,7 +103,7 @@ jobs:
             adb shell am start -n com.gentastic.isle/.MainActivity --activity-clear-top --activity-single-top --ei tab 0 --es demo peek
             sleep 3
             adb shell screencap -p /sdcard/07-island-peek.png && adb pull /sdcard/07-island-peek.png screenshots/07-island-peek.png
-            adb shell input tap 540 110
+            adb shell input swipe 540 110 540 110 700
             sleep 2
             adb shell screencap -p /sdcard/08-island-peek-expanded.png && adb pull /sdcard/08-island-peek-expanded.png screenshots/08-island-peek-expanded.png
             adb shell am start -n com.gentastic.isle/.MainActivity --activity-clear-top --activity-single-top --ei tab 0 --es demo timer
@@ -115,9 +119,27 @@ jobs:
             adb shell input keyevent 3
             sleep 2
             adb shell screencap -p /sdcard/11-island-idle-home.png && adb pull /sdcard/11-island-idle-home.png screenshots/11-island-idle-home.png
+            adb shell am start -n com.gentastic.isle/.MainActivity --activity-clear-top --activity-single-top --ei tab 0 --es demo call
+            sleep 3
+            adb shell screencap -p /sdcard/12-island-call.png && adb pull /sdcard/12-island-call.png screenshots/12-island-call.png
+            adb shell am start -n com.gentastic.isle/.MainActivity --activity-clear-top --activity-single-top --ei tab 0 --es demo live
+            sleep 3
+            adb shell screencap -p /sdcard/13-island-live.png && adb pull /sdcard/13-island-live.png screenshots/13-island-live.png
+            adb shell am start -n com.gentastic.isle/.MainActivity --activity-clear-top --activity-single-top --ei tab 0 --es demo timer
+            sleep 3
+            adb shell input swipe 540 110 540 110 700
+            sleep 2
+            adb shell screencap -p /sdcard/14-island-timer-expanded.png && adb pull /sdcard/14-island-timer-expanded.png screenshots/14-island-timer-expanded.png
+            adb shell am start -n com.gentastic.isle/.MainActivity --activity-clear-top --activity-single-top --ei tab 0 --es demo idle
+            sleep 3
+            adb shell input swipe 540 110 540 260 300
+            sleep 2
+            adb shell input keyevent 111
+            sleep 1
+            adb shell screencap -p /sdcard/15-island-search-swipedown.png && adb pull /sdcard/15-island-search-swipedown.png screenshots/15-island-search-swipedown.png
             adb shell dumpsys activity services com.gentastic.isle | grep -i islandservice || true
             ls -lh screenshots/
-            ls screenshots/01-tab-island.png screenshots/04-island-media.png screenshots/10-island-search.png && adb shell pidof com.gentastic.isle
+            ls screenshots/01-tab-island.png screenshots/04-island-media.png screenshots/10-island-search.png screenshots/12-island-call.png screenshots/13-island-live.png screenshots/14-island-timer-expanded.png screenshots/15-island-search-swipedown.png && adb shell pidof com.gentastic.isle
       - uses: actions/upload-artifact@v4
         if: always()
         with:

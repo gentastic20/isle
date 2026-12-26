@@ -1,9 +1,6 @@
 package com.gentastic.isle.ui
 
-import android.graphics.Bitmap
-import android.graphics.BitmapShader
 import android.graphics.RuntimeShader
-import android.graphics.Shader
 import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -16,6 +13,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -24,162 +22,134 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * Liquid glass, two tiers:
- *  - Default: neutral AGSL rim/specular over the black shell (like
- *    Apple's island, which is never glass itself). A third-party
- *    overlay cannot sample another app's pixels with normal APIs.
- *  - Opt-in TRUE glass: GlassCaptureService (MediaProjection,
- *    consent per session) feeds real backdrop pixels of the top
- *    strip; this shader then frosts (multi-tap blur), refracts
- *    (SDF-normal offset, strongest at the rim) and disperses
- *    (per-channel split) the actual backdrop, Apple-style.
- * In-app cards sit over our own gradient backdrop either way.
+ * Liquid glass, always on, no screen capture -- ever.
+ *
+ * A third-party overlay cannot sample another app's pixels with
+ * normal APIs, and screen capture (the old opt-in "true glass")
+ * cost a consent sheet every session, a capture indicator,
+ * a foreground service and a steady stream of frames to frost --
+ * heat and battery for a ghostly double image. It is gone.
+ *
+ * What remains is the part Apple actually shows on the island: the
+ * shell itself is BLACK (Apple's island is never glass); glass is
+ * the edge optics. This shader paints a strong neutral rim,
+ * specular edge, inner refraction band, diagonal sheen and a hint
+ * of chromatic dispersion over whatever shell/card is beneath it,
+ * lit from a fixed top-left direction. Where the device supports
+ * cross-window blur, Search additionally blurs the real backdrop
+ * behind a translucent shell (see IslandService/GlassState); where
+ * it does not (many Samsung builds), the black shell + this rim is
+ * the look. In-app cards are translucent over our own saturated
+ * gradient backdrop, so the glass reads clearly there.
+ *
+ * Efficiency is a design constraint, not an afterthought: ONE
+ * rounded-box SDF evaluation per pixel, the rim normal derived
+ * analytically from the same intermediate value (no finite-
+ * difference taps), no backdrop sampling, no time input -- a
+ * static shell redraws only when it morphs, is pressed, or its
+ * intensity changes. Nothing here wakes per frame.
  */
 
-// Liquid-glass AGSL: SDF rounded-box rim with refraction bands sampled
-// per channel at SDF offsets (chromatic dispersion, widest at grazing
-// angles), an orbiting specular highlight + travelling perimeter glint
-// driven by [time], and an inner glow that decays from the edge.
-// Output is premultiplied (alpha >= max(rgb)) so it composites cleanly
-// over the opaque black shell or a translucent card. API 33+ only.
+// Liquid-glass AGSL. Premultiplied output (alpha = max(rgb)) so it
+// composites cleanly over the opaque black shell or a translucent
+// card. API 33+ only; API 31-32 gets a gradient fallback below.
 private const val LIQUID_GLASS_AGSL = """
 uniform float2 size;
-uniform float time;
 uniform float radius;
 uniform float intensity;
 uniform float density;
-uniform float2 light;
 uniform float press;
-uniform shader backdrop;
-uniform float useBackdrop;
-uniform float2 backdropOrigin;
-uniform float backdropScale;
-uniform float2 backdropSize;
-uniform float glassAlpha;
-uniform float backdropTint;
 
-float sdRoundBox(float2 p, float2 b, float r){
-  float2 q = abs(p) - b + r;
-  return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
-}
-
-// Apple liquid glass, as close as an overlay can get: the island
-// shell itself is BLACK (Apple's island is never glass); glass is
-// the edge optics -- lensing strongest at the rim, a 1px specular
-// rim lit from top-left with a fainter counter-highlight, darker
-// outer edge for separation, chromatic aberration <= 1px at the
-// rim only, soft inner shadow at the bottom. No rainbow body:
-// v0.6's aurora fill was the cheap imitation. Light direction is
-// fed from device tilt (service accelerometer), so highlights
-// shift as the phone moves, like Apple's movement-reactive rim.
-// Real backdrop pixels enter two ways: cross-window blur-behind
-// in Search (blur only, off on many Samsung builds), or the
-// opt-in MediaProjection capture (useBackdrop=1) sampled below
-// with frost + refraction + dispersion -- true liquid glass.
-// Frosted sample of the captured backdrop: 13 taps in a disc,
-// per-channel refraction offset along the SDF normal (dispersion
-// widest at the rim), saturation/vibrancy lift like Apple's.
-float3 sampleGlass(float2 base, float2 n, float bend){
-  float refractPx = bend * 16.0 * density;
-  float splitPx = bend * 1.6 * density;
-  float blurPx = (5.0 + 7.0 * bend) * density * backdropScale;
-  float3 acc = float3(0.0);
-  float wsum = 0.0;
-  for (int i = 0; i < 13; i++){
-    float ang = float(i) * 2.39996;
-    float rad = (i == 0) ? 0.0 : blurPx * (0.45 + 0.55 * fract(float(i) * 0.618));
-    float2 tap = float2(cos(ang), sin(ang)) * rad;
-    float2 c = base + tap;
-    float2 cr = clamp(c + n * (refractPx + splitPx) * backdropScale,
-                      float2(0.0), backdropSize - 1.0);
-    float2 cg = clamp(c + n * refractPx * backdropScale,
-                      float2(0.0), backdropSize - 1.0);
-    float2 cb = clamp(c + n * (refractPx - splitPx) * backdropScale,
-                      float2(0.0), backdropSize - 1.0);
-    float w = (i == 0) ? 2.0 : 1.0;
-    acc += float3(backdrop.eval(cr).r, backdrop.eval(cg).g,
-                  backdrop.eval(cb).b) * w;
-    wsum += w;
-  }
-  float3 col = acc / wsum;
-  float lum = dot(col, float3(0.299, 0.587, 0.114));
-  col = mix(float3(lum), col, 1.25);
-  return clamp(col, 0.0, 1.0);
-}
 half4 main(float2 coord){
   float2 halfSize = size * 0.5;
   float2 p = coord - halfSize;
   float r = clamp(radius, 0.0, min(halfSize.x, halfSize.y));
-  float d = sdRoundBox(p, halfSize, r);
+  // Single SDF evaluation; q is reused for the analytic normal.
+  float2 q = abs(p) - halfSize + r;
+  float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
   float coverage = smoothstep(1.0, -1.0, d);
   if (coverage <= 0.001) return half4(0.0);
-  float e = 1.0;
-  float2 grad = float2(
-    sdRoundBox(p + float2(e, 0.0), halfSize, r) - sdRoundBox(p - float2(e, 0.0), halfSize, r),
-    sdRoundBox(p + float2(0.0, e), halfSize, r) - sdRoundBox(p - float2(0.0, e), halfSize, r));
-  float2 n = grad / max(length(grad), 0.001);
-  float2 lightDir = light / max(length(light), 0.001);
-  float band = clamp(min(size.x, size.y) * 0.30, 8.0 * density, 20.0 * density);
+  // Analytic rounded-box normal (exact at the rim, where it
+  // matters): radial in the corner-arc region (q both positive),
+  // axis-aligned along the straight edges. Replaces the old four
+  // extra SDF evaluations for a finite-difference gradient.
+  float2 s = float2(p.x < 0.0 ? -1.0 : 1.0, p.y < 0.0 ? -1.0 : 1.0);
+  float2 n = float2(0.0, s.y);
+  if (q.x > 0.0 && q.y > 0.0) n = s * q / max(length(q), 0.001);
+  else if (q.x > q.y) n = float2(s.x, 0.0);
+  // Fixed light, top-left. No tilt sensor, no time: the highlight
+  // never moves, so a still island costs zero redraws.
+  float2 lightDir = float2(-0.55, -0.83);
+  float band = clamp(min(size.x, size.y) * 0.32,
+                     10.0 * density, 22.0 * density)
+             * (1.0 + press * 0.35);
   float depth = clamp(-d / band, 0.0, 1.0);
   // Lens profile: circular-arc bend, strongest at rim, zero inside.
   float bend = 1.0 - sqrt(max(1.0 - (1.0 - depth) * (1.0 - depth), 0.0));
   float fresnel = bend * bend;
-  // Neutral rim light, dispersion split <= ~1px, grazing-weighted.
-  float split = 0.65 * density * (0.3 + 0.7 * abs(n.x));
-  float rimBand = exp(d / (band * 0.55));
-  float facing = 0.35 + 0.65 * max(dot(n, lightDir), 0.0);
-  float3 rim = float3(
-    exp((d + split) / (band * 0.55)),
-    rimBand,
-    exp((d - split) / (band * 0.55))) * facing;
-  float3 rgb = rim * 0.30 * fresnel + float3(rimBand * 0.10);
+  float facing = max(dot(n, lightDir), 0.0);
+  float counter = max(dot(n, -lightDir), 0.0);
+  // Every edge catches some light (0.45 floor) so the whole rim
+  // reads against black; the lit side is roughly twice as bright,
+  // with a fainter counter-highlight opposite, like real glass.
+  float lightAmt = 0.45 + 0.55 * facing + 0.25 * counter;
+  // Neutral rim with subtle dispersion: per-channel rim bands
+  // offset by <= ~1px, widest at grazing (side) edges. One exp;
+  // the split channels are scalar multiples of the green band.
+  float rimBand = exp(d / (band * 0.5));
+  float splitK = exp(0.8 * density * (0.35 + 0.65 * abs(n.x))
+                     / (band * 0.5));
+  float3 rim = rimBand * float3(splitK, 1.0, 1.0 / splitK);
+  float3 rgb = rim * lightAmt * (0.30 + 0.55 * fresnel);
   // Inner refraction band: light bent through the lens edge,
-  // brightest just inside the rim, fading to black centre.
-  rgb += float3(exp(d / (band * 0.9)) * 0.10 * facing);
-  // Specular: tight highlight where rim faces light, faint opposite.
-  float spec = pow(max(dot(n, lightDir), 0.0), 22.0) * exp(d / (4.5 * density))
-             + pow(max(dot(n, -lightDir), 0.0), 30.0) * exp(d / (4.0 * density)) * 0.30;
-  // Crisp 1px specular edge line + darker separation edge just inside.
-  float edgeLine = smoothstep(1.5 * density, 0.0, abs(d + 0.7 * density));
-  rgb += float3(spec * 1.15 + edgeLine * (0.16 + 0.55 * facing));
-  // Top sheen, bottom inner shadow: thickness illusion.
-  rgb += float3(smoothstep(0.45, 0.0, coord.y / size.y) * 0.085 * (0.6 + 0.4 * fresnel));
-  rgb -= float3(smoothstep(0.75, 1.0, coord.y / size.y) * 0.05);
-  // Press: glass swells and rim brightens (Apple gel press).
-  rgb *= (1.0 + press * 0.55) * intensity;
+  // brightest just inside the rim, fading toward the centre.
+  rgb += float3(exp(d / (band * 0.95)) * 0.17 * lightAmt);
+  // Specular: tight highlight where the rim faces the light,
+  // fainter opposite. One shared falloff band.
+  float specBand = exp(d / (5.0 * density));
+  float spec = pow(facing, 18.0) * specBand
+             + pow(counter, 26.0) * specBand * 0.35;
+  // Crisp specular edge line + a softer inner highlight just
+  // inside it: the bright top edge that sells thickness.
+  float edgeLine = smoothstep(1.6 * density, 0.0,
+                              abs(d + 0.8 * density));
+  float innerLine = smoothstep(1.4 * density, 0.0,
+                               abs(d + 2.4 * density));
+  rgb += float3(spec * 0.95
+              + edgeLine * (0.28 + 0.62 * facing + 0.18 * counter)
+              + innerLine * 0.20 * lightAmt);
+  // Diagonal sheen from the lit corner, fresnel-weighted so it
+  // hugs the rim on the shell and washes the card face in-app;
+  // slight falloff toward the bottom for the thickness illusion.
+  float diag = clamp(0.55 - (coord.x / size.x * 0.35
+                             + coord.y / size.y * 0.65), 0.0, 1.0);
+  rgb += float3(diag * diag * 0.13 * (0.45 + 0.55 * fresnel));
+  rgb -= float3(smoothstep(0.78, 1.0, coord.y / size.y) * 0.04);
+  // Press: glass swells (wider band above) and the rim brightens,
+  // Apple's gel press. Intensity scales the whole effect.
+  rgb *= (1.0 + press * 0.5) * intensity;
   rgb = clamp(rgb, 0.0, 1.0);
-  if (useBackdrop > 0.5){
-    // TRUE glass: frosted, refracted real backdrop under the rim.
-    // Centre bend=0 samples straight through (tinted dark, so the
-    // island stays near-black like Apple's); the rim bends the
-    // surrounding backdrop inward with dispersion.
-    float2 base = backdropOrigin + coord * backdropScale;
-    float3 glass = sampleGlass(base, n, bend) * backdropTint;
-    float3 col = clamp(glass + rgb, 0.0, 1.0);
-    float a = clamp(glassAlpha + max(max(rgb.r, rgb.g), rgb.b),
-                    0.0, 1.0);
-    return half4(col * a * coverage, a * coverage);
-  }
-  float alpha = clamp(max(max(rgb.r, rgb.g), rgb.b), 0.0, 1.0);
+  float alpha = max(max(rgb.r, rgb.g), rgb.b);
   return half4(rgb * coverage, alpha * coverage);
 }
 """
 
 /**
- * Realtime liquid-glass rim overlay. Apply after the shell background
- * (and clip) in the modifier chain; it paints only the rim/glow, so
+ * Liquid-glass rim overlay. Apply after the shell/card background
+ * (and clip) in the modifier chain; it paints only rim/sheen, so
  * content drawn later stays crisp.
  *
- * @param time provider of monotonic seconds; drives the orbiting
- *   specular, travelling glint and refraction-ring motion. Read
- *   inside drawBehind, so a frame-clock value invalidates drawing
- *   only, never composition.
- * @param radiusDp corner radius matching [shape] in dp; values larger
- *   than half the smaller side clamp, so 50f suits a pill.
- * @param intensity overall strength, 1f nominal (clamped to 0..2).
+ * @param time kept for interface stability; deliberately never
+ *   read. The shader is time-invariant (fixed light, no orbiting
+ *   highlight), so there is no frame clock to feed it -- see
+ *   [rememberGlassTime].
+ * @param radiusDp corner radius matching [shape] in dp; values
+ *   larger than half the smaller side clamp, so 50f suits a pill.
+ * @param intensity overall strength, 1f nominal (clamped 0..2).
+ * @param press 0..1 gel-press amount; widens and brightens the rim.
  *
- * API 33+ uses a [RuntimeShader]; below that it falls back to a
- * gradient border in [shape].
+ * API 33+ uses a [RuntimeShader]; below that, a gradient sheen +
+ * border in [shape].
  */
 @Composable
 fun Modifier.liquidGlass(
@@ -188,83 +158,44 @@ fun Modifier.liquidGlass(
     intensity: Float = 1f,
     shape: RoundedCornerShape,
     press: Float = 0f,
-    // True-glass backdrop: shell top-left in dp from screen top-left.
-    // Null (default) = rim-only glass. When set and a captured frame
-    // exists, the shader refracts the real backdrop.
-    backdropOriginDp: Offset? = null,
-    glassAlpha: Float = 0.65f,
-    backdropTint: Float = 0.6f,
 ): Modifier {
     val strength = intensity.coerceIn(0f, 2f)
     if (Build.VERSION.SDK_INT < 33) {
-        val a = (0.55f * strength).coerceIn(0f, 1f)
-        return this.border(
-            (1.5f * strength.coerceIn(0.5f, 1.5f)).dp,
-            Brush.verticalGradient(
-                listOf(Color.White.copy(alpha = a), Color.White.copy(alpha = a * 0.25f),
-                    Color.White.copy(alpha = a * 0.6f))
-            ),
-            shape,
-        )
+        val a = (0.65f * strength).coerceIn(0f, 1f)
+        return this
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        Color.White.copy(alpha = 0.16f * strength.coerceIn(0f, 1f)),
+                        Color.White.copy(alpha = 0.03f),
+                        Color.White.copy(alpha = 0.08f * strength.coerceIn(0f, 1f)),
+                    )
+                ),
+                shape,
+            )
+            .border(
+                (1.5f * strength.coerceIn(0.5f, 1.5f)).dp,
+                Brush.verticalGradient(
+                    listOf(
+                        Color.White.copy(alpha = a),
+                        Color.White.copy(alpha = a * 0.3f),
+                        Color.White.copy(alpha = a * 0.65f),
+                    )
+                ),
+                shape,
+            )
     }
     val shader = remember { RuntimeShader(LIQUID_GLASS_AGSL) }
     val brush = remember(shader) { ShaderBrush(shader) }
-    // Cache the BitmapShader per captured frame (frames land ~15fps;
-    // allocating one per draw would churn). 1x1 placeholder keeps
-    // the shader input bound when true glass is off.
-    val frameShader = remember { arrayOfNulls<Any>(2) } // bitmap, shader
     return this.drawBehind {
         shader.setFloatUniform("size", size.width, size.height)
-        shader.setFloatUniform("time", time())
         shader.setFloatUniform("radius", radiusDp * density)
         shader.setFloatUniform("intensity", strength)
         shader.setFloatUniform("density", density)
-        // Snapshot reads in draw phase: tilt writes redraw only.
-        shader.setFloatUniform("light",
-            com.gentastic.isle.data.GlassState.lightXState.floatValue,
-            com.gentastic.isle.data.GlassState.lightYState.floatValue)
-        shader.setFloatUniform("press", press)
-        // Snapshot read in draw phase: a new captured frame
-        // invalidates drawing only, never composition.
-        val frame = if (backdropOriginDp != null)
-            com.gentastic.isle.data.GlassState.frameState.value else null
-        if (frame != null && !frame.isRecycled) {
-            if (frameShader[0] !== frame) {
-                frameShader[0] = frame
-                frameShader[1] = BitmapShader(frame,
-                    Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
-            }
-            val scale = com.gentastic.isle.data.GlassState.captureScale
-            shader.setInputShader("backdrop", frameShader[1] as Shader)
-            shader.setFloatUniform("useBackdrop", 1f)
-            shader.setFloatUniform("backdropOrigin",
-                backdropOriginDp!!.x * density * scale,
-                backdropOriginDp.y * density * scale)
-            shader.setFloatUniform("backdropScale", scale)
-            shader.setFloatUniform("backdropSize",
-                frame.width.toFloat(), frame.height.toFloat())
-            shader.setFloatUniform("glassAlpha", glassAlpha.coerceIn(0f, 1f))
-            shader.setFloatUniform("backdropTint", backdropTint.coerceIn(0f, 1.5f))
-        } else {
-            if (frameShader[0] !== PLACEHOLDER) {
-                frameShader[0] = PLACEHOLDER
-                frameShader[1] = BitmapShader(PLACEHOLDER,
-                    Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
-            }
-            shader.setInputShader("backdrop", frameShader[1] as Shader)
-            shader.setFloatUniform("useBackdrop", 0f)
-            shader.setFloatUniform("backdropOrigin", 0f, 0f)
-            shader.setFloatUniform("backdropScale", 0.4f)
-            shader.setFloatUniform("backdropSize", 1f, 1f)
-            shader.setFloatUniform("glassAlpha", 0f)
-            shader.setFloatUniform("backdropTint", 0f)
-        }
+        shader.setFloatUniform("press", press.coerceIn(0f, 1f))
         drawRect(brush = brush)
     }
 }
-
-private val PLACEHOLDER: Bitmap =
-    Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
 
 // Siri-blob rim: AGSL shader painting a refractive rainbow edge.
 // API 33+ only; below that callers fall back to a gradient border.
@@ -277,20 +208,6 @@ float sdRoundBox(float2 p, float2 b, float r){
   float2 q = abs(p) - b + r;
   return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
 }
-// Simulated backdrop: drifting aurora blobs. A third-party overlay
-// cannot capture what is behind it, so the glass refracts this
-// procedural scene instead -- sampled at SDF-normal-offset coords,
-// per channel, so the rim genuinely bends/splits the scene in
-// realtime as it drifts and as the shell morphs.
-float3 backdrop(float2 uv){
-  float3 col = float3(0.015, 0.02, 0.05);
-  col += float3(0.05, 0.35, 0.95) * exp(-3.2 * length(uv - float2(0.22 + 0.13 * sin(time * 0.43), 0.15 + 0.25 * cos(time * 0.31))));
-  col += float3(0.62, 0.18, 0.95) * exp(-3.4 * length(uv - float2(0.82 + 0.12 * cos(time * 0.37), 0.30 + 0.30 * sin(time * 0.29))));
-  col += float3(0.95, 0.30, 0.45) * exp(-3.8 * length(uv - float2(0.55 + 0.20 * sin(time * 0.23 + 1.7), 0.95)));
-  col += float3(1.0, 0.55, 0.10) * exp(-4.2 * length(uv - float2(0.08, 0.85 + 0.12 * cos(time * 0.41))));
-  return col;
-}
-
 half4 main(float2 coord){
   float2 half_ = size * 0.5;
   float2 p = coord - half_;
@@ -334,19 +251,23 @@ fun Modifier.siriRim(time: Float, shape: RoundedCornerShape, radiusDp: Float = 5
     }
 }
 
-/** Glass time provider. The neutral liquid-glass shader is
- * time-invariant (tilt/press/backdrop drive it; see GlassState),
- * so this deliberately runs NO frame clock: the old shared clock
- * woke on every vsync forever and snapped 1x/sec, forcing a full
- * glass redraw each second for zero visual change -- pure battery
- * drain in an always-on overlay. Tilt now invalidates draw via
- * snapshot state, backdrop frames via frameState, morphs/press via
- * their own animations. Kept as a provider so call sites and a
- * future time-driven rim (siriRim) need no reshaping. */
+/** Glass time provider: deliberately NO frame clock. The liquid-
+ * glass shader is time-invariant (fixed light; morphs/press drive
+ * redraws through their own animations), so a clock would wake
+ * every vsync forever to redraw an identical rim -- pure battery
+ * drain in an always-on overlay. Kept as a provider so call sites
+ * and a future time-driven rim (siriRim) need no reshaping. */
 @Composable
 fun rememberGlassTime(): () -> Float = { 0f }
 
-/** In-app liquid-glass card over our gradient backdrop. */
+/**
+ * In-app liquid-glass card. Obvious on purpose: a translucent dark
+ * fill (alpha ~0.4) so the saturated [GlassBackdrop] blobs show
+ * through and shift as the list scrolls, full-strength liquid-
+ * glass rim/sheen, a bright top edge with a fainter counter-edge
+ * at the bottom, an inner highlight wash under the top edge, and
+ * a soft shadow lifting it off the backdrop.
+ */
 @Composable
 fun GlassCard(
     modifier: Modifier = Modifier,
@@ -357,17 +278,32 @@ fun GlassCard(
     val time = rememberGlassTime()
     Box(
         modifier
+            .shadow(
+                elevation = 18.dp,
+                shape = shape,
+                clip = false,
+                ambientColor = Color.Black.copy(alpha = 0.45f),
+                spotColor = Color.Black.copy(alpha = 0.45f),
+            )
             .clip(shape)
             .background(
                 Brush.verticalGradient(
-                    listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.08f))
+                    // Inner highlight just under the top edge, then
+                    // translucent dark glass, deepening downward.
+                    0f to Color.White.copy(alpha = 0.20f),
+                    0.16f to Color(0xFF0A0E1A).copy(alpha = 0.38f),
+                    1f to Color(0xFF05070F).copy(alpha = 0.47f),
                 )
             )
-            .liquidGlass(time = time, radiusDp = corner.value, intensity = 0.6f, shape = shape)
+            .liquidGlass(time = time, radiusDp = corner.value, intensity = 1.0f, shape = shape)
             .border(
                 1.dp,
                 Brush.verticalGradient(
-                    listOf(Color.White.copy(alpha = 0.55f), Color.White.copy(alpha = 0.12f))
+                    listOf(
+                        Color.White.copy(alpha = 0.85f),
+                        Color.White.copy(alpha = 0.18f),
+                        Color.White.copy(alpha = 0.45f),
+                    )
                 ),
                 shape,
             )
@@ -379,28 +315,44 @@ fun GlassCard(
 /** Specular highlight sweep used on black island shell edges. */
 fun shellRimBrush(): Brush = Brush.verticalGradient(
     listOf(
-        Color.White.copy(alpha = 0.35f),
-        Color.White.copy(alpha = 0.06f),
-        Color.White.copy(alpha = 0.18f),
+        Color.White.copy(alpha = 0.50f),
+        Color.White.copy(alpha = 0.10f),
+        Color.White.copy(alpha = 0.28f),
     )
 )
 
-/** Colourful backdrop so in-app glass has something to refract. */
+/**
+ * Rich, saturated backdrop so the translucent in-app glass has
+ * colour to show through. Soft radial blobs (no hard circle
+ * edges), spread so every card region sits over some colour;
+ * drawn once per size change, static thereafter.
+ */
 @Composable
 fun GlassBackdrop(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
     Box(
         modifier.background(
             Brush.linearGradient(
-                listOf(Color(0xFF0B1026), Color(0xFF1B2A4A), Color(0xFF2A1B3D)),
+                listOf(Color(0xFF0A1230), Color(0xFF1D2B6B), Color(0xFF2E1450)),
                 start = Offset.Zero, end = Offset(900f, 1600f),
             )
         ).drawBehind {
-            drawCircle(Color(0xFF3A86FF).copy(alpha = 0.35f), radius = size.width * 0.55f,
-                center = Offset(size.width * 0.15f, size.height * 0.08f))
-            drawCircle(Color(0xFFBF5AF2).copy(alpha = 0.30f), radius = size.width * 0.5f,
-                center = Offset(size.width * 0.9f, size.height * 0.35f))
-            drawCircle(Color(0xFFFF9F0A).copy(alpha = 0.22f), radius = size.width * 0.45f,
-                center = Offset(size.width * 0.3f, size.height * 0.95f))
+            val blob: (Color, Float, Float, Float, Float) -> Unit =
+                { color, alpha, radiusFrac, cx, cy ->
+                val center = Offset(size.width * cx, size.height * cy)
+                val radius = size.width * radiusFrac
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        listOf(color.copy(alpha = alpha), color.copy(alpha = 0f)),
+                        center = center, radius = radius,
+                    ),
+                    radius = radius, center = center,
+                )
+            }
+            blob(Color(0xFF2E7CFF), 0.60f, 0.75f, 0.10f, 0.06f)  // blue, top-left
+            blob(Color(0xFF9D4DFF), 0.55f, 0.70f, 0.95f, 0.30f)  // violet, right
+            blob(Color(0xFFFF3D7F), 0.42f, 0.65f, 0.05f, 0.58f)  // pink, mid-left
+            blob(Color(0xFF00D4C5), 0.36f, 0.60f, 0.55f, 0.72f)  // teal, centre-low
+            blob(Color(0xFFFF8A00), 0.40f, 0.70f, 0.90f, 0.98f)  // orange, bottom-right
         },
         content = content,
     )
