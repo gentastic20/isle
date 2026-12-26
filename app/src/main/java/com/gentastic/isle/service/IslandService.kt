@@ -20,6 +20,7 @@ import com.gentastic.isle.ui.IslandPill
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import android.media.AudioManager
+import java.util.function.Consumer
 import kotlin.math.roundToInt
 
 /** Overlay window sized to island preset + touch padding (was full-width
@@ -40,7 +41,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
  private var media:MediaRepo?=null
  private var torchCb:CameraManager.TorchCallback?=null
  private var lastRinger=-1
- private var blurListener:WindowManager.OnCrossWindowBlurEnabledListener?=null
+ private var blurListener:Consumer<Boolean>?=null
  private var sensorMgr:android.hardware.SensorManager?=null
  private var tiltListener:android.hardware.SensorEventListener?=null
  // Apple transient glyphs: lock/unlock (Face ID), silent/DND, low battery.
@@ -134,7 +135,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
   // GlassState live for Battery-Saver/OEM toggles.
   val wm0=getSystemService(WindowManager::class.java)
   GlassState.crossBlur.value=try{wm0.isCrossWindowBlurEnabled}catch(e:Exception){false}
-  blurListener=WindowManager.OnCrossWindowBlurEnabledListener{en->
+  blurListener=Consumer<Boolean>{en->
    GlassState.crossBlur.value=en}
   try{wm0.addCrossWindowBlurEnabledListener(mainExecutor,blurListener!!)}
   catch(e:Exception){}
