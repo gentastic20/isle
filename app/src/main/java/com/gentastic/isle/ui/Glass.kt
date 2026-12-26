@@ -7,19 +7,28 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RectangleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.drawBackdrop
+import com.kyant.backdrop.effects.blur
 
 /**
  * Liquid glass, always on, no screen capture -- ever.
@@ -30,8 +39,8 @@ import androidx.compose.ui.unit.dp
  * a foreground service and a steady stream of frames to frost --
  * heat and battery for a ghostly double image. It is gone.
  *
- * What remains is the part Apple actually shows on the island: the
- * shell itself is BLACK (Apple's island is never glass); glass is
+ * What remains is the part that actually shows on the island: the
+ * shell itself is BLACK (the island is never glass); glass is
  * the edge optics. This shader paints a strong neutral rim,
  * specular edge, inner refraction band, diagonal sheen and a hint
  * of chromatic dispersion over whatever shell/card is beneath it,
@@ -140,7 +149,7 @@ half4 main(float2 coord){
   rgb += float3(diag * diag * 0.13 * (0.45 + 0.55 * fresnel));
   rgb -= float3(smoothstep(0.78, 1.0, coord.y / size.y) * 0.04);
   // Press: glass swells (wider band above) and the rim brightens,
-  // Apple's gel press. Intensity scales the whole effect.
+  // Gel press. Intensity scales the whole effect.
   rgb *= (1.0 + press * 0.5) * intensity;
   rgb = clamp(rgb, 0.0, 1.0);
   float alpha = max(max(rgb.r, rgb.g), rgb.b);
@@ -181,20 +190,20 @@ fun Modifier.liquidGlass(
 ): Modifier {
     val strength = intensity.coerceIn(0f, 2f)
     if (Build.VERSION.SDK_INT < 33) {
-        val a = (0.65f * strength).coerceIn(0f, 1f)
+        val a = (0.50f * strength).coerceIn(0f, 1f)
         return this
             .background(
                 Brush.verticalGradient(
                     listOf(
-                        Color.White.copy(alpha = 0.16f * strength.coerceIn(0f, 1f)),
-                        Color.White.copy(alpha = 0.03f),
-                        Color.White.copy(alpha = 0.08f * strength.coerceIn(0f, 1f)),
+                        Color.White.copy(alpha = 0.10f * strength.coerceIn(0f, 1f)),
+                        Color.White.copy(alpha = 0.02f),
+                        Color.White.copy(alpha = 0.05f * strength.coerceIn(0f, 1f)),
                     )
                 ),
                 shape,
             )
             .border(
-                (1.5f * strength.coerceIn(0.5f, 1.5f)).dp,
+                (1f * strength.coerceIn(0.5f, 1.5f)).dp,
                 Brush.verticalGradient(
                     listOf(
                         Color.White.copy(alpha = a),
@@ -301,20 +310,20 @@ fun GlassCard(
     Box(
         modifier
             .shadow(
-                elevation = 18.dp,
+                elevation = 12.dp,
                 shape = shape,
                 clip = false,
-                ambientColor = Color.Black.copy(alpha = 0.45f),
-                spotColor = Color.Black.copy(alpha = 0.45f),
+                ambientColor = Color.Black.copy(alpha = 0.35f),
+                spotColor = Color.Black.copy(alpha = 0.35f),
             )
             .clip(shape)
             .background(
                 Brush.verticalGradient(
                     // Inner highlight just under the top edge, then
                     // translucent dark glass, deepening downward.
-                    0f to Color.White.copy(alpha = 0.20f),
-                    0.16f to Color(0xFF0A0E1A).copy(alpha = 0.38f),
-                    1f to Color(0xFF05070F).copy(alpha = 0.47f),
+                    0f to Color.White.copy(alpha = 0.12f),
+                    0.16f to Color(0xFF0A0E1A).copy(alpha = 0.34f),
+                    1f to Color(0xFF05070F).copy(alpha = 0.42f),
                 )
             )
             .liquidGlass(time = time, radiusDp = corner.value, intensity = 1.0f, shape = shape)
@@ -322,9 +331,9 @@ fun GlassCard(
                 1.dp,
                 Brush.verticalGradient(
                     listOf(
-                        Color.White.copy(alpha = 0.85f),
-                        Color.White.copy(alpha = 0.18f),
-                        Color.White.copy(alpha = 0.45f),
+                        Color.White.copy(alpha = 0.55f),
+                        Color.White.copy(alpha = 0.14f),
+                        Color.White.copy(alpha = 0.32f),
                     )
                 ),
                 shape,
@@ -378,4 +387,83 @@ fun GlassBackdrop(modifier: Modifier = Modifier, content: @Composable BoxScope.(
         },
         content = content,
     )
+}
+
+/**
+ * Progressive scroll-edge blur: a soft band over the top (or
+ * bottom) of a scrolling page where content dissolves into blur
+ * instead of sliding under a hard bar. The band samples the
+ * page's own recorded [backdrop] with a strong blur, then a
+ * gradient alpha mask (DstIn inside an offscreen layer) fades
+ * that blur out toward the page, so blur strength appears to
+ * ramp progressively across the band. A faint dark tint rides
+ * the same gradient for legibility under the status bar / tab
+ * bar.
+ *
+ * [intensity] is read ONLY inside drawWithContent (draw phase):
+ * scroll position and page-slide position invalidate drawing,
+ * never composition, and at intensity 0 the backdrop is not
+ * sampled at all. At rest nothing redraws. API < 33 (or no
+ * backdrop) falls back to the same gradient as a plain scrim.
+ * The band itself takes no touches -- it is pure drawing.
+ */
+@Composable
+fun Modifier.scrollEdgeBlur(
+    backdrop: Backdrop?,
+    top: Boolean,
+    intensity: () -> Float,
+): Modifier {
+    val blurPx = with(LocalDensity.current) { 22.dp.toPx() }
+    val masked = this
+        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+        .drawWithContent {
+            val i = intensity().coerceIn(0f, 1f)
+            if (i <= 0.01f) return@drawWithContent
+            drawContent()
+            // Progressive mask: full strength at the screen edge,
+            // easing to nothing where the band meets the page.
+            val mask = Brush.verticalGradient(
+                if (top) listOf(
+                    0f to Color.Black.copy(alpha = i),
+                    0.55f to Color.Black.copy(alpha = i * 0.55f),
+                    1f to Color.Transparent,
+                ) else listOf(
+                    0f to Color.Transparent,
+                    0.45f to Color.Black.copy(alpha = i * 0.55f),
+                    1f to Color.Black.copy(alpha = i),
+                )
+            )
+            drawRect(brush = mask, blendMode = BlendMode.DstIn)
+            val tint = Brush.verticalGradient(
+                if (top) listOf(
+                    0f to Color.Black.copy(alpha = 0.30f * i),
+                    1f to Color.Transparent,
+                ) else listOf(
+                    0f to Color.Transparent,
+                    1f to Color.Black.copy(alpha = 0.30f * i),
+                )
+            )
+            drawRect(brush = tint)
+        }
+    return if (backdrop != null && Build.VERSION.SDK_INT >= 33) {
+        masked.drawBackdrop(
+            backdrop = backdrop,
+            shape = { RectangleShape },
+            effects = { blur(blurPx) },
+            highlight = { null },
+            shadow = { null },
+            onDrawSurface = { drawRect(Color.Black.copy(alpha = 0.08f)) },
+        )
+    } else {
+        // Scrim fallback: same gradient, no sampled blur. The
+        // mask above still shapes it, so it stays soft.
+        masked.drawBehind {
+            drawRect(
+                Brush.verticalGradient(
+                    if (top) listOf(Color.Black.copy(alpha = 0.85f), Color.Transparent)
+                    else listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f))
+                )
+            )
+        }
+    }
 }

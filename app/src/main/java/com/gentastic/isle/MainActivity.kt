@@ -1,10 +1,13 @@
 package com.gentastic.isle
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.animation.animateColorAsState
@@ -22,6 +25,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -54,10 +59,13 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
- * App UI in Apple iPhone design language: black background, large
- * titles, inset grouped lists with coloured icon tiles, green
- * switches, segmented controls, and a floating liquid-glass tab
- * bar (iOS 26). See ui/Ios.kt. The island overlay is separate.
+ * App UI in a Settings-style design language: black background,
+ * large titles, glass search field, inset grouped lists with
+ * coloured icon tiles, green switches, segmented controls, and
+ * a floating liquid-glass tab bar. Pages slide horizontally in
+ * sync with the tab pill; scroll edges dissolve into progressive
+ * blur. See ui/Ios.kt and ui/Glass.kt. The island overlay is
+ * separate.
  */
 class MainActivity:ComponentActivity(){
  // Hoisted out of setContent so onNewIntent (screenshot script re-launches
@@ -90,7 +98,7 @@ class MainActivity:ComponentActivity(){
   if(i.getStringExtra("demo")=="onboarding"){showOnboarding=true;return}
   val state:IslandState=when(i.getStringExtra("demo")?.lowercase()){
    "media"->IslandState.Media("Midnight City","M83",playing=true,art=null,pkg="",positionMs=65_000L,durationMs=245_000L)
-   "search"->IslandState.Search
+   "privacy"->IslandState.Idle
    "peek"->IslandState.Peek("Isle","Island demo peek — tap to expand",packageName,actions=emptyList())
    "timer"->IslandState.Timer(System.currentTimeMillis()+15*60_000L)
    // Samsung bare-extras timer: end unknowable, label+controls only.
@@ -104,9 +112,10 @@ class MainActivity:ComponentActivity(){
    else->return}
   IslandService.start(this)
   IslandStore.expanded.value=false // each demo starts compact
-  fun showDemo(){when(state){is IslandState.Search,is IslandState.Peek,is IslandState.Assistant,is IslandState.Alert->
+  fun showDemo(){when(state){is IslandState.Peek,is IslandState.Assistant,is IslandState.Alert->
     IslandStore.showTransient(state);is IslandState.Idle->IslandStore.dismissTransient()
    else->IslandStore.setActivity(state)}}
+  if(i.getStringExtra("demo")=="privacy")IslandStore.setPrivacy(camera=true,mic=false,location=true)
   showDemo()
   // First service start races this: MediaRepo.refresh() with no live
   // session resets Media->Idle. Re-assert once the service has settled
@@ -135,57 +144,84 @@ class MainActivity:ComponentActivity(){
      prefs.lastUpdateCheck=System.currentTimeMillis()
      val r=withContext(Dispatchers.IO){Updater.checkLatest()}
      if(r!=null)update=r}}
-   // Real liquid glass (BitChord/Kyant recipe): record the scrolling
-   // content as a backdrop; the floating tab bar refracts it with
-   // vibrancy -> blur -> lens. This is genuine refraction of pixels
-   // behind the bar -- possible in-app because we own the backdrop.
+   // Real liquid glass (Kyant recipe): record the pages as a
+   // backdrop; the floating tab bar, its blob and the scroll
+   // edges refract/blur it. Genuine refraction of pixels behind
+   // them -- possible in-app because we own the backdrop.
    val backdrop=rememberLayerBackdrop{drawRect(Ios.Bg);drawContent()}
+   // Tab-pill state hoisted above the pages: the SAME Animatable
+   // drives the blob in the bar and the horizontal page slide,
+   // so tapping, springing and scrubbing the pill moves the
+   // pages in lockstep (pager-like, no separate page animation
+   // to drift out of sync). Both read it in layout/draw phase
+   // only -- a slide never recomposes page content.
+   val blobPos=remember{Animatable(tab.toFloat())}
+   var dragIndex by remember{mutableStateOf<Int?>(null)}
+   var pressed by remember{mutableStateOf(false)}
+   var scrubbing by remember{mutableStateOf(false)}
+   val barScope=rememberCoroutineScope()
+   val blobSpring=spring<Float>(dampingRatio=0.78f,stiffness=330f)
+   LaunchedEffect(tab){
+    if(!scrubbing)blobPos.animateTo(tab.toFloat(),blobSpring)}
+   val grow by animateFloatAsState(if(scrubbing)1.10f else 1f,
+    spring(dampingRatio=0.65f,stiffness=350f),label="blobGrow")
+   val squish by animateFloatAsState(if(pressed&&!scrubbing)0.96f else 1f,
+    spring(dampingRatio=0.60f,stiffness=500f),label="blobSquish")
+   // One scroll state per page, kept across tab switches.
+   val pageScrolls=remember{List(3){ScrollState(0)}}
    Box(Modifier.fillMaxSize().background(Ios.Bg)){
     if(showOnboarding){Onboarding(prefs){showOnboarding=false}}
     else{
-     Column(Modifier.fillMaxSize().layerBackdrop(backdrop).statusBarsPadding()
-      .verticalScroll(rememberScrollState())
-      .padding(horizontal=16.dp).padding(bottom=118.dp),
-      verticalArrangement=Arrangement.spacedBy(28.dp)){
-      IosLargeTitle(listOf("Island","Updates","About")[tab])
-      update?.takeIf{Updater.isNewer(it.version,Updater.currentVersion(this@MainActivity))}
-       ?.let{r->
-        val scope=rememberCoroutineScope();var busy by remember{mutableStateOf(false)}
-        IosGroup{
-         IosRow(IosIconKind.Download,Ios.Blue,"Update available",
-          "Isle ${r.tag} is ready to install")
-         IosDivider()
-         Box(Modifier.padding(16.dp)){
-          IosButton(if(busy)"Downloading…" else "Download & Install",enabled=!busy){
-           if(!busy){busy=true;scope.launch{
-            val f=withContext(Dispatchers.IO){Updater.download(this@MainActivity,r){}}
-            busy=false;if(f!=null)Updater.install(this@MainActivity,f)
-            else tab=1}}}}}}
-      when(tab){0->SettingsTab(prefs);1->UpdatesTab(prefs,update){update=it};else->AboutTab()}}
-     // Floating liquid-glass tab bar, iOS 26 / BitChord recipe:
-     // vibrancy + blur 8dp + lens 24/24 depthEffect, dark tint 0.40.
-     // Selection is Apple's fluid blob: ONE glass pill that springs
-     // between tabs, stretching with its own velocity (jelly squash),
-     // squishing on press, growing while scrubbed -- and it can be
-     // dragged across the bar, snapping to the nearest tab on release
-     // exactly like iOS 26. Gen: glass was great, blob was missing.
+     // Three pages side by side, translated by the pill position.
+     BoxWithConstraints(Modifier.fillMaxSize().layerBackdrop(backdrop)
+      .clipToBounds()){
+      val pageW=maxWidth;val pageWPx=constraints.maxWidth.toFloat()
+      // requiredWidth: the row must lay out 3 pages wide inside
+      // a 1-page container (plain width would coerce to fit).
+      Row(Modifier.requiredWidth(pageW*3).fillMaxHeight()
+       .offset{IntOffset(
+        -kotlin.math.round(blobPos.value*pageWPx).toInt(),0)}){
+       PageColumn(pageW,pageScrolls[0]){
+        IosLargeTitle("Island")
+        update?.takeIf{Updater.isNewer(it.version,
+         Updater.currentVersion(this@MainActivity))}
+         ?.let{r->UpdateBanner(r){tab=1}}
+        SettingsTab(prefs,active=tab==0)}
+       PageColumn(pageW,pageScrolls[1]){
+        IosLargeTitle("Updates")
+        UpdatesTab(prefs,update,active=tab==1){update=it}}
+       PageColumn(pageW,pageScrolls[2]){
+        IosLargeTitle("About")
+        AboutTab()}}}
+     // Progressive blur scroll edges, top and bottom. Intensity
+     // follows the scroll position of the page(s) currently
+     // under the pill (interpolated mid-slide) and is read in
+     // draw phase only -- zero recomposition, zero idle redraws.
+     val edgePx=with(androidx.compose.ui.platform.LocalDensity.current){
+      56.dp.toPx()}
+     fun edgeIntensity(top:Boolean):Float{
+      val pos=blobPos.value.coerceIn(0f,2f)
+      val i=pos.toInt().coerceIn(0,1);val f=(pos-i).coerceIn(0f,1f)
+      fun one(sc:ScrollState)=if(top)(sc.value/edgePx).coerceIn(0f,1f)
+       else if(sc.maxValue==Int.MAX_VALUE)0f
+       else ((sc.maxValue-sc.value)/edgePx).coerceIn(0f,1f)
+      return one(pageScrolls[i])*(1f-f)+one(pageScrolls[i+1])*f}
+     Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(88.dp)
+      .scrollEdgeBlur(backdrop,top=true){edgeIntensity(true)})
+     Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(124.dp)
+      .scrollEdgeBlur(backdrop,top=false){edgeIntensity(false)})
+     // Floating liquid-glass tab bar (Kyant recipe): vibrancy +
+     // blur 8dp + lens 24/24 depthEffect, dark tint 0.40.
+     // Selection is one fluid glass blob that springs between
+     // tabs, stretching with its own velocity (jelly squash),
+     // squishing on press, growing while scrubbed -- and it can
+     // be dragged across the bar, snapping to the nearest tab on
+     // release, pages sliding with it the whole way.
      val barShape=RoundedCornerShape(32.dp)
      val density=androidx.compose.ui.platform.LocalDensity.current
      val blurPx=with(density){8.dp.toPx()};val lensPx=with(density){24.dp.toPx()}
      val blobLensPx=with(density){18.dp.toPx()}
      val blobBlurPx=with(density){2.dp.toPx()}
-     val blobPos=remember{Animatable(tab.toFloat())}
-     var dragIndex by remember{mutableStateOf<Int?>(null)}
-     var pressed by remember{mutableStateOf(false)}
-     var scrubbing by remember{mutableStateOf(false)}
-     val barScope=rememberCoroutineScope()
-     val blobSpring=spring<Float>(dampingRatio=0.78f,stiffness=330f)
-     LaunchedEffect(tab){
-      if(!scrubbing)blobPos.animateTo(tab.toFloat(),blobSpring)}
-     val grow by animateFloatAsState(if(scrubbing)1.10f else 1f,
-      spring(dampingRatio=0.65f,stiffness=350f),label="blobGrow")
-     val squish by animateFloatAsState(if(pressed&&!scrubbing)0.96f else 1f,
-      spring(dampingRatio=0.60f,stiffness=500f),label="blobSquish")
      Box(Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
       .padding(horizontal=18.dp,vertical=10.dp).fillMaxWidth().height(62.dp)
       .then(if(android.os.Build.VERSION.SDK_INT>=33)
@@ -195,7 +231,9 @@ class MainActivity:ComponentActivity(){
         highlight={Highlight.Default},shadow={Shadow.Default},
         onDrawSurface={drawRect(Color(0xFF121212).copy(alpha=0.40f))})
        else Modifier.clip(barShape).background(Color(0xD11C1C1E)))
-      .border(0.5.dp,Color.White.copy(alpha=0.10f),barShape)
+      .border(0.5.dp,Brush.verticalGradient(listOf(
+       Color.White.copy(alpha=0.22f),Color.White.copy(alpha=0.06f),
+       Color.White.copy(alpha=0.14f))),barShape)
       .padding(5.dp)){
       BoxWithConstraints(Modifier.fillMaxSize()){
        val itemW=maxWidth/3
@@ -242,8 +280,8 @@ class MainActivity:ComponentActivity(){
            lineHeight=12.sp,letterSpacing=0.12.sp,
            fontWeight=FontWeight.Medium)}}}
        // One gesture surface for the whole bar: tap selects, drag
-       // scrubs the blob under the finger (Apple behaviour), release
-       // springs it onto the nearest tab.
+       // scrubs the blob (and the pages) under the finger, release
+       // springs both onto the nearest tab.
        Box(Modifier.fillMaxSize().pointerInput(itemWPx){
         awaitPointerEventScope{
          while(true){
@@ -279,6 +317,30 @@ class MainActivity:ComponentActivity(){
             dragIndex=kotlin.math.round(pos).toInt()
             barScope.launch{blobPos.snapTo(pos)}}}}}})}}}}}}}
 
+ // One pager page: own vertical scroll (position kept across tab
+ // switches), large-title rhythm, bottom room for the floating
+ // tab bar. Status-bar padding sits INSIDE the scroll content so
+ // the title slides under the top scroll-edge blur.
+ @Composable private fun PageColumn(width:androidx.compose.ui.unit.Dp,
+  scroll:ScrollState,content:@Composable ColumnScope.()->Unit){
+  Column(Modifier.requiredWidth(width).fillMaxHeight().verticalScroll(scroll)
+   .statusBarsPadding().padding(horizontal=16.dp)
+   .padding(top=6.dp,bottom=122.dp),
+   verticalArrangement=Arrangement.spacedBy(26.dp),content=content)}
+
+ @Composable private fun UpdateBanner(r:ReleaseInfo,onFail:()->Unit){
+  val scope=rememberCoroutineScope();var busy by remember{mutableStateOf(false)}
+  IosGroup{
+   IosRow(IosIconKind.Download,Ios.Blue,"Update available",
+    "Isle ${r.tag} is ready to install")
+   IosDivider()
+   Box(Modifier.padding(16.dp)){
+    IosButton(if(busy)"Downloading…" else "Download & Install",enabled=!busy){
+     if(!busy){busy=true;scope.launch{
+      val f=withContext(Dispatchers.IO){Updater.download(this@MainActivity,r){}}
+      busy=false;if(f!=null)Updater.install(this@MainActivity,f)
+      else onFail()}}}}}}
+
  @Composable private fun AppIcon(size:androidx.compose.ui.unit.Dp){
   Image(painterResource(R.drawable.ic_launcher_foreground),"Isle",
    Modifier.size(size).clip(RoundedCornerShape(size*0.24f)))}
@@ -290,12 +352,11 @@ class MainActivity:ComponentActivity(){
    valueColor=if(ok)Ios.Green else Ios.Blue,
    chevron=!ok,onClick=if(ok)null else grant)}
 
- // First-launch flow, Apple welcome-sheet style: app icon, large
+ // First-launch flow, welcome-sheet style: app icon, large
  // title, feature list of every permission Isle needs, one primary
  // button that always points at the next missing grant.
  @Composable private fun Onboarding(prefs:Prefs,done:()->Unit){
   var tick by remember{mutableStateOf(0)}
-  LaunchedEffect(Unit){while(true){tick++;kotlinx.coroutines.delay(1000)}}
   val overlayOk=remember(tick){Settings.canDrawOverlays(this@MainActivity)}
   val listenOk=remember(tick){listenerOk()}
   val runtimeOk=remember(tick){runtimeMissing().isEmpty()}
@@ -322,9 +383,16 @@ class MainActivity:ComponentActivity(){
    !battOk->"Allow Unrestricted Battery" to {grantBattery()}
    else->null}
   val grantedCount=listOf(overlayOk,listenOk,runtimeOk,installOk,battOk).count{it}
-  Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
-   .padding(horizontal=24.dp)){
-   Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),
+  LaunchedEffect(next==null){if(next!=null)while(true){tick++;
+   kotlinx.coroutines.delay(1000)}}
+  // The permission list is recorded as a backdrop and the CTA
+  // floats over it as true refracting liquid glass (drawBackdrop),
+  // like the tab bar -- not a fake-glass pill in the scroll flow.
+  val obBackdrop=rememberLayerBackdrop{drawRect(Ios.Bg);drawContent()}
+  Box(Modifier.fillMaxSize()){
+   Column(Modifier.fillMaxSize().layerBackdrop(obBackdrop)
+    .statusBarsPadding().verticalScroll(rememberScrollState())
+    .padding(horizontal=24.dp).padding(bottom=156.dp),
     horizontalAlignment=Alignment.CenterHorizontally){
     Spacer(Modifier.height(36.dp))
     AppIcon(84.dp)
@@ -355,25 +423,58 @@ class MainActivity:ComponentActivity(){
      PermRow(IosIconKind.Battery,Ios.Green,"Unrestricted Battery",
       "Keeps the island alive across lock and unlock.",battOk){grantBattery()}}
     Spacer(Modifier.height(16.dp))}
-   if(next!=null)IosButton(next.first){next.second()}
-   else IosButton("Done — Start Isle"){finish()}
-   IosPlainButton("Skip for Now",color=Ios.Secondary,inset=0.dp){finish()}
-   Spacer(Modifier.height(8.dp))}}
+   Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
+    .padding(horizontal=24.dp,vertical=8.dp)){
+    if(next!=null)IosButton(next.first,backdrop=obBackdrop){next.second()}
+    else IosButton("Done — Start Isle",backdrop=obBackdrop){finish()}
+    IosPlainButton("Skip for Now",color=Ios.Secondary,inset=0.dp,
+     backdrop=obBackdrop){finish()}}}}
 
- @Composable private fun SettingsTab(prefs:Prefs){
-  // Profile-style hero card, like the top of iOS Settings.
-  IosGroup{
-   Row(Modifier.fillMaxWidth().padding(16.dp),
-    verticalAlignment=Alignment.CenterVertically){
-    AppIcon(60.dp)
-    Spacer(Modifier.width(14.dp))
-    Column(Modifier.weight(1f)){
-     IsleWordmark(30.sp)
-     Text("Version ${Updater.currentVersion(this@MainActivity)} · Liquid Glass",
-      color=Ios.Secondary,fontSize=13.sp)}
-    Text("●",color=Ios.Green,fontSize=12.sp)}}
-  IosGroup(header="Island",
-   footer="The island is flat opaque black like Apple's Dynamic Island — no rim, no boundary. Liquid glass lives in-app and on Search, no screen capture, ever."){
+ @Composable private fun SettingsTab(prefs:Prefs,active:Boolean){
+  // Glass search, Settings-style: filters the groups below by
+  // section/row keywords. Empty query = the full page.
+  var query by remember{mutableStateOf("")}
+  fun show(vararg keys:String)=query.isBlank()||
+   keys.any{it.contains(query.trim(),ignoreCase=true)}
+  val showIsland=show("island","media","notification peeks","assistant blob")
+  val showAssistant=show("assistant","gemini","api key","default assistant")
+  val showAppearance=show("appearance","idle size","fit camera",
+   "dynamic island","liquid glass","backdrop blur","search")
+  val showPermissions=show("permissions","overlay","notification access",
+   "microphone","install updates","battery","restart")
+  val showCalibration=show("calibration","camera","offset","size","shape","opens")
+  var mode by remember{mutableStateOf(prefs.idleMode)}
+  // Permission polling only while this page is the selected tab:
+  // all three pages stay composed for the slide, so an ungated
+  // ticker would recompose off-screen pages forever.
+  var permTick by remember{mutableStateOf(0)}
+  val overlayOk=remember(permTick){Settings.canDrawOverlays(this@MainActivity)}
+  val listenOk=remember(permTick){listenerOk()}
+  val runtimeOk=remember(permTick){runtimeMissing().isEmpty()}
+  val installOk=remember(permTick){Updater.canInstall(this@MainActivity)}
+  val battOk=remember(permTick){batteryOk()}
+  val allPerms=overlayOk&&listenOk&&runtimeOk&&installOk&&battOk
+  // Poll only while something is missing (returning from a
+  // system settings screen flips the row); all granted = the
+  // ticker stops and the page is fully idle. Switching tabs
+  // re-runs this and rechecks once via the first tick.
+  LaunchedEffect(active,allPerms){if(active&&!allPerms)while(true){
+   permTick++;kotlinx.coroutines.delay(2000)}}
+  IosSearchField(query,{query=it})
+  if(query.isBlank()){
+   // Profile-style hero card, like the top of Settings.
+   IosGroup{
+    Row(Modifier.fillMaxWidth().padding(16.dp),
+     verticalAlignment=Alignment.CenterVertically){
+     AppIcon(60.dp)
+     Spacer(Modifier.width(14.dp))
+     Column(Modifier.weight(1f)){
+      IsleWordmark(30.sp)
+      Text("Version ${Updater.currentVersion(this@MainActivity)} · Liquid Glass",
+       color=Ios.Secondary,fontSize=13.sp)}
+     Text("●",color=Ios.Green,fontSize=12.sp)}}}
+  if(showIsland)IosGroup(header="Island",
+   footer="The island is flat opaque black — no rim, no boundary. Liquid glass lives in-app and on Search, no screen capture, ever."){
    IosToggleRow(IosIconKind.Island,Color(0xFF000000),"Island",null,prefs.enabled){prefs.enabled=it
     if(it&&Settings.canDrawOverlays(this@MainActivity))
      IslandService.start(this@MainActivity)
@@ -385,9 +486,8 @@ class MainActivity:ComponentActivity(){
    IosDivider()
    IosToggleRow(IosIconKind.Sparkle,Ios.Purple,"Assistant Blob",
     "Replace the Gemini pill with the blob",prefs.assistant){prefs.assistant=it}}
-  AssistantCard(prefs)
-  var mode by remember{mutableStateOf(prefs.idleMode)}
-  IosGroup(header="Appearance",
+  if(showAssistant)AssistantCard(prefs,active)
+  if(showAppearance)IosGroup(header="Appearance",
    footer=if(try{getSystemService(android.view.WindowManager::class.java)
      .isCrossWindowBlurEnabled}catch(e:Exception){false})
     "Cross-window blur is on — Search also blurs the real backdrop behind the glass."
@@ -405,15 +505,8 @@ class MainActivity:ComponentActivity(){
    IosDivider()
    IosToggleRow(IosIconKind.Waveform,Ios.Indigo,"Real Backdrop Blur",
     "Blur behind Search where supported",prefs.glassBlur){prefs.glassBlur=it}}
-  var permTick by remember{mutableStateOf(0)}
-  LaunchedEffect(Unit){while(true){permTick++;kotlinx.coroutines.delay(2000)}}
-  val overlayOk=remember(permTick){Settings.canDrawOverlays(this@MainActivity)}
-  val listenOk=remember(permTick){listenerOk()}
-  val runtimeOk=remember(permTick){runtimeMissing().isEmpty()}
-  val installOk=remember(permTick){Updater.canInstall(this@MainActivity)}
-  val battOk=remember(permTick){batteryOk()}
-  IosGroup(header="Permissions",
-   footer=if(overlayOk&&listenOk&&runtimeOk&&installOk&&battOk)
+  if(showPermissions)IosGroup(header="Permissions",
+   footer=if(allPerms)
      "All set — the island starts automatically."
     else "Grant them all and the island just works. No Start button needed."){
    PermRow(IosIconKind.Layers,Ios.Indigo,"Display Over Other Apps",
@@ -457,13 +550,18 @@ class MainActivity:ComponentActivity(){
       Handler(Looper.getMainLooper()).postDelayed(
        {restartLabel="Restart Island"},2000)}
      catch(e:Exception){restartLabel="Restart Failed"}}}}
-  CalibrationCard(prefs)
-  Text("Long-press the island for Search or Ask.",
+  if(showCalibration)CalibrationCard(prefs)
+  if(query.isNotBlank()&&!showIsland&&!showAssistant&&!showAppearance&&
+   !showPermissions&&!showCalibration)
+   IosGroup{
+    IosRow(IosIconKind.Search,Ios.Gray,"No Results",
+     "Nothing matches \u201C${query.trim()}\u201D")}
+  if(query.isBlank())Text("Long-press the island for Search or Ask.",
    color=Ios.Secondary,fontSize=13.sp,lineHeight=18.sp,
    modifier=Modifier.padding(horizontal=16.dp))}
 
 
- @Composable private fun AssistantCard(prefs:Prefs){
+ @Composable private fun AssistantCard(prefs:Prefs,active:Boolean){
   var key by remember{mutableStateOf(prefs.geminiKey)}
   // ROLE_ASSISTANT is requestable=false in roles.xml, so
   // createRequestRoleIntent() silently finishes RESULT_CANCELED
@@ -478,8 +576,9 @@ class MainActivity:ComponentActivity(){
    Settings.Secure.getString(contentResolver,"voice_interaction_service")
     ?.startsWith(packageName)==true}catch(e:Exception){false}
   var tick by remember{mutableStateOf(0)}
-  LaunchedEffect(Unit){while(true){tick++;kotlinx.coroutines.delay(1000)}}
   val isDefault=remember(tick){checkDefault()}
+  LaunchedEffect(active,isDefault){if(active&&!isDefault)while(true){
+   tick++;kotlinx.coroutines.delay(1000)}}
   var hint by remember{mutableStateOf<String?>(null)}
   IosGroup(header="Assistant",
    footer="Isle answers from the island: timers, alarms, flashlight, apps, music, navigation and volume run on-device. Questions go to Gemini with your own free API key (aistudio.google.com/apikey) — Isle can't borrow the Gemini app's account. Trade-off of being default assistant: no Hey Google hotword.") {
@@ -512,8 +611,10 @@ class MainActivity:ComponentActivity(){
      visualTransformation=
       androidx.compose.ui.text.input.PasswordVisualTransformation(),
      decorationBox={inner->
-      Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
-       .background(Ios.GroupElevated).padding(horizontal=12.dp,vertical=10.dp)){
+      Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+       .background(Ios.GroupElevated)
+       .border(0.5.dp,Color.White.copy(alpha=0.08f),RoundedCornerShape(12.dp))
+       .padding(horizontal=12.dp,vertical=10.dp)){
        if(key.isEmpty())Text("Paste key — free from AI Studio",
         color=Ios.Secondary,fontSize=15.sp)
        inner()}})
@@ -595,7 +696,7 @@ class MainActivity:ComponentActivity(){
      activeTrackColor=Ios.Blue,inactiveTrackColor=Ios.Separator))}}
 
  @Composable private fun UpdatesTab(prefs:Prefs,release:ReleaseInfo?,
-  onRelease:(ReleaseInfo?)->Unit){
+  active:Boolean,onRelease:(ReleaseInfo?)->Unit){
   val ctx=LocalContext.current
   val scope=rememberCoroutineScope()
   var checking by remember{mutableStateOf(false)}
@@ -605,10 +706,11 @@ class MainActivity:ComponentActivity(){
    scope.launch{val r=withContext(Dispatchers.IO){Updater.checkLatest()}
     prefs.lastUpdateCheck=System.currentTimeMillis();checking=false
     if(r!=null)onRelease(r)}}
-  // Always check on entering the tab — previously this tab kept its own
-  // empty state, so the banner knew about v0.4 but no Download button
-  // appeared here until Check was tapped manually.
-  LaunchedEffect(Unit){check()}
+  // Check on entering the page. Pages stay composed for the
+  // slide, so "entering" is becoming the selected tab, not
+  // first composition -- otherwise this would fire at launch
+  // and never again.
+  LaunchedEffect(active){if(active)check()}
   val newer=release!=null&&
    Updater.isNewer(release.version,Updater.currentVersion(ctx))
   val checkErr by Updater.checkError.collectAsState()
@@ -681,13 +783,35 @@ class MainActivity:ComponentActivity(){
     startActivity(Intent(Intent.ACTION_VIEW,
      Uri.parse("https://github.com/gentastic20/isle")))}
    IosDivider()
-   IosRow(IosIconKind.Heart,Ios.Pink,"Support",value="gentastic@slc")}
+   IosRow(IosIconKind.Heart,Ios.Pink,"Support",value="gentastic@slc",
+    chevron=true){payUpi()}}
   IosGroup(header="Buy Me a Coffee",
-   footer="If Isle helped, scan to support development. UPI: gentastic@slc"){
+   footer="If Isle helped, tap the QR code to pay with any UPI app, or scan it from another phone. UPI: gentastic@slc"){
    Box(Modifier.fillMaxWidth().padding(20.dp),contentAlignment=Alignment.Center){
     Image(painterResource(R.drawable.upi_qr),"Donate UPI QR",
      Modifier.size(210.dp).clip(RoundedCornerShape(16.dp)).background(Color.White)
-      .padding(10.dp))}}
+      .clickable{payUpi()}.padding(10.dp))}
+   Box(Modifier.padding(horizontal=16.dp).padding(bottom=16.dp)){
+    IosButton("Pay via UPI"){payUpi()}}}
   Text("Made by Gen · gentastic20",color=Ios.Secondary,fontSize=13.sp,
    textAlign=TextAlign.Center,modifier=Modifier.fillMaxWidth())}
+
+ // Tap-to-pay: hand the UPI id to whichever payment app the user
+ // picks (chooser, no amount baked in -- they enter it there).
+ // No UPI app installed -> copy the id instead of dead-ending.
+ private fun copyUpiId(){
+  getSystemService(ClipboardManager::class.java)
+   ?.setPrimaryClip(ClipData.newPlainText("UPI ID","gentastic@slc"))
+  Toast.makeText(this,"No UPI app found — UPI ID copied",
+   Toast.LENGTH_SHORT).show()}
+ private fun payUpi(){
+  // Chooser first, unconditionally: querying handlers for a
+  // custom scheme is package-visibility filtered and reports
+  // none even when payment apps are installed. The system
+  // chooser sees them all; copy is the fallback if the launch
+  // itself fails.
+  val intent=Intent(Intent.ACTION_VIEW,
+   Uri.parse("upi://pay?pa=gentastic@slc&pn=Gen&cu=INR"))
+  try{startActivity(Intent.createChooser(intent,"Pay via UPI"))}
+  catch(e:Exception){copyUpiId()}}
 }
