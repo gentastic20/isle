@@ -313,21 +313,38 @@ import kotlin.math.sin
     .clickable(interactionSource=remember{MutableInteractionSource()},
      indication=null){IslandStore.focusNext()},
     contentAlignment=Alignment.Center){MinimalGlyph(sec)}}}}}
-/** Apple icon/text morph WITHOUT blur layers: Modifier.blur
- * RenderEffects were the expensive, jittery part (extra offscreen
- * passes every morph). Alpha + scale + offset only, read in the
- * draw phase, driven by the same spring spec as the shell size so
- * content and shell settle as one motion. Incoming starts slightly
- * small and low; outgoing shrinks and lifts away. */
+private class MorphBlurCache{var step=-1;var effect:BlurEffect?=null}
+/** Apple icon/text blur morph, cheap edition. The v0.9 removal was
+ * Modifier.blur with the radius read in composition: every morph
+ * frame recomposed + relaid the layer and churned RenderEffects.
+ * Here the radius is read inside graphicsLayer (layer/draw phase,
+ * zero recomposition), quantized to 0.75dp steps with the effect
+ * object cached between steps, capped at 9dp, and set to null the
+ * moment the morph settles -- so the offscreen blur pass exists
+ * only for the ~0.45s of a transition, never at idle, and settled
+ * text is never sitting in a blur layer. Same spring spec as the
+ * shell size, so content and shell settle as one motion: incoming
+ * starts blurred/small/low and sharpens, outgoing blurs, shrinks
+ * and lifts away, exactly Apple's cross-blur. TileMode.Decal so
+ * glyph edges fade out instead of smearing clamped edge pixels. */
 @Composable private fun MorphLayer(morph:Animatable<Float,AnimationVector1D>,
  incoming:Boolean,state:IslandState,expanded:Boolean,minimal:Boolean,
  content:@Composable ()->Unit){
+ // Plain holder, not snapshot state: written from the layer phase,
+ // must never invalidate composition.
+ val blurCache=remember{MorphBlurCache()}
  val m:Modifier=Modifier.fillMaxSize().graphicsLayer{
   val p=morph.value.coerceIn(0f,1f)
   alpha=if(incoming)p else 1f-p
   val sc=if(incoming)0.94f+0.06f*p else 1f-0.06f*p
   scaleX=sc;scaleY=sc
-  translationY=if(incoming)(1f-p)*6.dp.toPx() else -p*4.dp.toPx()}
+  translationY=if(incoming)(1f-p)*6.dp.toPx() else -p*4.dp.toPx()
+  val blurDp=9f*if(incoming)1f-p else p
+  val step=(blurDp/0.75f).toInt()
+  renderEffect=if(step<=0){blurCache.step=-1;blurCache.effect=null;null}
+   else{if(blurCache.step!=step){val r=(step*0.75f).dp.toPx()
+     blurCache.step=step;blurCache.effect=BlurEffect(r,r,TileMode.Decal)}
+    blurCache.effect}}
  // Compact/minimal: slim padding so slots clear the hole guard;
  // big cards: roomier, content starts below the top slot row.
  val bigLayer=expanded||state is IslandState.Search||state is IslandState.Peek||
