@@ -79,7 +79,9 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
  //    full-screen intent. Posted ONLY while locked and ONLY
  //    for a real live activity (timer/media/live), cancelled
  //    on unlock -- unlocked, neither surface exists.
- private var locked=false
+ // Snapshot state, not a plain var: the overlay composition reads
+ // it and empties itself while locked (see setContent below).
+ private var locked by mutableStateOf(false)
  private var lastLockSig:String?=null
  // Apple transient glyphs: lock/unlock (Face ID), silent/DND, low battery.
  private val systemEvents=object:BroadcastReceiver(){
@@ -104,6 +106,10 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     Intent.ACTION_SCREEN_ON->if(getSystemService(KeyguardManager::class.java)
      .isKeyguardLocked){locked=true;launchLockPill()
       postLockLive(IslandStore.primary.value)}
+     // No secure lock set: USER_PRESENT may never fire, so a
+     // locked=true latched at SCREEN_OFF would otherwise stick
+     // forever (stale Live Update, and now a gated overlay).
+     else if(locked){locked=false;cancelLockLive();ensureOverlay()}
     // Unlock: media sessions and the overlay can both go stale
     // under the keyguard -- refresh media, re-attach the overlay.
     // The lockscreen Live Update goes away: the real pill is back.
@@ -410,6 +416,18 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
      IslandStore.state.value is IslandState.Search){
      IslandStore.dismissTransient();true}else false}
    setContent{
+    // Locked, this overlay window sits UNDER the keyguard --
+    // invisible -- yet IslandPill kept composing in full beside
+    // LockPillActivity's identical IslandPill: two waveform
+    // infinite transitions, two countdown tickers, two blur-
+    // morph layer pairs, two dormant timers, double the RAM/
+    // battery for one visible pill. Empty the composition while
+    // locked; the lock pill runs the same composable once, so
+    // morphs/timers/empty-after-10s still happen exactly once.
+    // On unlock the pill recomposes fresh at morph=1 (settled,
+    // no pop beyond the existing lock->overlay handoff; a live
+    // expanded/minimal target blur-morphs in from compact).
+    if(locked)return@setContent
     val s by IslandStore.state.collectAsState()
     val expanded by IslandStore.expanded.collectAsState()
     val minimal by IslandStore.minimal.collectAsState()
@@ -545,6 +563,12 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
  // the service sits idle/locked). ACTION_RESTART = full rebuild.
  override fun onStartCommand(i:Intent?,flags:Int,startId:Int):Int{
   if(!Prefs(this).enabled){stopSelf();return START_NOT_STICKY}
+  // Re-sync the lock flag with reality (a missed USER_PRESENT /
+  // SCREEN_ON must not leave the overlay gated or ungated).
+  val kgLocked=getSystemService(KeyguardManager::class.java)
+   .isKeyguardLocked
+  if(kgLocked&&!locked){locked=true;launchLockPill()}
+  else if(!kgLocked&&locked){locked=false;cancelLockLive()}
   if(i?.action==ACTION_RESTART)restartOverlay()
   else{ensureOverlay();media?.refresh()}
   return START_STICKY}
