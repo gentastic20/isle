@@ -80,7 +80,7 @@ object Updater {
     }
 
     /** Blocking download to cache; onProgress 0f..1f (-1 = unknown size). */
-    fun download(ctx: Context, info: ReleaseInfo, onProgress: (Float) -> Unit): File? = try {
+    fun download(ctx: Context, info: ReleaseInfo, onProgress: (Float) -> Unit): File? { try {
         val url = info.apkUrl ?: return null
         val dir = File(ctx.cacheDir, "updates").apply { mkdirs() }
         val out = File(dir, info.apkName ?: "isle-${info.version}.apk")
@@ -105,9 +105,9 @@ object Updater {
         // then package/version/signature checks. A truncated or wrong file
         // (e.g. an HTML error page) must never reach the installer.
         val sizeOk = info.apkSize <= 0 || out.length() == info.apkSize
-        if (sizeOk && verifyApk(ctx, out) == null) out
+        return if (sizeOk && verifyApk(ctx, out) == null) out
         else { out.delete(); null }
-    } catch (e: Exception) { null }
+    } catch (e: Exception) { return null } }
 
     fun canInstall(ctx: Context): Boolean =
         android.os.Build.VERSION.SDK_INT < 26 || ctx.packageManager.canRequestPackageInstalls()
