@@ -89,8 +89,17 @@ class LockPillActivity:ComponentActivity(){
   val anchorDp=(cut0?.anchorOffsetFromCenterDp?:0f)+prefs0.calibX(key0)
   val centerYDp=(cut0?.centerYDp?:18f)+prefs0.calibY(key0)
   val scaleX=prefs0.calibScaleX(key0);val scaleY=prefs0.calibScaleY(key0)
-  val widthDp=minOf(screenWDp-8f,340f*scaleX)
-  val heightDp=maxOf(84f,centerYDp+46f*scaleY)
+  // The window must contain the largest presentation allowed
+  // over the keyguard, or the shell clips at the window edge:
+  // a non-charging alert is a 371x84 banner (Silent/Ring/DND/
+  // low battery can all fire while locked), and a compact pill
+  // plus detached bubble plus privacy circle reaches ~184dp
+  // from the shell centre. On a ~360dp screen maxW already
+  // caps the banner inside 340dp; wider screens need the room.
+  val maxShellWDp=minOf(371f,screenWDp-24f)
+  val widthDp=minOf(screenWDp-8f,maxOf(340f*scaleX,maxShellWDp+4f))
+  val heightDp=maxOf(84f,centerYDp+46f*scaleY,
+   centerYDp-18.5f*scaleY+88f)
   window.setLayout((widthDp*density).toInt(),(heightDp*density).toInt())
   window.attributes=window.attributes.apply{
    gravity=Gravity.TOP or Gravity.CENTER_HORIZONTAL
