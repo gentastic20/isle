@@ -126,7 +126,7 @@ import kotlin.math.roundToInt
  val glass=remember{Animatable(0f)}
  LaunchedEffect(big){if(!big)return@LaunchedEffect
   val t0=withFrameMillis{it}
-  while(true)withFrameMillis{glass.snapTo((it-t0)%6000/6000f*6.283f)}}
+  while(true){val ms=withFrameMillis{it};glass.snapTo((ms-t0)%6000/6000f*6.283f)}}
  var pressed by remember{mutableStateOf(false)}
  val pressScale by animateFloatAsState(if(pressed)0.96f else 1f,
   spring(dampingRatio=0.6f,stiffness=600f),label="press")

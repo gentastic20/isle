@@ -17,6 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -159,6 +160,7 @@ class MainActivity:ComponentActivity(){
 
  @Composable private fun UpdatesTab(prefs:Prefs,release:ReleaseInfo?,
   onRelease:(ReleaseInfo?)->Unit){
+  val ctx=LocalContext.current
   val scope=rememberCoroutineScope()
   var checking by remember{mutableStateOf(false)}
   var progress by remember{mutableStateOf<Float?>(null)}
@@ -172,13 +174,13 @@ class MainActivity:ComponentActivity(){
   // appeared here until Check was tapped manually.
   LaunchedEffect(Unit){check()}
   val newer=release!=null&&
-   Updater.isNewer(release.version,Updater.currentVersion(this))
+   Updater.isNewer(release.version,Updater.currentVersion(ctx))
   GlassCard(Modifier.fillMaxWidth()){Column(verticalArrangement=Arrangement.spacedBy(12.dp)){
    Text("Updates",color=Color.White,fontWeight=FontWeight.SemiBold,fontSize=18.sp)
    Text(when{checking&&release==null->"Checking GitHub Releases…"
-     newer->"Update available: ${release!!.tag} (you're on v${Updater.currentVersion(this)})"
-     release!=null->"You're up to date on v${Updater.currentVersion(this)} (${release.tag} is latest)."
-     else->"You're on v${Updater.currentVersion(this)}. Couldn't reach GitHub yet."},
+     newer->"Update available: ${release!!.tag} (you're on v${Updater.currentVersion(ctx)})"
+     release!=null->"You're up to date on v${Updater.currentVersion(ctx)} (${release.tag} is latest)."
+     else->"You're on v${Updater.currentVersion(ctx)}. Couldn't reach GitHub yet."},
     color=Color.White.copy(alpha=0.85f),fontSize=14.sp)
    if(newer&&release!!.notes.isNotBlank())
     Text(release!!.notes.take(1200),color=Color.White.copy(alpha=0.75f),fontSize=13.sp)
