@@ -97,10 +97,12 @@ class MainActivity:ComponentActivity(){
  // with --activity-clear-top --activity-single-top) can switch tabs too.
  private var tab by mutableStateOf(0)
  private var showOnboarding by mutableStateOf(false)
+ private var showLoading by mutableStateOf(false)
  private fun hasPerm(p:String)=checkSelfPermission(p)==
   android.content.pm.PackageManager.PERMISSION_GRANTED
  private fun listenerOk()=Settings.Secure.getString(contentResolver,
   "enabled_notification_listeners")?.contains(packageName)==true
+ private fun usageOk()=Foreground.hasAccess(this)
  private fun batteryOk()=try{getSystemService(android.os.PowerManager::class.java)
   .isIgnoringBatteryOptimizations(packageName)}catch(e:Exception){false}
  private fun runtimeMissing():List<String>{
@@ -110,7 +112,7 @@ class MainActivity:ComponentActivity(){
    want.add(android.Manifest.permission.POST_NOTIFICATIONS)
   return want.filter{!hasPerm(it)}}
  private fun allRequiredGranted()=Settings.canDrawOverlays(this)&&listenerOk()&&
-  runtimeMissing().isEmpty()&&Updater.canInstall(this)&&batteryOk()
+  runtimeMissing().isEmpty()&&Updater.canInstall(this)&&batteryOk()&&usageOk()
  // Liquid glass is always on with no screen capture, so there is
  // no consent flow, capture service or glass toggle to manage here.
  override fun onNewIntent(i:Intent){super.onNewIntent(i);setIntent(i);applyDemo(i)}
@@ -169,6 +171,11 @@ class MainActivity:ComponentActivity(){
   // First launch: ask for every required permission up front, in one
   // guided flow. Upgraders who already granted everything skip it.
   showOnboarding=!prefs.onboarded&&!allRequiredGranted()
+  // Animated loading only on a cold start (process was dead /
+  // first launch), never on return from recents or a demo
+  // relaunch. Content composes underneath, so the reveal is
+  // instant when the animation lands.
+  showLoading=b==null&&!intent.hasExtra("tab")
   applyDemo(intent)
   window.decorView.setOnApplyWindowInsetsListener{v,insets->
    CutoutStore.info.value=CutoutProbe.probe(this,insets.displayCutout);v.onApplyWindowInsets(insets)}
@@ -186,6 +193,10 @@ class MainActivity:ComponentActivity(){
    // edges refract/blur it. Genuine refraction of pixels behind
    // them -- possible in-app because we own the backdrop.
    val backdrop=rememberLayerBackdrop{drawRect(Ios.Bg);drawContent()}
+   // Liquid glass is a user toggle: on = refracting tab bar +
+   // clear selection blob; off = flat dark bar + flat blob,
+   // same geometry/gestures either way.
+   var liquidGlass by remember{mutableStateOf(prefs.liquidGlass)}
    // HorizontalPager is the SINGLE source of truth for page
    // position. The tab blob, edge-blur intensity and selected
    // tab are all derived from pagerState (currentPage +
@@ -224,7 +235,8 @@ class MainActivity:ComponentActivity(){
    // One scroll state per page, kept across tab switches.
    val pageScrolls=remember{List(3){ScrollState(0)}}
    Box(Modifier.fillMaxSize().background(Ios.Bg)){
-    if(showOnboarding){Onboarding(prefs){showOnboarding=false}}
+    if(showLoading)LoadingScreen{showLoading=false}
+    else if(showOnboarding){Onboarding(prefs){showOnboarding=false}}
     else{
      HorizontalPager(state=pagerState,
       modifier=Modifier.fillMaxSize().layerBackdrop(backdrop),
@@ -235,7 +247,7 @@ class MainActivity:ComponentActivity(){
         update?.takeIf{Updater.isNewer(it.version,
          Updater.currentVersion(this@MainActivity))}
          ?.let{r->UpdateBanner(r){tab=1}}
-        SettingsTab(prefs,active=tab==0)}
+        SettingsTab(prefs,active=tab==0,liquidGlass){liquidGlass=it}}
        1->PageColumn(pageScrolls[1]){
         IosLargeTitle("Updates")
         UpdatesTab(prefs,update,active=tab==1){update=it}}
@@ -255,10 +267,12 @@ class MainActivity:ComponentActivity(){
        else if(sc.maxValue==Int.MAX_VALUE)0f
        else ((sc.maxValue-sc.value)/edgePx).coerceIn(0f,1f)
       return one(pageScrolls[i])*(1f-f)+one(pageScrolls[i+1])*f}
-     Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(88.dp)
-      .scrollEdgeBlur(backdrop,top=true){edgeIntensity(true)})
-     Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(124.dp)
-      .scrollEdgeBlur(backdrop,top=false){edgeIntensity(false)})
+     ScrollEdgeBlur(backdrop,top=true,
+      Modifier.align(Alignment.TopCenter).fillMaxWidth().height(96.dp))
+      {edgeIntensity(true)}
+     ScrollEdgeBlur(backdrop,top=false,
+      Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(132.dp))
+      {edgeIntensity(false)}
      // Floating liquid-glass tab bar (Kyant recipe): vibrancy +
      // blur 8dp + lens 24/24 depthEffect, dark tint 0.40.
      // Selection is one fluid glass blob that springs between
@@ -273,13 +287,13 @@ class MainActivity:ComponentActivity(){
      val blobBlurPx=with(density){2.dp.toPx()}
      Box(Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
       .padding(horizontal=18.dp,vertical=10.dp).fillMaxWidth().height(62.dp)
-      .then(if(android.os.Build.VERSION.SDK_INT>=33)
+      .then(if(liquidGlass&&android.os.Build.VERSION.SDK_INT>=33)
        Modifier.drawBackdrop(backdrop=backdrop,shape={barShape},
         effects={vibrancy();blur(blurPx)
          lens(lensPx,lensPx,depthEffect=true)},
         highlight={Highlight.Default},shadow={Shadow.Default},
-        onDrawSurface={drawRect(Color(0xFF121212).copy(alpha=0.40f))})
-       else Modifier.clip(barShape).background(Color(0xD11C1C1E)))
+        onDrawSurface={drawRect(Color(0xFF121212).copy(alpha=0.34f))})
+       else Modifier.clip(barShape).background(Color(0xF21C1C1E)))
       .border(0.5.dp,Brush.verticalGradient(listOf(
        Color.White.copy(alpha=0.22f),Color.White.copy(alpha=0.06f),
        Color.White.copy(alpha=0.14f))),barShape)
@@ -301,15 +315,18 @@ class MainActivity:ComponentActivity(){
          val v=kotlin.math.abs(pagerState.currentPageOffsetFraction)*2f
          scaleX=(1f+v*0.16f)*grow*squish
          scaleY=(1f-v*0.05f)*grow*squish}
-        .then(if(android.os.Build.VERSION.SDK_INT>=33)
+        .then(if(liquidGlass&&android.os.Build.VERSION.SDK_INT>=33)
+         // Clear lens blob, Music-style: almost no fill, the
+         // refraction + rim carry it, content stays readable
+         // through the selection as it travels.
          Modifier.drawBackdrop(backdrop=backdrop,shape={blobShape},
           effects={vibrancy();blur(blobBlurPx)
            lens(blobLensPx,blobLensPx,depthEffect=true)},
           highlight={Highlight.Default},shadow={Shadow.Default},
-          onDrawSurface={drawRect(Color.White.copy(alpha=0.14f))})
+          onDrawSurface={drawRect(Color.White.copy(alpha=0.07f))})
          else Modifier.clip(blobShape)
-          .background(Color.White.copy(alpha=0.16f))
-          .border(0.5.dp,Color.White.copy(alpha=0.20f),blobShape)))
+          .background(Color(0xFF3A3A3C))
+          .border(0.5.dp,Color.White.copy(alpha=0.10f),blobShape)))
        Row(Modifier.fillMaxSize(),
         verticalAlignment=Alignment.CenterVertically){
         val items=listOf(
@@ -325,9 +342,9 @@ class MainActivity:ComponentActivity(){
          Column(Modifier.weight(1f).fillMaxHeight(),
           horizontalAlignment=Alignment.CenterHorizontally,
           verticalArrangement=Arrangement.Center){
-          IosGlyph(kind,tint,Modifier.size(25.dp).graphicsLayer{
+          IosGlyph(kind,tint,Modifier.size(27.dp).graphicsLayer{
            scaleX=iconScale;scaleY=iconScale})
-          Text(label,color=tint,fontFamily=Inter,fontSize=10.sp,
+          Text(label,color=tint,fontFamily=Inter,fontSize=11.sp,
            lineHeight=12.sp,letterSpacing=0.12.sp,
            fontWeight=FontWeight.Medium)}}}
        // One gesture surface for the whole bar: tap selects,
@@ -412,6 +429,61 @@ class MainActivity:ComponentActivity(){
  // First-launch flow, welcome-sheet style: app icon, large
  // title, feature list of every permission Isle needs, one primary
  // button that always points at the next missing grant.
+ /** Cold-start loading: the island itself performs. A lens
+  * disc buds into the compact pill (droplet stretch, neck
+  * pinch), artwork and waveform resolve with the blur-morph
+  * timing, the wordmark rises under it, then the whole thing
+  * springs away into the app. ~1s, layer-phase only. */
+ @Composable private fun LoadingScreen(done:()->Unit){
+  val t=remember{androidx.compose.animation.core.Animatable(0f)}
+  LaunchedEffect(Unit){
+   t.animateTo(1f,tween(980,easing=
+    androidx.compose.animation.core.CubicBezierEasing(0.22f,1f,0.36f,1f)))
+   done()}
+  fun seg(a:Float,b:Float):Float=
+   ((t.value-a)/(b-a)).coerceIn(0f,1f).let{it*it*(3f-2f*it)}
+  Box(Modifier.fillMaxSize().background(Ios.Bg),
+   contentAlignment=Alignment.Center){
+   Column(horizontalAlignment=Alignment.CenterHorizontally){
+    Box(Modifier.graphicsLayer{
+      val grow=seg(0f,0.55f)
+      scaleX=0.24f+0.76f*grow
+      scaleY=0.72f+0.28f*grow
+      alpha=seg(0f,0.12f)*(1f-seg(0.88f,1f))}
+     .width(196.dp).height(46.dp)
+     .clip(RoundedCornerShape(50)).background(Color.Black)
+     .border(0.5.dp,Brush.verticalGradient(listOf(
+      Color.White.copy(alpha=0.28f),Color.White.copy(alpha=0.05f),
+      Color.White.copy(alpha=0.16f))),RoundedCornerShape(50))
+     .padding(horizontal=14.dp),
+     contentAlignment=Alignment.Center){
+     Row(Modifier.fillMaxWidth(),
+      horizontalArrangement=Arrangement.SpaceBetween,
+      verticalAlignment=Alignment.CenterVertically){
+      Box(Modifier.size(26.dp).graphicsLayer{
+        alpha=seg(0.30f,0.62f);scaleX=0.6f+0.4f*seg(0.30f,0.62f)
+        scaleY=scaleX}
+       .clip(RoundedCornerShape(7.dp))
+       .background(Brush.linearGradient(listOf(
+        Color(0xFFFF9F0A),Color(0xFFFF375F),Color(0xFFBF5AF2)))))
+      Row(horizontalArrangement=Arrangement.spacedBy(3.dp),
+       verticalAlignment=Alignment.CenterVertically){
+       listOf(0.45f,0.85f,0.6f,1f).forEachIndexed{i,f->
+        Box(Modifier.width(3.5.dp)
+         .height((16f*f*(0.4f+0.6f*seg(0.35f+i*0.06f,0.7f+i*0.06f))).dp)
+         .clip(RoundedCornerShape(2.dp))
+         .background(Color(0xFFFF9F0A)))}}}}
+    Spacer(Modifier.height(26.dp))
+    Box(Modifier.graphicsLayer{
+      alpha=seg(0.42f,0.78f)*(1f-seg(0.9f,1f))
+      translationY=(1f-seg(0.42f,0.78f))*14.dp.toPx()}){
+     IsleWordmark(44.sp)}
+    Spacer(Modifier.height(18.dp))
+    Box(Modifier.width(120.dp).height(3.dp)
+     .clip(RoundedCornerShape(2.dp))
+     .background(Color.White.copy(alpha=0.14f))){
+     Box(Modifier.fillMaxWidth(seg(0.1f,0.92f)).fillMaxHeight()
+      .clip(RoundedCornerShape(2.dp)).background(Ios.Blue))}}}}
  @Composable private fun Onboarding(prefs:Prefs,done:()->Unit){
   var tick by remember{mutableStateOf(0)}
   val overlayOk=remember(tick){Settings.canDrawOverlays(this@MainActivity)}
@@ -419,6 +491,7 @@ class MainActivity:ComponentActivity(){
   val runtimeOk=remember(tick){runtimeMissing().isEmpty()}
   val installOk=remember(tick){Updater.canInstall(this@MainActivity)}
   val battOk=remember(tick){batteryOk()}
+  val usageOkS=remember(tick){usageOk()}
   fun finish(){prefs.onboarded=true
    if(prefs.enabled&&Settings.canDrawOverlays(this@MainActivity))
     IslandService.start(this@MainActivity)
@@ -428,6 +501,8 @@ class MainActivity:ComponentActivity(){
   fun grantListener(){startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))}
   fun grantRuntime(){requestPermissions(runtimeMissing().toTypedArray(),7)}
   fun grantInstall(){Updater.requestInstallPermission(this@MainActivity)}
+  fun grantUsage(){try{startActivity(Intent(
+    Settings.ACTION_USAGE_ACCESS_SETTINGS))}catch(e:Exception){}}
   fun grantBattery(){try{startActivity(Intent(
     Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
     Uri.parse("package:$packageName")))}catch(e:Exception){
@@ -438,8 +513,9 @@ class MainActivity:ComponentActivity(){
    !runtimeOk->"Allow Microphone, Calls & Notifications" to {grantRuntime()}
    !installOk->"Allow Isle to Install Updates" to {grantInstall()}
    !battOk->"Allow Unrestricted Battery" to {grantBattery()}
+   !usageOkS->"Allow Usage Access" to {grantUsage()}
    else->null}
-  val grantedCount=listOf(overlayOk,listenOk,runtimeOk,installOk,battOk).count{it}
+  val grantedCount=listOf(overlayOk,listenOk,runtimeOk,installOk,battOk,usageOkS).count{it}
   LaunchedEffect(next==null){if(next!=null)while(true){tick++;
    kotlinx.coroutines.delay(1000)}}
   // Flat dark capsule CTA floating over the permission list
@@ -447,7 +523,7 @@ class MainActivity:ComponentActivity(){
   Box(Modifier.fillMaxSize()){
    Column(Modifier.fillMaxSize()
     .statusBarsPadding().verticalScroll(rememberScrollState())
-    .padding(horizontal=24.dp).padding(bottom=156.dp),
+    .padding(horizontal=16.dp).padding(bottom=156.dp),
     horizontalAlignment=Alignment.CenterHorizontally){
     Spacer(Modifier.height(36.dp))
     AppIcon(84.dp)
@@ -476,15 +552,18 @@ class MainActivity:ComponentActivity(){
       "So Isle can update itself in-app.",installOk){grantInstall()}
      IosDivider()
      PermRow(IosIconKind.Battery,Ios.Green,"Unrestricted Battery",
-      "Keeps the island alive across lock and unlock.",battOk){grantBattery()}}
+      "Keeps the island alive across lock and unlock.",battOk){grantBattery()}
+     IosDivider()
+     PermRow(IosIconKind.Expand,Ios.Purple,"Usage Access",
+      "Hides an activity while its own app is on screen.",usageOkS){grantUsage()}}
     Spacer(Modifier.height(16.dp))}
    Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
-    .padding(horizontal=24.dp,vertical=8.dp)){
+    .padding(horizontal=16.dp,vertical=8.dp)){
     if(next!=null)IosButton(next.first){next.second()}
     else IosButton("Done — Start Isle"){finish()}
     IosPlainButton("Skip for Now",color=Ios.Secondary,inset=0.dp){finish()}}}}
 
- @Composable private fun SettingsTab(prefs:Prefs,active:Boolean){
+ @Composable private fun SettingsTab(prefs:Prefs,active:Boolean,liquidGlass:Boolean,onGlass:(Boolean)->Unit){
   // Glass search, Settings-style: filters the groups below by
   // section/row keywords. Empty query = the full page.
   var query by remember{mutableStateOf("")}
@@ -507,7 +586,8 @@ class MainActivity:ComponentActivity(){
   val runtimeOk=remember(permTick){runtimeMissing().isEmpty()}
   val installOk=remember(permTick){Updater.canInstall(this@MainActivity)}
   val battOk=remember(permTick){batteryOk()}
-  val allPerms=overlayOk&&listenOk&&runtimeOk&&installOk&&battOk
+  val usageOkS=remember(permTick){usageOk()}
+  val allPerms=overlayOk&&listenOk&&runtimeOk&&installOk&&battOk&&usageOkS
   // Poll only while something is missing (returning from a
   // system settings screen flips the row); all granted = the
   // ticker stops and the page is fully idle. Switching tabs
@@ -555,9 +635,11 @@ class MainActivity:ComponentActivity(){
      else "Normal Dynamic Island size, flat black, always visible.",
      color=Ios.Secondary,fontSize=13.sp,lineHeight=18.sp)}
    IosDivider(inset=16.dp)
-   IosRow(IosIconKind.Drop,Ios.Teal,"Liquid Glass",value="On")
+   IosToggleRow(IosIconKind.Drop,Ios.Teal,"Liquid Glass",
+    "Refracting tab bar and selection blob",liquidGlass){
+    prefs.liquidGlass=it;onGlass(it)}
    IosDivider()
-   IosToggleRow(IosIconKind.Waveform,Ios.Indigo,"Real Backdrop Blur",
+   IosToggleRow(IosIconKind.Waveform,Ios.Blue,"Real Backdrop Blur",
     "Blur behind Search where supported",prefs.glassBlur){prefs.glassBlur=it}}
   if(showPermissions)IosGroup(header="Permissions",
    footer=if(allPerms)
@@ -586,6 +668,11 @@ class MainActivity:ComponentActivity(){
      Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
      Uri.parse("package:$packageName")))}catch(e:Exception){
      startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))}}
+   IosDivider()
+   PermRow(IosIconKind.Expand,Ios.Purple,"Usage Access",
+    "Hides an activity while its own app is on screen.",usageOkS){
+    try{startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))}
+    catch(e:Exception){}}
    IosDivider(inset=16.dp)
    // Real restart: ACTION_RESTART makes the service tear down and
    // rebuild the overlay (plain startService on the
@@ -636,7 +723,7 @@ class MainActivity:ComponentActivity(){
   var hint by remember{mutableStateOf<String?>(null)}
   IosGroup(header="Assistant",
    footer="Isle answers from the island: timers, alarms, flashlight, apps, music, navigation and volume run on-device. Questions go to Gemini with your own free API key (aistudio.google.com/apikey) — Isle can't borrow the Gemini app's account. Trade-off of being default assistant: no Hey Google hotword.") {
-   IosRow(IosIconKind.Sparkle,Ios.Purple,"Default Assistant",
+   IosRow(IosIconKind.Sparkle,Ios.Indigo,"Default Assistant",
     value=if(isDefault)"Isle" else "Not Isle")
    IosDivider(inset=16.dp)
    IosPlainButton(if(isDefault)"Assistant Settings" else "Make Isle the Assistant"){
@@ -694,9 +781,15 @@ class MainActivity:ComponentActivity(){
   // black 37dp pill, width from hole*scale + shape padding, offset
   // by the sliders; white ring = fixed physical camera to align to.
   val holeMin=minOf(cut?.widthDp?:18f,cut?.heightDp?:18f)
-  val pillW=((holeMin*csx).coerceIn(16f,26f)+
-   if(shape=="capsule")44f else 24f)
-  val pillH=37f*csy
+  // Preview is the REAL idle geometry (IslandGeom.idleSizeDp),
+  // animated: flipping Circle/Capsule or dragging a slider
+  // morphs the preview and the live island together, realtime.
+  val (rawW,rawH)=IslandGeom.idleSizeDp(prefs.idleMode,
+   cut?.widthDp?:18f,cut?.heightDp?:18f,csx,csy,shape,false)
+  val pillW by animateFloatAsState(rawW,
+   spring(dampingRatio=0.8f,stiffness=380f),label="calibW")
+  val pillH by animateFloatAsState(rawH,
+   spring(dampingRatio=0.8f,stiffness=380f),label="calibH")
   IosGroup(header="Camera Calibration",
    footer="Drag a slider and the real island moves live. In the preview, align the black pill over the white camera ring."){
    Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
@@ -712,17 +805,16 @@ class MainActivity:ComponentActivity(){
       .clip(CircleShape).background(Color.Black)
       .border(0.5.dp,Color.White.copy(alpha=0.35f),CircleShape),
       contentAlignment=Alignment.Center){
-      Box(Modifier.width((holeMin*csx).coerceIn(10f,26f).dp)
-       .height((holeMin*csy).coerceIn(10f,26f).dp)
+      Box(Modifier.size(holeMin.dp)
        .clip(CircleShape).background(Color(0xFF222222))
        .border(0.5.dp,Color.White.copy(alpha=0.5f),CircleShape))}}
-    CalibSlider("X Offset","${cx.toInt()}dp",cx,-24f..24f){
+    CalibSlider("X Offset","${cx.toInt()}dp",cx,-80f..80f){
      cx=kotlin.math.round(it);prefs.setCalibX(cx,key)}
-    CalibSlider("Y Offset","${cy.toInt()}dp",cy,-12f..12f){
+    CalibSlider("Y Offset","${cy.toInt()}dp",cy,-40f..40f){
      cy=kotlin.math.round(it);prefs.setCalibY(cy,key)}
-    CalibSlider("Horizontal Size","${(csx*100).toInt()}%",csx,0.7f..1.4f){
+    CalibSlider("Horizontal Size","${(csx*100).toInt()}%",csx,0.4f..2.2f){
      csx=it;prefs.setCalibScaleX(it,key)}
-    CalibSlider("Vertical Size","${(csy*100).toInt()}%",csy,0.7f..1.4f){
+    CalibSlider("Vertical Size","${(csy*100).toInt()}%",csy,0.4f..2.2f){
      csy=it;prefs.setCalibScaleY(it,key)}
     Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
      Text("Shape",color=Ios.Label,fontSize=17.sp)

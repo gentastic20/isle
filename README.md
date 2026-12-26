@@ -1,11 +1,11 @@
 # Isle
 
-A Dynamic Island for Android — media, calls, charging, flashlight and live notifications, growing out of your camera cutout.
+A live-activity island for Android — media, calls, charging, flashlight and live notifications, growing out of your camera cutout.
 
 > Screenshots / screen recordings: coming with v0.1 test build on Galaxy S24.
 
 ## Features
-- Dynamic Island, exactly Apple-shaped: flat opaque black shell in
+- Live-activity island: flat opaque black shell in
   every presentation (idle ~124x37, compact slots either side of the
   camera, detached minimal bubble, expanded/banner 371 wide radius
   44), one spring for shell geometry, icon/text blur morphs,

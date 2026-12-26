@@ -390,91 +390,99 @@ fun GlassBackdrop(modifier: Modifier = Modifier, content: @Composable BoxScope.(
 }
 
 /**
- * Progressive scroll-edge blur: a soft band over the top (or
- * bottom) of a scrolling page where content dissolves into blur
- * instead of sliding under a hard bar. The band samples the
- * page's own recorded [backdrop] with a strong blur, then a
- * gradient alpha mask (DstIn inside an offscreen layer) fades
- * that blur out toward the page, so blur strength appears to
- * ramp progressively across the band. A faint dark tint rides
- * the same gradient for legibility under the status bar / tab
- * bar.
+ * Progressive scroll-edge blur, two-pass (the WhatsApp/system
+ * look in the reference: content dissolves under the floating
+ * chrome, strongest at the very edge, resolving to sharp).
  *
- * [intensity] is read ONLY inside drawWithContent (draw phase):
- * scroll position and page-slide position invalidate drawing,
- * never composition, and at intensity 0 the backdrop is not
- * sampled at all. At rest nothing redraws. API < 33 (or no
- * backdrop) falls back to the same gradient as a plain scrim.
- * The band itself takes no touches -- it is pure drawing.
+ * The old single pass -- one 28dp blur faded out with a
+ * gradient alpha mask over the sharp page -- reads as a ghost
+ * double image and bands visibly (Gen: "glitchy"). Real
+ * progressive blur varies the RADIUS across the band. Two
+ * backdrop passes approximate that: a strong blur masked to
+ * the edge third, over a weaker blur masked across the whole
+ * band, both with eased multi-stop masks, plus a faint dark
+ * tint on the same ramp for legibility. Radius effectively
+ * ramps 24 -> 8 -> 0 instead of alpha-fading one radius.
+ *
+ * [intensity] is read only in draw phase; at 0 nothing is
+ * sampled. API < 33 / no backdrop: eased scrim fallback.
+ * The band takes no touches.
  */
 @Composable
-fun Modifier.scrollEdgeBlur(
+fun ScrollEdgeBlur(
     backdrop: Backdrop?,
     top: Boolean,
+    modifier: Modifier = Modifier,
     intensity: () -> Float,
-): Modifier {
-    val blurPx = with(LocalDensity.current) { 28.dp.toPx() }
-    val masked = this
-        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-        .drawWithContent {
+) {
+    val density = LocalDensity.current
+    val strongPx = with(density) { 24.dp.toPx() }
+    val weakPx = with(density) { 8.dp.toPx() }
+    fun maskBrush(edgeFrac: Float, i: Float): Brush {
+        // Eased ramp: near-full at the edge, dissolving by
+        // edgeFrac of the band. Smoothstep-ish stops, no
+        // linear segment to band against dark content.
+        val stops = listOf(
+            0f to 1f, 0.25f to 0.92f, 0.5f to 0.68f,
+            0.75f to 0.34f, 0.9f to 0.12f, 1f to 0f)
+        val mapped = stops.map { (f, a) ->
+            val pos = if (top) f * edgeFrac else 1f - f * edgeFrac
+            pos to Color.Black.copy(alpha = a * i)
+        }.sortedBy { it.first }
+        return Brush.verticalGradient(*mapped.toTypedArray())
+    }
+    @Composable
+    fun Pass(blurPx: Float, edgeFrac: Float) {
+        Box(
+            Modifier.matchParentSize()
+                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                .drawWithContent {
+                    val i = intensity().coerceIn(0f, 1f)
+                    if (i <= 0.01f) return@drawWithContent
+                    drawContent()
+                    drawRect(brush = maskBrush(edgeFrac, i),
+                        blendMode = BlendMode.DstIn)
+                }
+                .then(
+                    if (backdrop != null && Build.VERSION.SDK_INT >= 33)
+                        Modifier.drawBackdrop(
+                            backdrop = backdrop,
+                            shape = { RectangleShape },
+                            effects = { blur(blurPx) },
+                            highlight = { null }, shadow = { null },
+                            onDrawSurface = {
+                                drawRect(Color.Black.copy(alpha = 0.10f)) },
+                        )
+                    else Modifier.drawBehind {
+                        drawRect(Brush.verticalGradient(
+                            colorStops = if (top) arrayOf(
+                                0f to Color.Black.copy(alpha = 0.92f),
+                                0.55f to Color.Black.copy(alpha = 0.55f),
+                                1f to Color.Transparent)
+                            else arrayOf(
+                                0f to Color.Transparent,
+                                0.45f to Color.Black.copy(alpha = 0.55f),
+                                1f to Color.Black.copy(alpha = 0.92f))))
+                    }
+                )
+        )
+    }
+    Box(modifier) {
+        Pass(weakPx, 1f)      // weak blur, whole band
+        Pass(strongPx, 0.55f) // strong blur, edge half
+        // Tint rides the full ramp for chrome legibility.
+        Box(Modifier.matchParentSize().drawWithContent {
             val i = intensity().coerceIn(0f, 1f)
             if (i <= 0.01f) return@drawWithContent
-            drawContent()
-            // Progressive mask: full strength at the screen edge,
-            // easing to nothing where the band meets the page.
-            // Eased multi-stop ramp (not a linear fade): blur
-            // stays near-full at the edge, then dissolves.
-            val mask = Brush.verticalGradient(
-                *(if (top) arrayOf(
-                    0f to Color.Black.copy(alpha = i),
-                    0.35f to Color.Black.copy(alpha = i * 0.82f),
-                    0.65f to Color.Black.copy(alpha = i * 0.42f),
-                    0.88f to Color.Black.copy(alpha = i * 0.12f),
-                    1f to Color.Transparent,
-                ) else arrayOf(
+            drawRect(brush = Brush.verticalGradient(
+                colorStops = if (top) arrayOf(
+                    0f to Color.Black.copy(alpha = 0.34f * i),
+                    0.6f to Color.Black.copy(alpha = 0.12f * i),
+                    1f to Color.Transparent)
+                else arrayOf(
                     0f to Color.Transparent,
-                    0.12f to Color.Black.copy(alpha = i * 0.12f),
-                    0.35f to Color.Black.copy(alpha = i * 0.42f),
-                    0.65f to Color.Black.copy(alpha = i * 0.82f),
-                    1f to Color.Black.copy(alpha = i),
-                ))
-            )
-            drawRect(brush = mask, blendMode = BlendMode.DstIn)
-            val tint = Brush.verticalGradient(
-                *(if (top) arrayOf(
-                    0f to Color.Black.copy(alpha = 0.30f * i),
-                    1f to Color.Transparent,
-                ) else arrayOf(
-                    0f to Color.Transparent,
-                    1f to Color.Black.copy(alpha = 0.30f * i),
-                ))
-            )
-            drawRect(brush = tint)
-        }
-    return if (backdrop != null && Build.VERSION.SDK_INT >= 33) {
-        masked.drawBackdrop(
-            backdrop = backdrop,
-            shape = { RectangleShape },
-            effects = { blur(blurPx) },
-            highlight = { null },
-            shadow = { null },
-            onDrawSurface = { drawRect(Color.Black.copy(alpha = 0.08f)) },
-        )
-    } else {
-        // Scrim fallback: same gradient, no sampled blur. The
-        // mask above still shapes it, so it stays soft.
-        masked.drawBehind {
-            drawRect(
-                Brush.verticalGradient(colorStops = *if (top) arrayOf(
-                        0f to Color.Black.copy(alpha = 0.9f),
-                        0.55f to Color.Black.copy(alpha = 0.55f),
-                        1f to Color.Transparent)
-                    else arrayOf(
-                        0f to Color.Transparent,
-                        0.45f to Color.Black.copy(alpha = 0.55f),
-                        1f to Color.Black.copy(alpha = 0.9f))
-                )
-            )
-        }
+                    0.4f to Color.Black.copy(alpha = 0.12f * i),
+                    1f to Color.Black.copy(alpha = 0.34f * i))))
+        })
     }
 }

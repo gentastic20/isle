@@ -181,8 +181,8 @@ fun IosGlyph(kind: IosIconKind, color: Color, modifier: Modifier = Modifier) {
                     cubicTo(w * 0.26f, h * 0.30f, w * 0.32f, h * 0.14f, w * 0.50f, h * 0.14f)
                     close()
                 }
-                drawPath(path, color, style = stroke)
-                circle(0.50f, 0.84f, 0.06f, fill = true)
+                drawPath(path, color)
+                circle(0.50f, 0.84f, 0.07f, fill = true)
             }
             IosIconKind.Sparkle -> {
                 val path = Path().apply {
@@ -260,11 +260,13 @@ fun IosGlyph(kind: IosIconKind, color: Color, modifier: Modifier = Modifier) {
             }
             IosIconKind.Heart -> {
                 val path = Path().apply {
-                    moveTo(w * 0.50f, h * 0.86f)
-                    cubicTo(w * 0.10f, h * 0.58f, w * 0.14f, h * 0.18f, w * 0.34f, h * 0.18f)
-                    cubicTo(w * 0.44f, h * 0.18f, w * 0.50f, h * 0.26f, w * 0.50f, h * 0.32f)
-                    cubicTo(w * 0.50f, h * 0.26f, w * 0.56f, h * 0.18f, w * 0.66f, h * 0.18f)
-                    cubicTo(w * 0.86f, h * 0.18f, w * 0.90f, h * 0.58f, w * 0.50f, h * 0.86f)
+                    // Wide lobes, low point: the standard heart
+                    // silhouette, not a narrow valentine.
+                    moveTo(w * 0.50f, h * 0.92f)
+                    cubicTo(w * 0.02f, h * 0.62f, w * 0.04f, h * 0.16f, w * 0.27f, h * 0.13f)
+                    cubicTo(w * 0.40f, h * 0.11f, w * 0.50f, h * 0.20f, w * 0.50f, h * 0.30f)
+                    cubicTo(w * 0.50f, h * 0.20f, w * 0.60f, h * 0.11f, w * 0.73f, h * 0.13f)
+                    cubicTo(w * 0.96f, h * 0.16f, w * 0.98f, h * 0.62f, w * 0.50f, h * 0.92f)
                     close()
                 }
                 drawPath(path, color)
@@ -384,12 +386,14 @@ fun IosGlyph(kind: IosIconKind, color: Color, modifier: Modifier = Modifier) {
 /** Coloured rounded icon tile, Settings-row style: flat fill,
  * no sheen/border (Settings tiles are flat paint). */
 @Composable
-fun IosIconTile(kind: IosIconKind, tile: Color, size: androidx.compose.ui.unit.Dp = 29.dp) {
+fun IosIconTile(kind: IosIconKind, tile: Color, size: androidx.compose.ui.unit.Dp = 32.dp) {
     Box(
-        Modifier.size(size).clip(RoundedCornerShape(size * 0.24f)).background(tile),
+        Modifier.size(size).clip(RoundedCornerShape(size * 0.26f))
+            .background(androidx.compose.ui.graphics.Brush.verticalGradient(
+                listOf(tile, tile.copy(alpha = 0.82f)))),
         contentAlignment = Alignment.Center,
     ) {
-        IosGlyph(kind, Color.White, Modifier.size(size * 0.66f))
+        IosGlyph(kind, Color.White, Modifier.size(size * 0.62f))
     }
 }
 
@@ -407,7 +411,7 @@ fun IosGroup(
             modifier = Modifier.padding(start = 16.dp, bottom = 7.dp),
         )
         Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Ios.Group),
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(Ios.Group),
             content = content,
         )
         if (footer != null) Text(
@@ -420,8 +424,13 @@ fun IosGroup(
 
 /** Hairline separator, inset past the icon tile. */
 @Composable
-fun IosDivider(inset: androidx.compose.ui.unit.Dp = 57.dp) {
-    Box(Modifier.fillMaxWidth().padding(start = inset).height(0.5.dp).background(Ios.Separator))
+fun IosDivider(inset: androidx.compose.ui.unit.Dp = 60.dp) {
+    // Hairline starts under the label (past the icon tile) and
+    // stops short of the card's right edge, like the grouped
+    // lists in the reference screenshots. Full-width dividers
+    // were the onboarding tell.
+    Box(Modifier.fillMaxWidth().padding(start = inset, end = 16.dp)
+        .height(0.5.dp).background(Ios.Separator))
 }
 
 /** Standard settings row: icon tile, label (+subtitle), value/chevron.
@@ -452,7 +461,7 @@ fun IosRow(
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onClick?.invoke()
             }) else Modifier)
-            .padding(horizontal = 16.dp, vertical = if (subtitle == null) 7.5.dp else 8.dp),
+            .padding(horizontal = 16.dp, vertical = if (subtitle == null) 11.dp else 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (kind != null) {
@@ -519,7 +528,7 @@ fun IosToggleRow(
 ) {
     var v by remember(initial) { mutableStateOf(initial) }
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.5.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IosIconTile(kind, tile)
