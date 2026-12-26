@@ -163,12 +163,14 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
    is IslandState.Idle->if(prefs.idleMode=="dynamic")124f to 37f
     else{val d=(minOf(holeW,holeH)*scale).coerceIn(16f,26f);(d+44f) to 37f}
    is IslandState.Search->368f to 384f
-   is IslandState.Media->when{expanded->368f to 168f;minimal->45f to 37f;else->136f to 37f}
-   is IslandState.Timer->when{expanded->368f to 140f;minimal->45f to 37f;else->136f to 37f}
-   is IslandState.Live->if(expanded)368f to 110f else 150f to 37f
-   is IslandState.Call->if(s.incoming)368f to 96f else 160f to 37f
-   is IslandState.Assistant->368f to 140f
-   is IslandState.Peek->368f to if(expanded)132f else 84f
+   // Must match IslandPill geometry: compact slots either side of
+   // the hole, expanded content below it, minimal glyph beside it.
+   is IslandState.Media->when{expanded->368f to 220f;minimal->96f to 37f;else->156f to 37f}
+   is IslandState.Timer->when{expanded->368f to 156f;minimal->96f to 37f;else->164f to 37f}
+   is IslandState.Live->if(expanded)368f to 140f else 164f to 37f
+   is IslandState.Call->if(s.incoming)368f to 128f else 160f to 37f
+   is IslandState.Assistant->368f to 132f
+   is IslandState.Peek->368f to if(expanded)184f else 116f
    is IslandState.Alert->320f to 56f}
   return minOf(w,maxW) to h}
  private fun showOverlay(){
@@ -222,7 +224,8 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     // Shrink delayed so the morph isn't clipped.
     val glassBlur=prefs.glassBlur
     LaunchedEffect(s,expanded,minimal,anchor,centerY,glassBlur){
-     val secRoom=if(IslandStore.secondary.value!=null&&ph<60f)45f else 0f
+     // 90 = bubble+gap on BOTH sides so primary stays centred on hole.
+     val secRoom=if(IslandStore.secondary.value!=null&&ph<60f)90f else 0f
      val targetW=((pw+16f+secRoom)*density).roundToInt()
      val targetH=((ph+28f)*density).roundToInt()
      val targetX=if(hug)(anchor*density).roundToInt() else 0

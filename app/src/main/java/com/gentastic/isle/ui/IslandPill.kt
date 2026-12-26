@@ -112,12 +112,15 @@ import kotlin.math.roundToInt
    else{val d=(minOf(holeWDp,holeHDp)*calibScale).coerceIn(16f,26f)
     (d+44f).dp to 37.dp}
   is IslandState.Search->368.dp to 384.dp
-  is IslandState.Media->when{shownExpanded->368.dp to 168.dp;shownMinimal->45.dp to 37.dp;else->136.dp to 37.dp}
-  is IslandState.Timer->when{shownExpanded->368.dp to 140.dp;shownMinimal->45.dp to 37.dp;else->136.dp to 37.dp}
-  is IslandState.Live->if(shownExpanded)368.dp to 110.dp else 150.dp to 37.dp
-  is IslandState.Call->if((displayed as IslandState.Call).incoming)368.dp to 96.dp else 160.dp to 37.dp
-  is IslandState.Assistant->368.dp to 140.dp
-  is IslandState.Peek->368.dp to if(shownExpanded)132.dp else 84.dp
+  // Compact = leading slot + camera hole + trailing slot (nothing
+  // under the lens); expanded heights include the top slot row so
+  // title/text/controls sit BELOW the hole, Apple-style.
+  is IslandState.Media->when{shownExpanded->368.dp to 220.dp;shownMinimal->96.dp to 37.dp;else->156.dp to 37.dp}
+  is IslandState.Timer->when{shownExpanded->368.dp to 156.dp;shownMinimal->96.dp to 37.dp;else->164.dp to 37.dp}
+  is IslandState.Live->if(shownExpanded)368.dp to 140.dp else 164.dp to 37.dp
+  is IslandState.Call->if((displayed as IslandState.Call).incoming)368.dp to 128.dp else 160.dp to 37.dp
+  is IslandState.Assistant->368.dp to 132.dp
+  is IslandState.Peek->368.dp to if(shownExpanded)184.dp else 116.dp
   is IslandState.Alert->320.dp to 56.dp}
  val tw=minOf(tw0,maxWDp.dp)
  val big=displayed is IslandState.Search||shownExpanded||
@@ -137,6 +140,11 @@ import kotlin.math.roundToInt
  var pressed by remember{mutableStateOf(false)}
  val pressScale by animateFloatAsState(if(pressed)0.96f else 1f,
   spring(dampingRatio=0.6f,stiffness=600f),label="press")
+ // Central exclusion zone: physical hole (calibrated) + clearance.
+ // No glyph/text may render inside it -- the lens hides it (Gen's
+ // S24 photos: title/countdown/label ran under the camera).
+ val holeGuardDp=(maxOf(holeWDp,holeHDp)*calibScale).coerceIn(16f,30f)+12f
+ val secondary by IslandStore.secondary.collectAsState()
  val ctx0=LocalContext.current
  val density0=LocalDensity.current
  fun openApp(){val d=displayed
@@ -181,7 +189,8 @@ import kotlin.math.roundToInt
   displayed is IslandState.Peek||displayed is IslandState.Search||
    displayed is IslandState.Alert->IslandStore.dismissTransient()
   else->IslandStore.focusNext()}}
- Box(Modifier.width(w+16.dp).height(h+28.dp)
+ val secRoom=if(secondary!=null&&!big)90.dp else 0.dp
+ Box(Modifier.width(w+16.dp+secRoom).height(h+28.dp)
   .pointerInput(displayed::class,expanded,minimal){
    val swipePx=22.dp.toPx();val slop=10.dp.toPx()
    awaitPointerEventScope{while(true){
@@ -225,13 +234,18 @@ import kotlin.math.roundToInt
     displayed is IslandState.Peek||displayed is IslandState.Alert->0.5f
     displayed is IslandState.Idle->0.25f;else->0.4f},
    shape=shape,press=if(pressed)1f else 0f)
-  val secondary by IslandStore.secondary.collectAsState()
-  Row(verticalAlignment=Alignment.CenterVertically,
+  // Offset by half the bubble+gap so the PRIMARY shell stays centred
+  // on the camera hole; the minimal bubble detaches to its right
+  // (centring the whole row shifted slots off the hole by 22.5dp).
+  Row(Modifier.offset(x=if(secRoom>0.dp)22.5.dp else 0.dp),
+   verticalAlignment=Alignment.CenterVertically,
    horizontalArrangement=Arrangement.spacedBy(8.dp)){
   Box(shell,contentAlignment=Alignment.Center){
    previous?.let{(old,oldExpanded,oldMinimal)->
-    MorphLayer(morph,false){Content(old,oldExpanded,false,oldMinimal)}}
-   MorphLayer(morph,true){Content(displayed,shownExpanded,true,shownMinimal)}}
+    MorphLayer(morph,false,old,oldExpanded,oldMinimal){
+     Content(old,oldExpanded,false,oldMinimal,holeGuardDp)}}
+   MorphLayer(morph,true,displayed,shownExpanded,shownMinimal){
+    Content(displayed,shownExpanded,true,shownMinimal,holeGuardDp)}}
   // Apple minimal: second activity as detached circular bubble.
   secondary?.takeIf{!big}?.let{sec->
    Box(Modifier.size(37.dp).clip(CircleShape).background(Color.Black)
@@ -247,7 +261,8 @@ import kotlin.math.roundToInt
  * of times per morph, not every frame (blur layers are the RAM/GPU
  * cost here, and only exist mid-morph). */
 @Composable private fun MorphLayer(morph:Animatable<Float,AnimationVector1D>,
- incoming:Boolean,content:@Composable ()->Unit){
+ incoming:Boolean,state:IslandState,expanded:Boolean,minimal:Boolean,
+ content:@Composable ()->Unit){
  val blurDp by remember(morph,incoming){derivedStateOf{
   val p=morph.value.coerceIn(0f,1f)
   val b=if(incoming)(1f-p)*12f else p*12f
@@ -259,82 +274,101 @@ import kotlin.math.roundToInt
   scaleX=sc;scaleY=sc
   translationY=if(incoming)(1f-p)*6.dp.toPx() else -p*4.dp.toPx()}
  if(blurDp>0.4f)m=m.blur(blurDp.dp)
- Box(m.padding(horizontal=20.dp,vertical=10.dp),contentAlignment=Alignment.Center){content()}}
-@Composable private fun Content(s:IslandState,expanded:Boolean,interactive:Boolean,minimal:Boolean=false){
+ // Compact/minimal: slim padding so slots clear the hole guard;
+ // big cards: roomier, content starts below the top slot row.
+ val bigLayer=expanded||state is IslandState.Search||state is IslandState.Peek||
+  state is IslandState.Assistant||(state as? IslandState.Call)?.incoming==true
+ val padH=when{minimal->0.dp;bigLayer->18.dp;else->14.dp}
+ val padV=when{minimal->0.dp;bigLayer->12.dp;else->4.dp}
+ Box(m.padding(horizontal=padH,vertical=padV),contentAlignment=Alignment.Center){content()}}
+/** Leading/trailing slots either side of the camera hole: the centre
+ * spacer is holeGuardDp wide and always empty, so no content can
+ * render under the lens. Slot content is width-constrained to its
+ * side (text ellipsises instead of crossing the hole). */
+@Composable private fun HoleSlots(holeGuardDp:Float,
+ leading:@Composable BoxScope.()->Unit,trailing:@Composable BoxScope.()->Unit){
+ Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+  Box(Modifier.weight(1f),contentAlignment=Alignment.CenterStart){leading()}
+  Spacer(Modifier.width(holeGuardDp.dp))
+  Box(Modifier.weight(1f),contentAlignment=Alignment.CenterEnd){trailing()}}}
+@Composable private fun Content(s:IslandState,expanded:Boolean,interactive:Boolean,
+ minimal:Boolean=false,holeGuardDp:Float=31f){
  val ctx=LocalContext.current
  when(s){
   is IslandState.Idle->Unit // pure black, camera alone (Apple idle)
-  is IslandState.Media->if(minimal)Art(s.art,24.dp)
-   else if(expanded)MediaExpanded(s,interactive) else Row(
-   Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,
-   horizontalArrangement=Arrangement.SpaceBetween){Art(s.art,24.dp);Wave(s.playing)}
-  is IslandState.Timer->if(minimal)Text("⏳",fontSize=15.sp)
-   else if(expanded)TimerExpanded(s,interactive) else Row(
-   Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,
-   horizontalArrangement=Arrangement.SpaceBetween){
-   Text("⏳",fontSize=15.sp);CountdownText(s.endsAtMs,15.sp)}
+  is IslandState.Media->if(minimal)Box(Modifier.fillMaxSize()
+    .padding(end=8.dp),contentAlignment=Alignment.CenterEnd){Art(s.art,24.dp)}
+   else if(expanded)MediaExpanded(s,interactive,holeGuardDp)
+   else HoleSlots(holeGuardDp,{Art(s.art,24.dp)},{Wave(s.playing)})
+  is IslandState.Timer->if(minimal)Box(Modifier.fillMaxSize()
+    .padding(end=12.dp),contentAlignment=Alignment.CenterEnd){
+    Text("⏳",fontSize=15.sp)}
+   else if(expanded)TimerExpanded(s,interactive,holeGuardDp)
+   else HoleSlots(holeGuardDp,{Text("⏳",fontSize=15.sp)},
+    {CountdownText(s.endsAtMs,13.sp)})
   is IslandState.Peek->Column(Modifier.fillMaxWidth()){
-   Row(verticalAlignment=Alignment.CenterVertically){AppIcon(s.pkg);Spacer(Modifier.width(10.dp))
-    Column(Modifier.weight(1f)){
-     Text(s.title,color=Color.White,fontSize=15.sp,fontWeight=FontWeight.SemiBold,
-      maxLines=1,overflow=TextOverflow.Ellipsis)
-     if(s.text.isNotBlank())Text(s.text,color=Color.White.copy(alpha=0.6f),fontSize=13.sp,
-      maxLines=if(expanded)3 else 2,overflow=TextOverflow.Ellipsis)}}
+   // Top row slots either side of the hole; title/text below it.
+   HoleSlots(holeGuardDp,{AppIcon(s.pkg)},
+    {Text("›",color=Color.White.copy(alpha=0.6f),fontSize=20.sp)})
+   Spacer(Modifier.height(8.dp))
+   Text(s.title,color=Color.White,fontSize=15.sp,fontWeight=FontWeight.SemiBold,
+    maxLines=1,overflow=TextOverflow.Ellipsis)
+   if(s.text.isNotBlank())Text(s.text,color=Color.White.copy(alpha=0.6f),fontSize=13.sp,
+    maxLines=if(expanded)3 else 1,overflow=TextOverflow.Ellipsis)
    if(expanded&&s.actions.isNotEmpty()){Spacer(Modifier.height(10.dp))
     Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
      s.actions.forEach{(label,intent)->
       GlassButton(label,interactive){try{intent.send()}catch(e:Exception){}
        IslandStore.dismissTransient(s)}}}}}
   is IslandState.Live->if(expanded)Column(Modifier.fillMaxWidth()){
-    Row(verticalAlignment=Alignment.CenterVertically){AppIcon(s.pkg)
-     Spacer(Modifier.width(10.dp));Column(Modifier.weight(1f)){
-      Text(s.title,color=Color.White,fontSize=16.sp,fontWeight=FontWeight.SemiBold,
-       maxLines=1,overflow=TextOverflow.Ellipsis)
-      if(s.text.isNotBlank())Text(s.text,color=Color.White.copy(alpha=0.6f),
-       fontSize=13.sp,maxLines=2,overflow=TextOverflow.Ellipsis)}}
+    HoleSlots(holeGuardDp,{AppIcon(s.pkg)},
+     {if(s.progress>=0)Text("${s.progress}%",color=Color(0xFF30D158),
+       fontSize=15.sp,fontWeight=FontWeight.SemiBold)})
+    Spacer(Modifier.height(8.dp))
+    Text(s.title,color=Color.White,fontSize=16.sp,fontWeight=FontWeight.SemiBold,
+     maxLines=1,overflow=TextOverflow.Ellipsis)
+    if(s.text.isNotBlank())Text(s.text,color=Color.White.copy(alpha=0.6f),
+     fontSize=13.sp,maxLines=2,overflow=TextOverflow.Ellipsis)
     if(s.progress>=0){Spacer(Modifier.height(10.dp))
      Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp))
       .background(Color.White.copy(alpha=0.22f))){
       Box(Modifier.fillMaxWidth(s.progress/100f).height(4.dp)
        .clip(RoundedCornerShape(2.dp)).background(Color(0xFF30D158)))}}}
-   else Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,
-    horizontalArrangement=Arrangement.SpaceBetween){AppIcon(s.pkg)
-    Text(if(s.progress>=0)"${s.progress}%" else s.text.ifBlank{s.title},
+   else HoleSlots(holeGuardDp,{AppIcon(s.pkg)},
+    {Text(if(s.progress>=0)"${s.progress}%" else s.text.ifBlank{s.title},
      color=Color(0xFF30D158),fontSize=14.sp,fontWeight=FontWeight.SemiBold,
-     maxLines=1,overflow=TextOverflow.Ellipsis)}
-  is IslandState.Alert->Row(Modifier.fillMaxWidth(),
-   verticalAlignment=Alignment.CenterVertically,
-   horizontalArrangement=Arrangement.SpaceBetween){
-   Row(verticalAlignment=Alignment.CenterVertically,modifier=Modifier.weight(1f)){
-    if(s.icon.isNotBlank()){Text(s.icon,fontSize=17.sp);Spacer(Modifier.width(8.dp))}
-    Text(s.label,color=Color.White,fontSize=15.sp,fontWeight=FontWeight.SemiBold,
-     maxLines=1,overflow=TextOverflow.Ellipsis)}
-   if(s.value.isNotBlank())Text(s.value,color=Color(0xFF30D158),fontSize=15.sp,
-    fontWeight=FontWeight.SemiBold)}
-  is IslandState.Call->if(s.incoming)Row(Modifier.fillMaxWidth(),
-    verticalAlignment=Alignment.CenterVertically){
-    AppIcon(s.pkg);Spacer(Modifier.width(12.dp))
-    Column(Modifier.weight(1f)){
-     Text(s.name,color=Color.White,fontSize=17.sp,fontWeight=FontWeight.SemiBold,
-      maxLines=1,overflow=TextOverflow.Ellipsis)
-     Text("mobile",color=Color.White.copy(alpha=0.6f),fontSize=13.sp)}
-    CallButton("✕",Color(0xFFFF453A),interactive){
-     try{s.decline?.send()}catch(e:Exception){}}
-    Spacer(Modifier.width(14.dp))
-    CallButton("📞",Color(0xFF30D158),interactive){
-     try{s.answer?.send()}catch(e:Exception){}}}
-   else Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,
-    horizontalArrangement=Arrangement.SpaceBetween){
-    Text("📞",color=Color(0xFF30D158),fontSize=15.sp)
-    if(s.startedAtMs>0)ElapsedText(s.startedAtMs)}
-  is IslandState.Assistant->Row(Modifier.fillMaxWidth(),
-   verticalAlignment=Alignment.CenterVertically,
-   horizontalArrangement=Arrangement.SpaceBetween){
-   Text("✦",color=Color(0xFFBF5AF2),fontSize=24.sp)
-   Column(horizontalAlignment=Alignment.CenterHorizontally){
-    Text("Listening…",color=Color.White,fontSize=17.sp,fontWeight=FontWeight.SemiBold)
-    Wave(true)}
-   Text("🎙",fontSize=20.sp)}
+     maxLines=1,overflow=TextOverflow.Ellipsis)})
+  is IslandState.Alert->HoleSlots(holeGuardDp,
+   {Row(verticalAlignment=Alignment.CenterVertically){
+     if(s.icon.isNotBlank()){Text(s.icon,fontSize=17.sp);Spacer(Modifier.width(8.dp))}
+     Text(s.label,color=Color.White,fontSize=15.sp,fontWeight=FontWeight.SemiBold,
+      maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.weight(1f,false))}},
+   {if(s.value.isNotBlank())Text(s.value,color=Color(0xFF30D158),fontSize=15.sp,
+     fontWeight=FontWeight.SemiBold,maxLines=1)})
+  is IslandState.Call->if(s.incoming)Column(Modifier.fillMaxWidth()){
+    // Icon left of hole, answer/decline right of hole, name below.
+    HoleSlots(holeGuardDp,{AppIcon(s.pkg)},
+     {Row(verticalAlignment=Alignment.CenterVertically){
+       CallButton("✕",Color(0xFFFF453A),interactive){
+        try{s.decline?.send()}catch(e:Exception){}}
+       Spacer(Modifier.width(14.dp))
+       CallButton("📞",Color(0xFF30D158),interactive){
+        try{s.answer?.send()}catch(e:Exception){}}}})
+    Spacer(Modifier.height(6.dp))
+    Text(s.name,color=Color.White,fontSize=17.sp,fontWeight=FontWeight.SemiBold,
+     maxLines=1,overflow=TextOverflow.Ellipsis)
+    Text("mobile",color=Color.White.copy(alpha=0.6f),fontSize=13.sp)}
+   else HoleSlots(holeGuardDp,
+    {Text("📞",color=Color(0xFF30D158),fontSize=15.sp)},
+    {if(s.startedAtMs>0)ElapsedText(s.startedAtMs)})
+  is IslandState.Assistant->Column(Modifier.fillMaxWidth(),
+   horizontalAlignment=Alignment.CenterHorizontally){
+   HoleSlots(holeGuardDp,
+    {Text("✦",color=Color(0xFFBF5AF2),fontSize=24.sp)},
+    {Text("🎙",fontSize=20.sp)})
+   Spacer(Modifier.height(10.dp))
+   Text("Listening…",color=Color.White,fontSize=17.sp,fontWeight=FontWeight.SemiBold)
+   Spacer(Modifier.height(6.dp));Wave(true)}
   is IslandState.Search->SearchAskCard(interactive)}}
 @Composable private fun MinimalGlyph(s:IslandState){when(s){
  is IslandState.Media->Art(s.art,24.dp)
@@ -354,20 +388,20 @@ import kotlin.math.roundToInt
  val sec=((now-startMs)/1000).coerceAtLeast(0)
  Text(String.format("%d:%02d",sec/60,sec%60),color=Color(0xFF30D158),
   fontSize=15.sp,fontWeight=FontWeight.SemiBold,fontFamily=FontFamily.Monospace)}
-@Composable private fun MediaExpanded(s:IslandState.Media,interactive:Boolean){
+@Composable private fun MediaExpanded(s:IslandState.Media,interactive:Boolean,holeGuardDp:Float=31f){
  var tick by remember(s.title,s.positionMs){mutableLongStateOf(0L)}
  LaunchedEffect(s.title,s.playing,s.positionMs){tick=0L
   while(s.playing){delay(1000);tick+=1000}}
  val pos=(s.positionMs+tick).coerceAtLeast(0);val dur=s.durationMs
  Column(Modifier.fillMaxWidth()){
-  Row(verticalAlignment=Alignment.CenterVertically){Art(s.art,56.dp);Spacer(Modifier.width(12.dp))
-   Column(Modifier.weight(1f)){
-    Text(s.title.ifBlank{"Now playing"},color=Color.White,fontSize=16.sp,
-     fontWeight=FontWeight.SemiBold,maxLines=1,overflow=TextOverflow.Ellipsis)
-    if(s.artist.isNotBlank())Text(s.artist,color=Color.White.copy(alpha=0.6f),
-     fontSize=13.sp,maxLines=1,overflow=TextOverflow.Ellipsis)}
-   Wave(s.playing)}
-  Spacer(Modifier.height(12.dp))
+  // Art left of hole, waveform right of hole; title/artist below.
+  HoleSlots(holeGuardDp,{Art(s.art,48.dp)},{Wave(s.playing)})
+  Spacer(Modifier.height(8.dp))
+  Text(s.title.ifBlank{"Now playing"},color=Color.White,fontSize=16.sp,
+   fontWeight=FontWeight.SemiBold,maxLines=1,overflow=TextOverflow.Ellipsis)
+  if(s.artist.isNotBlank())Text(s.artist,color=Color.White.copy(alpha=0.6f),
+   fontSize=13.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+  Spacer(Modifier.height(8.dp))
   var barW by remember{mutableFloatStateOf(1f)}
   Box(Modifier.fillMaxWidth().height(16.dp)
    .onSizeChanged{barW=it.width.toFloat().coerceAtLeast(1f)}
@@ -418,10 +452,13 @@ private fun fmtMs(ms:Long):String{val sec=ms/1000
   else String.format("%d:%02d",rem/60,rem%60),
   color=if(rem<=10)Color(0xFFFF453A) else Color(0xFFFF9F0A),fontSize=size,
   fontWeight=FontWeight.SemiBold,fontFamily=FontFamily.Monospace)}
-@Composable private fun TimerExpanded(s:IslandState.Timer,interactive:Boolean){
+@Composable private fun TimerExpanded(s:IslandState.Timer,interactive:Boolean,holeGuardDp:Float=31f){
  val ctx=LocalContext.current
  Column(Modifier.fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally){
-  Text(s.label,color=Color.White.copy(alpha=0.6f),fontSize=13.sp)
+  HoleSlots(holeGuardDp,{Text("⏳",fontSize=17.sp)},
+   {Text(s.label,color=Color.White.copy(alpha=0.6f),fontSize=13.sp,
+     maxLines=1,overflow=TextOverflow.Ellipsis)})
+  Spacer(Modifier.height(4.dp))
   CountdownText(s.endsAtMs,40.sp);Spacer(Modifier.height(8.dp))
   Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
    s.pauseAction?.let{pi->GlassButton("Pause",interactive){
