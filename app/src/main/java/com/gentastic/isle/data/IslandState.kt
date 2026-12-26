@@ -12,6 +12,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
  *    activity returns -- never stomped/lost.
  * Priority: Call > Timer > Media > Live (nav/delivery/recording/...).
  */
+typealias PeekAction = Pair<String, PendingIntent>
+
 sealed interface IslandState{
  val key:String
  val priority:Int
@@ -24,7 +26,7 @@ sealed interface IslandState{
   override val priority:Int=60}
  data class Peek(val title:String,val text:String,val pkg:String="",
   val openIntent:PendingIntent?=null,
-  val actions:List<Pair<String,PendingIntent>>=emptyList(),
+  val actions:List<PeekAction> = emptyList(),
   override val key:String="peek"):IslandState{
   override val priority:Int=0}
  /** Ongoing Live Activity from another app: navigation, delivery, ride,

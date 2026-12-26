@@ -44,10 +44,10 @@ class MainActivity:ComponentActivity(){
  private fun applyDemo(i:Intent?){
   if(!BuildConfig.DEBUG||i==null)return
   if(i.hasExtra("tab"))tab=i.getIntExtra("tab",0).coerceIn(0,2)
-  val state=when(i.getStringExtra("demo")?.lowercase()){
+  val state:IslandState=when(i.getStringExtra("demo")?.lowercase()){
    "media"->IslandState.Media("Midnight City","M83",playing=true,art=null,pkg="",positionMs=65_000L,durationMs=245_000L)
    "search"->IslandState.Search
-   "peek"->IslandState.Peek("Isle","Island demo peek — tap to expand",packageName)
+   "peek"->IslandState.Peek("Isle","Island demo peek — tap to expand",packageName,actions=emptyList())
    "timer"->IslandState.Timer(System.currentTimeMillis()+15*60_000L)
    "idle"->IslandState.Idle
    "call"->IslandState.Call("Santhi",packageName,true)
