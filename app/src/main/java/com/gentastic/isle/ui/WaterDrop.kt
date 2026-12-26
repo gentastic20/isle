@@ -1,21 +1,34 @@
 package com.gentastic.isle.ui
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.gentastic.isle.data.IslandState
+import kotlin.math.PI
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sin
+import kotlin.math.sqrt
 
 /**
  * OriginOS-style water-drop morph: on a state-class change the island
@@ -27,6 +40,13 @@ import com.gentastic.isle.data.IslandState
  * two stacked blur RenderEffects per morph (and a smeared edge
  * against the camera hole). Scale/alpha work happens in the draw
  * phase via [graphicsLayer].
+ *
+ * The detached secondary/minimal bubble uses the droplet geometry
+ * below instead: it buds out of the shell's right cap, stretches a
+ * metaball neck that thins as it travels, pinches off, and merges
+ * back the same way in reverse. IslandPill's shell itself springs
+ * its size in place (centre-anchored on the cutout), so [WaterDrop]
+ * remains the whole-shell variant; [DropletNeck] is the live path.
  */
 @Composable
 fun WaterDrop(
@@ -48,7 +68,9 @@ fun WaterDrop(
     }
 
     // Compact/idle hug the camera anchor; banner/expanded settle to screen centre.
-    val hug = state is IslandState.Idle || state is IslandState.Media || state is IslandState.Timer
+    val hug = state is IslandState.Idle || state is IslandState.Media ||
+        state is IslandState.Timer || state is IslandState.Live ||
+        state is IslandState.Call
     val dir = when (opening) {
         "left" -> -1f
         "right" -> 1f
@@ -79,4 +101,130 @@ fun WaterDrop(
             alpha = (0.45f + 0.55f * p).coerceIn(0f, 1f)
         }
     Box(m) { content() }
+}
+
+/** Fraction at which the neck has pinched to a point and the bubble
+ * is fully detached. Before it the neck is drawn; after it the
+ * bubble just settles the last few dp into its gap. */
+internal const val DROPLET_DETACH = 0.86f
+
+/** Bubble travel along the split: slow while it is still a bud on
+ * the shell cap, fastest mid-stretch, easing into the detached
+ * slot. Spring overshoot (f > 1) carries it a little past the slot
+ * before it recoils — the snap-off recoil — and undershoot on a
+ * merge pulls it back into the shell the same way. */
+internal fun dropletTravel(f: Float): Float {
+    val c = f.coerceIn(0f, 1f)
+    val smooth = c * c * (3f - 2f * c)
+    return smooth + (f - c) * 0.35f
+}
+
+/** Bubble scale while splitting/merging: buds small on the cap and
+ * grows to full size, stretched along the travel axis and pinched
+ * vertically mid-flight (volume-preserving gel), relaxing to a
+ * plain circle once detached. Overshoot squashes it slightly. */
+internal fun dropletScaleX(f: Float): Float {
+    val base = 0.62f + 0.38f * f.coerceIn(0f, 1.08f)
+    return base * (1f + 0.16f * sin(PI.toFloat() * f.coerceIn(0f, 1f)))
+}
+
+internal fun dropletScaleY(f: Float): Float {
+    val base = 0.62f + 0.38f * f.coerceIn(0f, 1.08f)
+    return base * (1f - 0.09f * sin(PI.toFloat() * f.coerceIn(0f, 1f)))
+}
+
+/** Unscaled left edge of the bubble for split fraction [f]: starts
+ * mostly inside the shell (only a cap budding out of its right
+ * edge, once the bud scale is applied around the centre) and ends
+ * [gapPx] clear of the shell. Shared by the bubble layout and the
+ * neck drawing so the two can never disagree mid-flight. */
+internal fun dropletBubbleLeftPx(
+    shellRightPx: Float,
+    bubbleWPx: Float,
+    gapPx: Float,
+    f: Float,
+): Float {
+    val startLeft = shellRightPx - bubbleWPx * 0.72f
+    val endLeft = shellRightPx + gapPx
+    return startLeft + (endLeft - startLeft) * dropletTravel(f)
+}
+
+/**
+ * Metaball neck between the shell's right cap and the detached
+ * bubble, drawn flat opaque black like both bodies it joins.
+ *
+ * The contour is the analytic smooth-min union of the two cap
+ * circles, approximated as a bridge: it leaves each circle at the
+ * height where the neck meets it and pinches concavely at the
+ * midpoint. Neck half-height starts at the full cap radius (one
+ * merged blob), thins as the bubble travels, and reaches zero at
+ * [DROPLET_DETACH] — the pinch-off. Merging runs it backwards:
+ * the neck re-forms as the returning bubble closes the gap and
+ * thickens until the bubble is absorbed.
+ *
+ * Draw-phase only: [frac] is read first and, when the bubble is
+ * absent or fully detached, nothing else is read and nothing is
+ * drawn — a settled island (bubble or not) never redraws this.
+ */
+@Composable
+internal fun DropletNeck(
+    frac: State<Float>,
+    shellWidth: State<Dp>,
+    shellHeight: State<Dp>,
+    bubbleWidthDp: Float,
+    pillHDp: Float,
+    topDp: Float,
+    gapDp: Float,
+    wiggle: Animatable<Float, AnimationVector1D>,
+) {
+    Canvas(Modifier.fillMaxSize()) {
+        val f = frac.value
+        if (f <= 0.015f || f >= DROPLET_DETACH) return@Canvas
+        val fc = f.coerceIn(0f, 1f)
+        val wigglePx = wiggle.value.dp.toPx()
+        val shellRight = size.width / 2f + shellWidth.value.toPx() / 2f + wigglePx
+        val pillHPx = pillHDp.dp.toPx()
+        val bubbleWPx = bubbleWidthDp.dp.toPx()
+        val cy = topDp.dp.toPx() + pillHPx / 2f
+        // Shell cap circle: radius follows the animated shell
+        // height (capped, so a shell expanding into a card still
+        // reads as an edge the bubble merges into, not a balloon).
+        val rA = min(shellHeight.value.toPx(), pillHPx * 1.6f) / 2f
+        val aCx = shellRight - rA
+        // Bubble left cap circle, from the same left-edge/scale
+        // math the bubble layout and layer use.
+        val scaleY = dropletScaleY(f)
+        val visualLeft = dropletBubbleLeftPx(shellRight, bubbleWPx, gapDp.dp.toPx(), f) +
+            bubbleWPx * (1f - dropletScaleX(f)) / 2f
+        val rB = pillHPx / 2f * scaleY
+        val bCx = visualLeft + rB
+        // Neck half-height: full cap when merged, pinching to a
+        // point at detach. The exponent keeps it fleshy early and
+        // lets it string out thin just before the snap.
+        val pinch = (1f - fc / DROPLET_DETACH).coerceIn(0f, 1f)
+        val neckHalf = rA * 0.94f * Math.pow(pinch.toDouble(), 0.65).toFloat()
+        if (neckHalf < 0.5f) return@Canvas
+        val halfB = min(neckHalf, rB * 0.98f)
+        // Where the neck leaves each circle (right side of the
+        // shell cap, left side of the bubble cap).
+        val xA = aCx + sqrt(max(0f, rA * rA - neckHalf * neckHalf))
+        val xB = bCx - sqrt(max(0f, rB * rB - halfB * halfB))
+        val midX = (xA + xB) / 2f
+        // Concave pinch: control points pulled toward the centre
+        // line, so the bridge waist is thinner than its roots —
+        // the SDF smooth-min waist, not a rectangle or a lens.
+        val waist = 0.18f
+        val path = Path().apply {
+            moveTo(xA, cy - neckHalf)
+            quadraticBezierTo(midX, cy - neckHalf * waist, xB, cy - halfB)
+            lineTo(xB, cy + halfB)
+            quadraticBezierTo(midX, cy + neckHalf * waist, xA, cy + neckHalf)
+            close()
+        }
+        drawPath(path, Color.Black)
+        // Round the roots into both bodies so no corner shows
+        // where the bridge meets either cap.
+        drawCircle(Color.Black, neckHalf, Offset(xA, cy))
+        drawCircle(Color.Black, halfB, Offset(xB, cy))
+    }
 }

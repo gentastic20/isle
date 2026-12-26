@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.*
 import com.gentastic.isle.data.*
 import kotlinx.coroutines.*
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.sin
 
 /** Tabular figures: digits never shift layout per second,
@@ -97,8 +98,9 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
   state is IslandState.Live||state is IslandState.Call)
  val targetMinimal=minimal&&!targetExpanded&&
   (state is IslandState.Media||state is IslandState.Timer)
- LaunchedEffect(state::class,targetExpanded,targetMinimal){
-  if(displayed::class==state::class&&shownExpanded==targetExpanded&&
+ LaunchedEffect(state::class,state.key,targetExpanded,targetMinimal){
+  if(displayed::class==state::class&&displayed.key==state.key&&
+   shownExpanded==targetExpanded&&
    shownMinimal==targetMinimal){
    // Same presentation: refresh data only. Never snap morph here --
    // this branch also runs when we force expanded/minimal=false
@@ -208,8 +210,11 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
     exp->Pair(371.dp,156.dp)
     min->Pair(idleW,pillH)
     else->Pair(compactW,pillH)}
-   is IslandState.Live->
-    if(exp)Pair(371.dp,140.dp) else Pair(compactW,pillH)
+   is IslandState.Live->when{
+    !exp->Pair(compactW,pillH)
+    isNavLive(s)->Pair(371.dp,128.dp)
+    s.progress>=0->Pair(371.dp,140.dp)
+    else->Pair(371.dp,128.dp)}
    is IslandState.Call->
     if(s.incoming||exp)Pair(371.dp,128.dp) else Pair(compactW,pillH)
    is IslandState.Assistant->Pair(371.dp,
@@ -338,9 +343,37 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
  // composition, read in the layout phase.
  val lastBubbleW=remember{floatArrayOf(37f)}
  if(bubbleWDp!=null)lastBubbleW[0]=bubbleWDp
+ // Slightly under-damped: the overshoot past 1 is the droplet
+ // snap-off recoil, the undershoot on merge pulls it into the shell.
  val bubbleFrac=animateFloatAsState(if(bubbleState!=null)1f else 0f,
-  spring(dampingRatio=0.85f,stiffness=195f),label="bubble")
+  spring(dampingRatio=0.72f,stiffness=210f),label="bubble")
  val bubbleBlurCache=remember{MorphBlurCache()}
+ // Glyph kept through the exit merge (it used to pop out the frame
+ // the activity ended, leaving an empty black bubble to shrink),
+ // then dropped once the merge has settled so a retained timer
+ // glyph cannot tick/redraw at idle under the alpha-0 layer.
+ var lastBubble by remember{mutableStateOf<IslandState?>(null)}
+ // Identity only: writing every data update here would schedule
+ // a second recomposition per media/nav tick for a glyph that is
+ // only ever read during the exit merge.
+ SideEffect{bubbleState?.let{
+  if(lastBubble?.key!=it.key||lastBubble?.javaClass!=it.javaClass)
+   lastBubble=it}}
+ LaunchedEffect(bubbleState){if(bubbleState==null){
+  delay(650);if(bubbleState==null)lastBubble=null}}
+ val bubbleGlyph=bubbleState?:lastBubble
+ // Glyph blur morph when the bubble's activity swaps in place
+ // (tap-switch: old primary drops into the bubble) instead of an
+ // instant glyph cut. Read in the layer phase only.
+ val bubbleGlyphMorph=remember{Animatable(1f)}
+ var lastBubbleGlyphKey by remember{mutableStateOf<String?>(null)}
+ LaunchedEffect(bubbleGlyph?.key){
+  val k=bubbleGlyph?.key
+  if(k!=null&&lastBubbleGlyphKey!=null&&k!=lastBubbleGlyphKey&&
+   bubbleState!=null){
+   bubbleGlyphMorph.snapTo(0f)
+   bubbleGlyphMorph.animateTo(1f,spring(dampingRatio=0.92f,stiffness=240f))}
+  if(k!=null)lastBubbleGlyphKey=k}
  val rootCoords=remember{CoordsHolder()}
  // Privacy indicator placement. Idle (and big cards, where an
  // outside circle would leave the screen): inside the shell's
@@ -552,55 +585,82 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
    glideFrom?.let{(_,fromExpanded,_)->
     SharedMediaGlide(morph,displayed as IslandState.Media,
      fromExpanded,compactW)}}}
+  // Metaball neck between shell cap and bubble while the droplet
+  // splits/merges (WaterDrop.DropletNeck): drawn after the shell,
+  // under the bubble, flat opaque black. Draw-phase only, and it
+  // reads nothing once detached/absent, so idle redraw stays zero.
+  DropletNeck(bubbleFrac,wState,hState,lastBubbleW[0],idleHF,
+   IslandGeom.TOUCH_TOP_DP,IslandGeom.SIDE_GAP_DP,wiggle)
   // Detached bubble beside the shell: the shrunk primary
-  // activity, or the secondary activity. Tap restores a minimal
-  // primary to compact; tap on a secondary bubble switches
-  // focus to it. Placed from the shell centre + animated shell
-  // width, so it tracks the shell edge through morphs and can
-  // never pull the shell off centre. Flat opaque black.
+  // activity, or the secondary activity. It buds out of the
+  // shell's right cap and travels to its slot as the neck
+  // stretches and pinches off (merge = reverse); it does not
+  // fade/scale in place at the final gap. Tap restores a minimal
+  // primary to compact; tap on a secondary bubble switches to
+  // that exact activity (IslandStore.focusActivity, pinned, so a
+  // lower-priority secondary really comes forward). Placed from
+  // the shell centre + animated shell width, so it tracks the
+  // shell edge through morphs and can never pull the shell off
+  // centre. Flat opaque black.
   // Always composed (alpha 0 with no bubble): reading the
   // fraction in composition to mount/unmount would recompose
-  // the whole pill every frame of the exit spring.
+  // the whole pill every frame of the exit spring. The layout
+  // lambda reads the fraction instead: relayout per morph frame,
+  // zero recomposition.
   run{
    val sec=bubbleState
+   // Hit area padded 6dp around the visual bubble (37dp is a
+   // mean tap target); the pad reaches exactly to the shell edge
+   // on the left, so it never steals shell taps.
+   val hitPadDp=6f
    Box(Modifier.layout{measurable,constraints->
      val bw=lastBubbleW[0].dp.roundToPx();val bh=pillH.roundToPx()
-     val placeable=measurable.measure(Constraints.fixed(bw,bh))
+     val pad=hitPadDp.dp.roundToPx()
+     val placeable=measurable.measure(
+      Constraints.fixed(bw+pad*2,bh+pad*2))
      val rw=if(constraints.maxWidth==Constraints.Infinity)bw
       else constraints.maxWidth
      val rh=if(constraints.maxHeight==Constraints.Infinity)bh
       else constraints.maxHeight
-     val x=rw/2+wState.value.roundToPx()/2+
-      IslandGeom.SIDE_GAP_DP.dp.roundToPx()
-     layout(rw,rh){placeable.place(x,
-      IslandGeom.TOUCH_TOP_DP.dp.roundToPx())}}){
-   Box(Modifier.fillMaxSize()
-    .graphicsLayer{
-     val f=bubbleFrac.value.coerceIn(0f,1f)
-     scaleX=0.6f+0.4f*f;scaleY=0.6f+0.4f*f;alpha=f
-     translationX=wiggle.value.dp.toPx()
-     transformOrigin=TransformOrigin(0f,0.5f)}
-    .clip(RoundedCornerShape(50)).background(Color.Black)
+     val shellRight=rw/2f+wState.value.roundToPx()/2f
+     val x=dropletBubbleLeftPx(shellRight,bw.toFloat(),
+      IslandGeom.SIDE_GAP_DP.dp.toPx(),bubbleFrac.value)
+     layout(rw,rh){placeable.place((x-pad).toInt(),
+      IslandGeom.TOUCH_TOP_DP.dp.roundToPx()-pad)}}
     .clickable(interactionSource=remember{MutableInteractionSource()},
      indication=null,enabled=sec!=null&&!big){
+     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
      if(shownMinimal)IslandStore.minimal.value=false
-     else IslandStore.focusNext()},
+     else if(sec!=null)IslandStore.focusActivity(sec.key)},
     contentAlignment=Alignment.Center){
-    // Glyph blur morph as the bubble splits off / merges back:
-    // layer-phase read of the bubble fraction, 0.5dp-quantized
-    // cached effect, null once settled or invisible, so idle
-    // cost stays zero. Blur is on the glyph only, inside the
-    // crisp black shell.
-    if(sec!=null)Box(Modifier.graphicsLayer{
+   Box(Modifier.size(lastBubbleW[0].dp,pillH)
+    .graphicsLayer{
+     val f=bubbleFrac.value
+     scaleX=dropletScaleX(f);scaleY=dropletScaleY(f)
+     // Opaque almost immediately: a translucent grey droplet over
+     // the wallpaper breaks the flat-black shell it budded from.
+     alpha=(f*3f).coerceIn(0f,1f)
+     translationX=wiggle.value.dp.toPx()
+     transformOrigin=TransformOrigin(0.5f,0.5f)}
+    .clip(RoundedCornerShape(50)).background(Color.Black),
+    contentAlignment=Alignment.Center){
+    // Glyph blur morph as the bubble splits off / merges back /
+    // swaps activity: layer-phase reads, 0.5dp-quantized cached
+    // effect, null once settled or invisible, so idle cost stays
+    // zero. Blur is on the glyph only, inside the crisp shell.
+    bubbleGlyph?.let{glyph->Box(Modifier.graphicsLayer{
      val f=bubbleFrac.value.coerceIn(0f,1f)
-     val blurDp=if(f<=0.01f||f>=0.99f)0f else 4f*(1f-f)*(1f-f)
+     val g=bubbleGlyphMorph.value.coerceIn(0f,1f)
+     alpha=0.25f+0.75f*g
+     val splitBlur=if(f<=0.01f||f>=0.99f)0f else 4f*(1f-f)*(1f-f)
+     val blurDp=maxOf(splitBlur,5f*(1f-g)*(1f-g))
      val step=(blurDp/0.5f).toInt()
      renderEffect=if(step<=0){bubbleBlurCache.step=-1
       bubbleBlurCache.effect=null;null}
       else{if(bubbleBlurCache.step!=step){val r=(step*0.5f).dp.toPx()
         bubbleBlurCache.step=step
         bubbleBlurCache.effect=BlurEffect(r,r,TileMode.Decal)}
-       bubbleBlurCache.effect}}){MinimalGlyph(sec)}}}}
+       bubbleBlurCache.effect}}){MinimalGlyph(glyph)}}}}}
   // Privacy indicator: green dot for camera, orange for mic
   // (green wins when both), location arrow beside it. Inside
   // the idle shell's right edge; outside a compact activity in
@@ -773,24 +833,8 @@ private class MorphBlurCache{var step=-1;var effect:BlurEffect?=null}
      s.actions.forEach{(label,intent)->
       GlassButton(label,interactive){try{intent.send()}catch(e:Exception){}
        IslandStore.dismissTransient(s)}}}}}
-  is IslandState.Live->if(expanded)Column(Modifier.fillMaxWidth()){
-    HoleSlots(holeGuardDp,{AppIcon(s.pkg)},
-     {if(s.progress>=0)Text("${s.progress}%",color=Color(0xFF30D158),
-       fontSize=15.sp,fontWeight=FontWeight.SemiBold)})
-    Spacer(Modifier.height(8.dp))
-    Text(s.title,color=Color.White,fontSize=16.sp,fontWeight=FontWeight.SemiBold,
-     maxLines=1,overflow=TextOverflow.Ellipsis)
-    if(s.text.isNotBlank())Text(s.text,color=Color.White.copy(alpha=0.6f),
-     fontSize=13.sp,maxLines=2,overflow=TextOverflow.Ellipsis)
-    if(s.progress>=0){Spacer(Modifier.height(10.dp))
-     Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp))
-      .background(Color.White.copy(alpha=0.22f))){
-      Box(Modifier.fillMaxWidth(s.progress/100f).height(4.dp)
-       .clip(RoundedCornerShape(2.dp)).background(Color(0xFF30D158)))}}}
-   else HoleSlots(holeGuardDp,{AppIcon(s.pkg)},
-    {Text(if(s.progress in 1..100)"${s.progress}%" else s.text.ifBlank{s.title},
-     color=Color(0xFF30D158),fontSize=15.sp,style=Tabular,fontWeight=FontWeight.SemiBold,
-     maxLines=1,overflow=TextOverflow.Ellipsis)})
+  is IslandState.Live->if(expanded)LiveExpanded(s,holeGuardDp)
+   else LiveCompact(s,holeGuardDp)
   is IslandState.Alert->if(s.label=="Charging")HoleSlots(holeGuardDp,
    {ChargingGlyph(s.value.removeSuffix("%").toIntOrNull()?:0)},
    {Text(s.value,color=Color(0xFF30D158),fontSize=15.sp,
@@ -889,11 +933,181 @@ private class MorphBlurCache{var step=-1;var effect:BlurEffect?=null}
   if(fill>0f)drawRoundRect(green,Offset(bx+h*0.11f,by+h*0.11f),
    androidx.compose.ui.geometry.Size(fill,bh-h*0.22f),
    androidx.compose.ui.geometry.CornerRadius(bh*0.22f,bh*0.22f))}}
+
+/** Navigation Live Activity (Maps/Waze/...). The data slice
+ * decomposes the notification into heading/eta/distance/
+ * routeProgress; detection also accepts a nav package so a post
+ * that arrives without the decomposition still renders as nav
+ * (parsed from title/text below) instead of falling back to the
+ * generic renderer that showed route progress as "1%" or
+ * truncated "Arrive 7:53 pm" to "Arriv…" in the trailing slot. */
+private fun isNavLive(s:IslandState.Live):Boolean=
+ s.headingText.isNotBlank()||s.etaText.isNotBlank()||
+ s.routeProgress>=0||s.pkg.contains("maps",true)||
+ s.pkg.contains("waze",true)||s.pkg.contains("navigation",true)
+private val NavLeadDistanceRe=Regex(
+ """^\s*(\d+(?:[.,]\d+)?\s*(?:km|mi|m|ft|yd))\s*[·•\-–:]\s*(.+)$""")
+private val NavEtaClockRe=Regex(
+ """(?i)\b(?:arriv\w*|eta)\b[^0-9]{0,12}(\d{1,2}:\d{2}\s*(?:am|pm)?)""")
+private val NavClockRe=Regex("""\b(\d{1,2}:\d{2}\s*(?:am|pm))\b""",
+ RegexOption.IGNORE_CASE)
+private val NavDurationRe=Regex(
+ """(?i)\b(?:(\d+)\s*h(?:rs?|ours?)?\s*)?(\d+)\s*min\b|\b(\d+)\s*h(?:rs?|ours?)\b""")
+private val NavHeadingRe=Regex(
+ """(?i)\bhead(?:ing)?\s+(north[-\s]?east|north[-\s]?west|south[-\s]?east|south[-\s]?west|north|south|east|west)\b""")
+private class NavInfo(val instruction:String,val eta:String,
+ val etaLabel:String,val distance:String,val remaining:String,
+ val heading:String,val directionDeg:Float)
+/** Arrow rotation for a manoeuvre: 0 = straight/head, -90 = left,
+ * 90 = right, diagonals for slight/sharp, 180 = U-turn. */
+private fun navDirection(instruction:String):Float{
+ val t=instruction.lowercase()
+ return when{
+  t.contains("u-turn")||t.contains("uturn")||t.contains("u turn")->180f
+  t.contains("roundabout")->45f
+  (t.contains("slight")||t.contains("bear")||t.contains("keep"))&&
+   t.contains("left")->-45f
+  (t.contains("slight")||t.contains("bear")||t.contains("keep"))&&
+   t.contains("right")->45f
+  t.contains("sharp")&&t.contains("left")->-135f
+  t.contains("sharp")&&t.contains("right")->135f
+  t.contains("left")->-90f
+  t.contains("right")->90f
+  t.contains("merge")||t.contains("exit")||t.contains("ramp")->45f
+  else->0f}}
+private fun parseNavEta(vararg sources:String):String{
+ for(src in sources){
+  if(src.isBlank())continue
+  NavEtaClockRe.find(src)?.let{return it.groupValues[1].trim()}
+  NavClockRe.find(src)?.let{return it.groupValues[1].trim()}
+  NavDurationRe.find(src)?.let{m->
+   val h=m.groupValues[1].toIntOrNull()?:m.groupValues[3].toIntOrNull()?:0
+   val min=m.groupValues[2].toIntOrNull()?:0
+   return if(h>0)"${h}h${min}m" else "${min} min"}}
+ return ""}
+private fun navInfo(s:IslandState.Live):NavInfo{
+ val lead=NavLeadDistanceRe.find(s.title)
+ val instruction=s.headingText.ifBlank{
+  lead?.groupValues?.get(2)?.trim()?:s.title}
+  .ifBlank{"Navigation"}
+ val distance=s.distanceText.ifBlank{
+  lead?.groupValues?.get(1)?.trim().orEmpty()}
+ val eta=s.etaText.ifBlank{
+  parseNavEta(s.subText,s.text,s.title).ifBlank{
+   // Listener puts the slot ETA (or distance) in text; a short
+   // text that is neither instruction nor distance is the ETA.
+   if(s.text.isNotBlank()&&s.text!=instruction&&
+    s.text!=distance&&s.text.length<=10&&
+    !s.text.contains("arriv",true))s.text else ""}}
+ val etaLabel=s.etaLabel.ifBlank{
+  if(eta.contains(':'))"Arrive $eta" else eta}
+ val heading=NavHeadingRe.find(instruction)?.groupValues?.get(1)
+  ?.lowercase()?.replace("-","")?.replace(" ","")
+  ?.let{when(it){"north"->"N";"south"->"S";"east"->"E";"west"->"W"
+   "northeast"->"NE";"northwest"->"NW";"southeast"->"SE"
+   "southwest"->"SW";else->""}}.orEmpty()
+ return NavInfo(instruction,eta,etaLabel,distance,
+  s.remainingText,heading,navDirection(instruction))}
+/** Drawn manoeuvre arrow (no emoji/font glyph), rotated to the
+ * turn. Static shape: zero redraw while it sits in the slot. */
+@Composable private fun NavArrow(deg:Float,color:Color,modifier:Modifier){
+ Canvas(modifier){
+  val cx=size.width/2f;val cy=size.height/2f
+  val r=minOf(size.width,size.height)/2f
+  val rad=deg*0.017453292f;val c=cos(rad);val sn=sin(rad)
+  // Arrow pointing up, unit coords: head + shaft as one polygon.
+  val pts=listOf(0f to -1f,0.62f to -0.18f,0.24f to -0.18f,
+   0.24f to 0.92f,-0.24f to 0.92f,-0.24f to -0.18f,-0.62f to -0.18f)
+  val path=Path()
+  pts.forEachIndexed{i,(x,y)->
+   val rx=cx+(x*c-y*sn)*r;val ry=cy+(x*sn+y*c)*r
+   if(i==0)path.moveTo(rx,ry) else path.lineTo(rx,ry)}
+  path.close();drawPath(path,color)}}
+/** Compact nav: manoeuvre arrow + distance-to-turn (or compass
+ * heading) leading, ETA trailing. Never route progress, never a
+ * truncated raw string: both tokens are slot-sized and set
+ * softWrap=false so they cannot ellipsise mid-word. */
+@Composable private fun LiveCompact(s:IslandState.Live,holeGuardDp:Float){
+ if(!isNavLive(s)){
+  HoleSlots(holeGuardDp,{AppIcon(s.pkg)},
+   {Text(if(s.progress in 1..100)"${s.progress}%"
+     else s.text.ifBlank{s.title},
+     color=Color(0xFF30D158),fontSize=15.sp,style=Tabular,
+     fontWeight=FontWeight.SemiBold,maxLines=1,
+     overflow=TextOverflow.Ellipsis)})
+  return}
+ val nav=navInfo(s)
+ HoleSlots(holeGuardDp,
+  {Row(verticalAlignment=Alignment.CenterVertically){
+    NavArrow(nav.directionDeg,Color(0xFF30D158),Modifier.size(18.dp))
+    val lead=nav.distance.replace(" ","").ifBlank{nav.heading}
+    if(lead.isNotBlank()){Spacer(Modifier.width(3.dp))
+     Text(lead,color=Color.White,fontSize=12.sp,style=Tabular,
+      fontWeight=FontWeight.SemiBold,maxLines=1,softWrap=false)}}},
+  {val token=nav.eta.replace(" ","")
+    .ifBlank{nav.remaining.replace(" ","")}
+   if(token.isNotBlank())Text(token,color=Color(0xFF30D158),
+    fontSize=if(token.length>6)13.sp else 15.sp,style=Tabular,
+    fontWeight=FontWeight.SemiBold,maxLines=1,softWrap=false)})}
+/** Expanded nav is a tight instruction card: manoeuvre + ETA on
+ * the hole row, instruction below the lens, remaining distance,
+ * route-progress bar. No mini-map placeholder, no empty black
+ * slab (128dp, sized in sizeFor). Generic Live keeps its card. */
+@Composable private fun LiveExpanded(s:IslandState.Live,holeGuardDp:Float){
+ if(!isNavLive(s)){
+  Column(Modifier.fillMaxWidth()){
+   HoleSlots(holeGuardDp,{AppIcon(s.pkg)},
+    {if(s.progress>=0)Text("${s.progress}%",
+      color=Color(0xFF30D158),fontSize=15.sp,
+      fontWeight=FontWeight.SemiBold,style=Tabular)})
+   Spacer(Modifier.height(8.dp))
+   Text(s.title,color=Color.White,fontSize=16.sp,
+    fontWeight=FontWeight.SemiBold,maxLines=1,
+    overflow=TextOverflow.Ellipsis)
+   if(s.text.isNotBlank())Text(s.text,
+    color=Color.White.copy(alpha=0.6f),fontSize=13.sp,maxLines=2,
+    overflow=TextOverflow.Ellipsis)
+   if(s.progress>=0){Spacer(Modifier.height(10.dp))
+    ProgressBar(s.progress)}}
+  return}
+ val nav=navInfo(s)
+ Column(Modifier.fillMaxWidth()){
+  HoleSlots(holeGuardDp,
+   {Row(verticalAlignment=Alignment.CenterVertically){
+     NavArrow(nav.directionDeg,Color(0xFF30D158),Modifier.size(22.dp))
+     val lead=nav.distance.ifBlank{nav.heading}
+     if(lead.isNotBlank()){Spacer(Modifier.width(6.dp))
+      Text(lead,color=Color.White,fontSize=14.sp,style=Tabular,
+       fontWeight=FontWeight.SemiBold,maxLines=1,softWrap=false)}}},
+   {if(nav.etaLabel.isNotBlank())Text(nav.etaLabel,
+     color=Color(0xFF30D158),fontSize=15.sp,style=Tabular,
+     fontWeight=FontWeight.SemiBold,maxLines=1,softWrap=false)})
+  Spacer(Modifier.height(6.dp))
+  Text(nav.instruction,color=Color.White,fontSize=17.sp,
+   fontWeight=FontWeight.SemiBold,maxLines=2,
+   overflow=TextOverflow.Ellipsis)
+  val sub=listOf(nav.remaining,
+   s.text.takeIf{it.isNotBlank()&&it!=nav.instruction&&
+    it!=nav.eta&&it!=nav.etaLabel&&it!=nav.distance}.orEmpty())
+   .filter{it.isNotBlank()}.distinct().joinToString(" · ")
+  if(sub.isNotBlank()){Spacer(Modifier.height(2.dp))
+   Text(sub,color=Color.White.copy(alpha=0.6f),fontSize=13.sp,
+    maxLines=1,overflow=TextOverflow.Ellipsis)}
+  if(s.routeProgress in 0..100){Spacer(Modifier.height(8.dp))
+   ProgressBar(s.routeProgress)}}}
+@Composable private fun ProgressBar(progress:Int){
+ Box(Modifier.fillMaxWidth().height(4.dp)
+  .clip(RoundedCornerShape(2.dp))
+  .background(Color.White.copy(alpha=0.22f))){
+  if(progress>0)Box(Modifier.fillMaxWidth(progress/100f).height(4.dp)
+   .clip(RoundedCornerShape(2.dp)).background(Color(0xFF30D158)))}}
 @Composable private fun MinimalGlyph(s:IslandState){when(s){
  is IslandState.Media->Art(s.art,24.dp)
  is IslandState.Timer->TimerText(s,11.sp)
  is IslandState.Call->IosGlyph(IosIconKind.Phone,Color(0xFF30D158),Modifier.size(15.dp))
- is IslandState.Live->AppIcon(s.pkg)
+ is IslandState.Live->if(isNavLive(s))
+  NavArrow(navDirection(s.headingText.ifBlank{s.title}),
+   Color(0xFF30D158),Modifier.size(18.dp)) else AppIcon(s.pkg)
  else->Text("•",color=Color.White,fontSize=14.sp)}}
 @Composable private fun CallButton(kind:IosIconKind,bg:Color,interactive:Boolean,onClick:()->Unit){
  val haptics=LocalHapticFeedback.current
@@ -1004,7 +1218,7 @@ private fun fmtMs(ms:Long):String{val sec=ms/1000
   Text("Timer",color=if(s.paused)Color.White.copy(alpha=0.6f)
    else Color(0xFFFF9F0A),fontSize=size,
    fontWeight=FontWeight.SemiBold,maxLines=1,softWrap=false);return}
- if(s.paused){val rem=s.remainingMs/1000
+ if(s.paused){val rem=(s.remainingMs+999)/1000
   Text(if(rem>=3600)String.format("%d:%02d:%02d",rem/3600,rem%3600/60,rem%60)
    else String.format("%d:%02d",rem/60,rem%60),
    color=Color.White.copy(alpha=0.6f),
@@ -1016,11 +1230,21 @@ private fun fmtMs(ms:Long):String{val sec=ms/1000
  else CountdownText(s.endsAtMs,size)}
 @Composable private fun CountdownText(endsAtMs:Long,size:TextUnit){
  var now by remember{mutableLongStateOf(System.currentTimeMillis())}
+ // Was the end still in the future when this countdown first
+ // composed? If not, it is stale/unknown data, however it got
+ // here -- show "Timer", never a frozen fabricated 0:00. A
+ // countdown that reaches zero while on screen earned its 0:00.
+ val sawFuture=remember(endsAtMs){endsAtMs>System.currentTimeMillis()}
  LaunchedEffect(endsAtMs){while(true){now=System.currentTimeMillis()
   val left=endsAtMs-now;if(left<=0)break
   delay((left%1000).let{if(it==0L)1000 else it})}
   now=System.currentTimeMillis()}
- val rem=((endsAtMs-now)/1000).coerceAtLeast(0)
+ if(!sawFuture){
+  Text("Timer",color=Color(0xFFFF9F0A),fontSize=size,
+   fontWeight=FontWeight.SemiBold,maxLines=1,softWrap=false);return}
+ // Ceil: 0:01 until the end actually arrives, so a running
+ // timer never displays 0:00 early.
+ val rem=((endsAtMs-now+999)/1000).coerceAtLeast(0)
  Text(if(rem>=3600)String.format("%d:%02d:%02d",rem/3600,rem%3600/60,rem%60)
   else String.format("%d:%02d",rem/60,rem%60),
   color=if(rem<=10)Color(0xFFFF453A) else Color(0xFFFF9F0A),
@@ -1031,8 +1255,10 @@ private fun fmtMs(ms:Long):String{val sec=ms/1000
  val ctx=LocalContext.current
  Column(Modifier.fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally){
   HoleSlots(holeGuardDp,{IosGlyph(IosIconKind.Clock,Color(0xFFFF9F0A),Modifier.size(19.dp))},
-   {Text(s.label,color=Color.White.copy(alpha=0.6f),fontSize=13.sp,
-     maxLines=1,overflow=TextOverflow.Ellipsis)})
+   {val unknown=(s.paused&&s.remainingMs<=0)||(!s.paused&&s.endsAtMs<=0)
+    if(s.label.isNotBlank()&&!(unknown&&s.label=="Timer"))
+     Text(s.label,color=Color.White.copy(alpha=0.6f),fontSize=13.sp,
+      maxLines=1,overflow=TextOverflow.Ellipsis)})
   Spacer(Modifier.height(4.dp))
   TimerText(s,40.sp);Spacer(Modifier.height(8.dp))
   Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){

@@ -1,1 +1,7 @@
-<resources><string name="app_name">Isle</string></resources>
+<resources>
+    <string name="app_name">Isle</string>
+    <string name="buy_me_a_chai">Buy me a chai</string>
+    <string name="buy_me_a_chai_footer">If Isle helped, buy me a chai — tap the QR code to pay with any UPI app, or scan it from another phone. UPI: gentastic@slc</string>
+    <string name="buy_me_a_chai_button">Buy me a chai via UPI</string>
+    <string name="buy_me_a_chai_qr_description">UPI QR code to buy me a chai</string>
+</resources>

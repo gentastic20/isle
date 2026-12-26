@@ -413,7 +413,7 @@ fun Modifier.scrollEdgeBlur(
     top: Boolean,
     intensity: () -> Float,
 ): Modifier {
-    val blurPx = with(LocalDensity.current) { 22.dp.toPx() }
+    val blurPx = with(LocalDensity.current) { 28.dp.toPx() }
     val masked = this
         .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
         .drawWithContent {
@@ -422,14 +422,20 @@ fun Modifier.scrollEdgeBlur(
             drawContent()
             // Progressive mask: full strength at the screen edge,
             // easing to nothing where the band meets the page.
+            // Eased multi-stop ramp (not a linear fade): blur
+            // stays near-full at the edge, then dissolves.
             val mask = Brush.verticalGradient(
                 *(if (top) listOf(
                     0f to Color.Black.copy(alpha = i),
-                    0.55f to Color.Black.copy(alpha = i * 0.55f),
+                    0.35f to Color.Black.copy(alpha = i * 0.82f),
+                    0.65f to Color.Black.copy(alpha = i * 0.42f),
+                    0.88f to Color.Black.copy(alpha = i * 0.12f),
                     1f to Color.Transparent,
                 ) else listOf(
                     0f to Color.Transparent,
-                    0.45f to Color.Black.copy(alpha = i * 0.55f),
+                    0.12f to Color.Black.copy(alpha = i * 0.12f),
+                    0.35f to Color.Black.copy(alpha = i * 0.42f),
+                    0.65f to Color.Black.copy(alpha = i * 0.82f),
                     1f to Color.Black.copy(alpha = i),
                 )).toTypedArray()
             )
@@ -460,8 +466,14 @@ fun Modifier.scrollEdgeBlur(
         masked.drawBehind {
             drawRect(
                 Brush.verticalGradient(
-                    if (top) listOf(Color.Black.copy(alpha = 0.85f), Color.Transparent)
-                    else listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f))
+                    if (top) listOf(
+                        0f to Color.Black.copy(alpha = 0.9f),
+                        0.55f to Color.Black.copy(alpha = 0.55f),
+                        1f to Color.Transparent)
+                    else listOf(
+                        0f to Color.Transparent,
+                        0.45f to Color.Black.copy(alpha = 0.55f),
+                        1f to Color.Black.copy(alpha = 0.9f))
                 )
             )
         }

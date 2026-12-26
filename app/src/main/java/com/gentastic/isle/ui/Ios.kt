@@ -1,6 +1,5 @@
 package com.gentastic.isle.ui
 
-import android.os.Build
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
@@ -10,6 +9,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
@@ -28,14 +29,16 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -48,35 +51,30 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.gentastic.isle.R
 import com.kyant.backdrop.Backdrop
-import com.kyant.backdrop.drawBackdrop
-import com.kyant.backdrop.effects.blur
-import com.kyant.backdrop.effects.lens
-import com.kyant.backdrop.effects.vibrancy
-import com.kyant.backdrop.highlight.Highlight
-import com.kyant.backdrop.shadow.Shadow
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
- * Settings-style design language (dark grouped lists,
- * liquid-glass chrome):
+ * iOS Settings design language, exact and flat:
  *
  *  - pure-black background, inset grouped lists on #1C1C1E
- *    cards with hairline separators inset past the icon
+ *    cards, hairline separators inset past the icon tile,
+ *    chevrons, coloured 29pt flat icon tiles with white glyphs
  *  - large 34pt bold titles, 17pt row labels, 13pt secondary
- *    footers, uppercase 13pt section headers
- *  - coloured 29pt rounded icon tiles with white line glyphs
- *    (drawn, no icon font / emoji)
- *  - green #30D158 switches, blue #0A84FF accent, glass search
- *    field, and liquid-glass buttons throughout: refracting
- *    (drawBackdrop) where a backdrop legitimately sits behind
- *    the button, refined translucent surface glass matching the
- *    tab-bar blob where it does not. No tint colour anywhere --
- *    Gen rejected the blue/orange tinted variants, and the old
- *    chunky grey-gradient fake glass.
+ *    footers, uppercase 13pt section headers, Inter throughout
+ *    (free OFL, SF-like) instead of the system sans
+ *  - NO liquid-glass buttons: actions are flat dark capsules
+ *    (#1C1C1E on black, #2C2C2E inside a grouped card) with
+ *    blue #0A84FF text, like Settings buttons. Press swells
+ *    ~1.03 and brightens on a spring, with a haptic tick.
+ *  - green #30D158 switches, iOS slider (blue track, white
+ *    oval thumb), flat segmented control, flat search field.
  *
+ * Glass survives only where it is the product: the floating
+ * tab bar / blob and the progressive scroll-edge blur, which
+ * sample the page backdrop (see MainActivity / Glass.kt).
  * The island overlay itself is untouched; this is only the app.
  */
 object Ios {
@@ -100,6 +98,12 @@ object Ios {
     val Mint = Color(0xFF63E6BE)
     val Gray = Color(0xFF8E8E93)
     val SwitchOff = Color(0xFF39393D)
+    val Chevron = Color(0x4DEBEBF5)      // tertiaryLabel rgba(235,235,245,.3)
+    val ButtonBg = Color(0xFF1C1C1E)     // flat capsule on black
+    val ButtonBgInGroup = Color(0xFF2C2C2E) // flat capsule inside a card
+    val ButtonBgPressed = Color(0xFF3A3A3C)
+    val SegmentSelected = Color(0xFF636366)
+    val SliderTrackOff = Color(0xFF39393D)
 }
 
 /**
@@ -113,6 +117,21 @@ object Ios {
  */
 val IsleScript = FontFamily(Font(R.font.isle_script))
 
+/**
+ * Inter (SIL Open Font License 1.1, rsms/inter via Google
+ * Fonts): the free SF-like sans used for ALL app text.
+ * Static instances bundled in res/font (regular/medium/
+ * semibold/bold); MainActivity also installs it as the
+ * Material typography + LocalTextStyle family so plain
+ * Text() call sites inherit it.
+ */
+val Inter = FontFamily(
+    Font(R.font.inter_regular, FontWeight.Normal),
+    Font(R.font.inter_medium, FontWeight.Medium),
+    Font(R.font.inter_semibold, FontWeight.SemiBold),
+    Font(R.font.inter_bold, FontWeight.Bold),
+)
+
 @Composable
 fun IsleWordmark(fontSize: TextUnit, color: Color = Ios.Label,
                  modifier: Modifier = Modifier) {
@@ -123,7 +142,7 @@ fun IsleWordmark(fontSize: TextUnit, color: Color = Ios.Label,
 enum class IosIconKind {
     Island, Music, Bell, Sparkle, Download, Drop, Layers, Mic, Phone,
     Install, Battery, Camera, Check, Heart, Gear, Refresh, Globe,
-    Waveform, Info, Expand, Shield, Clock, Play, Pause, Next, Prev, Close, Search
+    Waveform, Info, Expand, Shield, Clock, Play, Pause, Next, Prev, Close, Search, Chai
 }
 
 /** SF-symbol-style line glyph, drawn on canvas (no emoji, no font). */
@@ -342,23 +361,32 @@ fun IosGlyph(kind: IosIconKind, color: Color, modifier: Modifier = Modifier) {
             IosIconKind.Search -> {
                 circle(0.42f, 0.42f, 0.26f); line(0.62f, 0.62f, 0.84f, 0.84f)
             }
+            IosIconKind.Chai -> {
+                // Cup with handle, saucer and steam curls.
+                val cup = Path().apply {
+                    moveTo(w * 0.16f, h * 0.42f); lineTo(w * 0.68f, h * 0.42f)
+                    lineTo(w * 0.64f, h * 0.74f)
+                    quadraticBezierTo(w * 0.62f, h * 0.84f, w * 0.50f, h * 0.84f)
+                    lineTo(w * 0.34f, h * 0.84f)
+                    quadraticBezierTo(w * 0.22f, h * 0.84f, w * 0.20f, h * 0.74f)
+                    close()
+                }
+                drawPath(cup, color, style = stroke)
+                drawArc(color, -70f, 140f, false, p(0.62f, 0.46f),
+                    Size(w * 0.30f, h * 0.30f), style = stroke)
+                line(0.14f, 0.94f, 0.72f, 0.94f)
+                line(0.34f, 0.30f, 0.34f, 0.16f); line(0.52f, 0.30f, 0.52f, 0.16f)
+            }
         }
     }
 }
 
-/** Coloured rounded icon tile, Settings-row style, with a soft
- * top sheen and hairline so it reads as a lit surface, not flat
- * paint. */
+/** Coloured rounded icon tile, Settings-row style: flat fill,
+ * no sheen/border (Settings tiles are flat paint). */
 @Composable
 fun IosIconTile(kind: IosIconKind, tile: Color, size: androidx.compose.ui.unit.Dp = 29.dp) {
-    val shape = RoundedCornerShape(size * 0.24f)
     Box(
-        Modifier.size(size).clip(shape).background(tile)
-            .background(Brush.verticalGradient(listOf(
-                Color.White.copy(alpha = 0.20f),
-                Color.White.copy(alpha = 0f),
-                Color.Black.copy(alpha = 0.14f))))
-            .border(0.5.dp, Color.White.copy(alpha = 0.14f), shape),
+        Modifier.size(size).clip(RoundedCornerShape(size * 0.24f)).background(tile),
         contentAlignment = Alignment.Center,
     ) {
         IosGlyph(kind, Color.White, Modifier.size(size * 0.66f))
@@ -374,16 +402,16 @@ fun IosGroup(
 ) {
     Column {
         if (header != null) Text(
-            header.uppercase(), color = Ios.Secondary, fontSize = 13.sp,
+            header.uppercase(), color = Ios.Secondary, fontFamily = Inter, fontSize = 13.sp,
             lineHeight = 18.sp, letterSpacing = (-0.08).sp,
             modifier = Modifier.padding(start = 16.dp, bottom = 7.dp),
         )
         Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Ios.Group),
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Ios.Group),
             content = content,
         )
         if (footer != null) Text(
-            footer, color = Ios.Secondary, fontSize = 13.sp, lineHeight = 18.sp,
+            footer, color = Ios.Secondary, fontFamily = Inter, fontSize = 13.sp, lineHeight = 18.sp,
             letterSpacing = (-0.08).sp,
             modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
         )
@@ -412,6 +440,7 @@ fun IosRow(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    val haptics = LocalHapticFeedback.current
     val highlight by animateColorAsState(
         if (pressed && onClick != null) Ios.GroupElevated else Color.Transparent,
         spring(dampingRatio = 0.9f, stiffness = 700f), label = "rowHighlight")
@@ -419,7 +448,10 @@ fun IosRow(
         Modifier.fillMaxWidth().background(highlight)
             .then(if (onClick != null) Modifier.clickable(
                 interactionSource = interaction,
-                indication = null, onClick = onClick) else Modifier)
+                indication = null, onClick = {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onClick?.invoke()
+            }) else Modifier)
             .padding(horizontal = 16.dp, vertical = if (subtitle == null) 7.5.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -428,21 +460,21 @@ fun IosRow(
             Spacer(Modifier.width(12.dp))
         }
         Column(Modifier.weight(1f)) {
-            Text(title, color = titleColor, fontSize = 17.sp,
+            Text(title, color = titleColor, fontFamily = Inter, fontSize = 17.sp,
                 lineHeight = 22.sp, letterSpacing = (-0.41).sp)
             if (subtitle != null) Text(
-                subtitle, color = Ios.Secondary, fontSize = 13.sp,
+                subtitle, color = Ios.Secondary, fontFamily = Inter, fontSize = 13.sp,
                 lineHeight = 18.sp, letterSpacing = (-0.08).sp)
         }
-        if (value != null) Text(value, color = valueColor, fontSize = 17.sp,
+        if (value != null) Text(value, color = valueColor, fontFamily = Inter, fontSize = 17.sp,
             lineHeight = 22.sp, letterSpacing = (-0.41).sp)
         if (chevron) {
             Spacer(Modifier.width(8.dp))
             Canvas(Modifier.size(8.dp, 14.dp)) {
                 val sw = size.minDimension * 0.22f
-                drawLine(Ios.Tertiary, Offset(size.width * 0.2f, size.height * 0.08f),
+                drawLine(Ios.Chevron, Offset(size.width * 0.2f, size.height * 0.08f),
                     Offset(size.width * 0.85f, size.height * 0.5f), sw, StrokeCap.Round)
-                drawLine(Ios.Tertiary, Offset(size.width * 0.85f, size.height * 0.5f),
+                drawLine(Ios.Chevron, Offset(size.width * 0.85f, size.height * 0.5f),
                     Offset(size.width * 0.2f, size.height * 0.92f), sw, StrokeCap.Round)
             }
         }
@@ -452,17 +484,26 @@ fun IosRow(
 /** Switch: 51x31, green on, white knob. */
 @Composable
 fun IosSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
+    val haptics = LocalHapticFeedback.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val swell = animateFloatAsState(if (pressed) 1.03f else 1f,
+        spring(dampingRatio = 0.62f, stiffness = 520f), label = "switchSwell")
     val knobX by animateDpAsState(if (checked) 22.dp else 2.dp,
         spring(dampingRatio = 0.85f, stiffness = 500f), label = "switch")
     val track by animateColorAsState(if (checked) Ios.Green else Ios.SwitchOff,
         spring(dampingRatio = 0.85f, stiffness = 500f), label = "switchTrack")
     Box(
-        Modifier.size(51.dp, 31.dp).clip(CircleShape)
+        Modifier.graphicsLayer { scaleX = swell.value; scaleY = swell.value }
+            .size(51.dp, 31.dp).clip(CircleShape)
             .background(track)
             .border(0.5.dp, Color.White.copy(alpha = 0.08f), CircleShape)
             .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null, role = Role.Switch) { onChange(!checked) },
+                interactionSource = interaction,
+                indication = null, role = Role.Switch) {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onChange(!checked)
+            },
     ) {
         Box(
             Modifier.offset(x = knobX, y = 2.dp).size(27.dp)
@@ -484,10 +525,10 @@ fun IosToggleRow(
         IosIconTile(kind, tile)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, color = Ios.Label, fontSize = 17.sp,
+            Text(title, color = Ios.Label, fontFamily = Inter, fontSize = 17.sp,
                 lineHeight = 22.sp, letterSpacing = (-0.41).sp)
             if (subtitle != null) Text(
-                subtitle, color = Ios.Secondary, fontSize = 13.sp,
+                subtitle, color = Ios.Secondary, fontFamily = Inter, fontSize = 13.sp,
                 lineHeight = 18.sp, letterSpacing = (-0.08).sp)
         }
         Spacer(Modifier.width(10.dp))
@@ -496,16 +537,15 @@ fun IosToggleRow(
 }
 
 /**
- * Segmented control: capsule track, ONE selected indicator that
- * slides between segments on a spring, like the tab-bar blob.
- * The indicator is the same refined surface glass as the blob --
- * translucent white, specular edge, soft shadow -- never the
- * chunky grey gradient stack that read as a button inside the
- * track. Position is a layout-phase offset reading an
- * Animatable, so sliding never recomposes the labels.
+ * Segmented control: capsule track, ONE flat selected indicator
+ * (#636366, iOS dark segmented) that slides between segments on
+ * a spring. No glass, no gradient. Position is a layout-phase
+ * offset reading an Animatable, so sliding never recomposes
+ * the labels.
  */
 @Composable
 fun IosSegmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+    val haptics = LocalHapticFeedback.current
     val sel = selected.coerceIn(0, options.lastIndex)
     val pos = remember { Animatable(sel.toFloat()) }
     LaunchedEffect(sel) {
@@ -521,17 +561,11 @@ fun IosSegmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit) 
         Box(
             Modifier.offset { IntOffset((pos.value * segWPx).roundToInt(), 0) }
                 .width(segW).height(28.dp)
-                .shadow(3.dp, CircleShape, clip = false,
+                .shadow(2.dp, CircleShape, clip = false,
                     ambientColor = Color.Black.copy(alpha = 0.35f),
                     spotColor = Color.Black.copy(alpha = 0.35f))
                 .clip(CircleShape)
-                .background(Brush.verticalGradient(listOf(
-                    Color.White.copy(alpha = 0.20f),
-                    Color.White.copy(alpha = 0.13f))))
-                .border(0.5.dp, Brush.verticalGradient(listOf(
-                    Color.White.copy(alpha = 0.45f),
-                    Color.White.copy(alpha = 0.10f),
-                    Color.White.copy(alpha = 0.25f))), CircleShape),
+                .background(Ios.SegmentSelected),
         )
         Row(Modifier.fillMaxWidth()) {
             options.forEachIndexed { i, label ->
@@ -540,7 +574,11 @@ fun IosSegmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit) 
                         .clip(CircleShape)
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
-                            indication = null) { onSelect(i) }
+                            indication = null) {
+                            if (i != sel) haptics.performHapticFeedback(
+                                HapticFeedbackType.TextHandleMove)
+                            onSelect(i)
+                        }
                         .padding(horizontal = 4.dp),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -548,7 +586,7 @@ fun IosSegmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit) 
                         label,
                         color = if (i == sel) Ios.Label
                             else Ios.Label.copy(alpha = 0.75f),
-                        fontSize = 13.sp,
+                        fontFamily = Inter, fontSize = 13.sp,
                         lineHeight = 18.sp, letterSpacing = (-0.08).sp,
                         fontWeight = if (i == sel) FontWeight.SemiBold
                             else FontWeight.Normal,
@@ -562,122 +600,60 @@ fun IosSegmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit) 
 }
 
 /**
- * Liquid-glass button, Kyant LiquidButton style, clear and
- * untinted. Two honest variants:
+ * Flat iOS Settings button: dark capsule (#1C1C1E on the black
+ * page, #2C2C2E when it sits inside a #1C1C1E grouped card),
+ * blue semibold text, no glass/gradient/rim/shadow stack.
+ * Press: swells ~1.03 and brightens on a spring, haptic tick
+ * on release-tap. Scale/colour read the animated press state
+ * in draw/layout phase, so idle buttons cost zero redraws.
  *
- *  - [backdrop] supplied (the button floats OVER recorded
- *    content, e.g. the onboarding CTA over the permission list):
- *    true refraction via drawBackdrop -- vibrancy, light blur,
- *    lens with depth effect, library highlight + shadow -- the
- *    same recipe as the tab bar and its blob.
- *  - No backdrop (in-flow buttons inside a grouped card, where
- *    the only thing behind is flat card/black and the button
- *    sits inside the very layer the tab bar records, so sampling
- *    it would be circular): refined surface glass matching the
- *    tab blob -- translucent white surface (never an opaque grey
- *    gradient), the AGSL liquidGlass rim for fresnel/specular/
- *    dispersion, and a hairline specular edge brightest at top.
- *
- * Press is a gel response -- capsule swells slightly, surface
- * brightens, rim widens -- all read in draw/layout phase from
- * the animated press state, so a press never recomposes the
- * label and idle buttons cost zero redraws.
+ * [backdrop] is accepted for call-site compatibility and
+ * deliberately ignored -- buttons no longer refract anything.
  */
 @Composable
-private fun LiquidGlassButton(
+private fun FlatIosButton(
     text: String,
     enabled: Boolean,
-    primary: Boolean,
+    inGroup: Boolean,
     height: androidx.compose.ui.unit.Dp,
     textColor: Color,
-    backdrop: Backdrop?,
     onClick: () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    val haptics = LocalHapticFeedback.current
     val press = animateFloatAsState(if (pressed && enabled) 1f else 0f,
-        spring(dampingRatio = 0.62f, stiffness = 520f), label = "liquidPress")
+        spring(dampingRatio = 0.62f, stiffness = 520f), label = "buttonPress")
     val shape = RoundedCornerShape(percent = 50)
-    val density = LocalDensity.current
-    val blurPx = with(density) { 2.dp.toPx() }
-    val lensPx = with(density) { 16.dp.toPx() }
-    // Surface alpha matched to the tab blob (white 0.14): primary
-    // a touch brighter, secondary quieter, press lifts both.
-    val base = if (primary) 0.15f else 0.09f
-    val refracting = backdrop != null && Build.VERSION.SDK_INT >= 33
-    val glass = if (backdrop != null && Build.VERSION.SDK_INT >= 33) {
-        Modifier.drawBackdrop(
-            backdrop = backdrop,
-            shape = { shape },
-            effects = {
-                vibrancy()
-                blur(blurPx)
-                lens(lensPx, lensPx, depthEffect = true)
-            },
-            highlight = { Highlight.Default },
-            shadow = { Shadow.Default },
-            onDrawSurface = {
-                drawRect(Color.White.copy(
-                    alpha = base + press.value * 0.10f))
-            },
-        )
-    } else {
-        Modifier.drawBehind {
-            val p = press.value
-            val top = base + 0.05f + p * 0.10f
-            val mid = base + p * 0.08f
-            val bottom = base - 0.02f + p * 0.06f
-            drawRect(Brush.verticalGradient(
-                0f to Color.White.copy(alpha = top.coerceIn(0f, 1f)),
-                0.45f to Color.White.copy(alpha = mid.coerceIn(0f, 1f)),
-                1f to Color.White.copy(alpha = bottom.coerceIn(0f, 1f)),
-            ))
-        }
-    }
+    val baseBg = if (inGroup) Ios.ButtonBgInGroup else Ios.ButtonBg
     Box(
         Modifier.fillMaxWidth().height(height)
             .graphicsLayer {
-                val s = 1f + press.value * 0.03f
-                scaleX = s; scaleY = s
+                val sc = 1f + press.value * 0.03f
+                scaleX = sc; scaleY = sc
                 alpha = if (enabled) 1f else 0.5f
             }
-            // drawBackdrop brings its own shadow/highlight and
-            // clips to the shape; the surface variant needs both.
-            .then(if (refracting) Modifier else Modifier
-                .shadow(8.dp, shape, clip = false,
-                    ambientColor = Color.Black.copy(alpha = 0.35f),
-                    spotColor = Color.Black.copy(alpha = 0.35f))
-                .clip(shape))
-            .then(glass)
-            // Fresnel rim / specular / dispersion over either
-            // variant; press widens and brightens it in draw phase.
-            .liquidGlass(
-                time = rememberGlassTime(), radiusDp = 50f,
-                intensity = if (enabled) 0.9f else 0.4f,
-                shape = shape, pressProvider = { press.value })
-            // Hairline specular edge, brightest where it faces
-            // the light (top), fainter counter-edge below.
+            .clip(shape)
             .drawBehind {
+                // Brighten toward ButtonBgPressed as press -> 1.
                 val p = press.value
-                val w = 1.dp.toPx()
-                drawRoundRect(
-                    brush = Brush.verticalGradient(listOf(
-                        Color.White.copy(alpha = 0.55f + p * 0.30f),
-                        Color.White.copy(alpha = 0.12f + p * 0.08f),
-                        Color.White.copy(alpha = 0.30f + p * 0.15f))),
-                    topLeft = Offset(w / 2, w / 2),
-                    size = Size(size.width - w, size.height - w),
-                    cornerRadius = CornerRadius(size.height / 2, size.height / 2),
-                    style = Stroke(width = w),
-                )
+                drawRect(Color(
+                    red = baseBg.red + (Ios.ButtonBgPressed.red - baseBg.red) * p,
+                    green = baseBg.green + (Ios.ButtonBgPressed.green - baseBg.green) * p,
+                    blue = baseBg.blue + (Ios.ButtonBgPressed.blue - baseBg.blue) * p,
+                ))
             }
             .clickable(
                 interactionSource = interaction,
-                indication = null, enabled = enabled, onClick = onClick),
+                indication = null, enabled = enabled) {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onClick()
+            },
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text, color = if (enabled) textColor else Ios.Secondary,
+            fontFamily = Inter,
             fontSize = 17.sp, lineHeight = 22.sp,
             letterSpacing = (-0.41).sp, fontWeight = FontWeight.SemiBold,
             maxLines = 1,
@@ -685,59 +661,138 @@ private fun LiquidGlassButton(
     }
 }
 
-/** Primary button: liquid-glass capsule. Pass [backdrop] only
- * when the button floats over content recorded as that backdrop
- * (never from inside the recorded layer itself). */
+/** Primary action: flat dark capsule, blue text (Settings style). */
 @Composable
 fun IosButton(
     text: String,
     enabled: Boolean = true,
-    backdrop: Backdrop? = null,
+    @Suppress("UNUSED_PARAMETER") backdrop: Backdrop? = null,
     onClick: () -> Unit,
 ) {
-    LiquidGlassButton(text, enabled, primary = true, height = 50.dp,
-        textColor = Ios.Label, backdrop = backdrop, onClick = onClick)
+    FlatIosButton(text, enabled, inGroup = false, height = 50.dp,
+        textColor = Ios.Blue, onClick = onClick)
 }
 
-/** Secondary button: same capsule, quieter surface. */
+/** Secondary action: same flat capsule, blue text. */
 @Composable
 fun IosSecondaryButton(
     text: String,
     enabled: Boolean = true,
-    backdrop: Backdrop? = null,
+    @Suppress("UNUSED_PARAMETER") backdrop: Backdrop? = null,
     onClick: () -> Unit,
 ) {
-    LiquidGlassButton(text, enabled, primary = false, height = 50.dp,
-        textColor = Ios.Label, backdrop = backdrop, onClick = onClick)
+    FlatIosButton(text, enabled, inGroup = false, height = 50.dp,
+        textColor = Ios.Blue, onClick = onClick)
 }
 
 /**
- * In-group action button (Restart Island, Make Isle the
- * Assistant, ...): same liquid-glass capsule, inset to the
- * group's 16dp padding so it floats inside the card instead of
- * touching its edges. Pass inset = 0.dp where the caller
- * already pads (the onboarding Skip button).
+ * In-group action (Restart Island, Make Isle the Assistant):
+ * flat #2C2C2E capsule inset to the group's 16dp padding so it
+ * reads as a button inside the #1C1C1E card. Pass inset = 0.dp
+ * where the caller already pads (onboarding Skip). Default
+ * text is blue; callers may pass a quieter colour (Skip).
  */
 @Composable
 fun IosPlainButton(
     text: String,
-    color: Color = Ios.Label,
+    color: Color = Ios.Blue,
     inset: androidx.compose.ui.unit.Dp = 16.dp,
-    backdrop: Backdrop? = null,
+    @Suppress("UNUSED_PARAMETER") backdrop: Backdrop? = null,
     onClick: () -> Unit,
 ) {
     Box(Modifier.fillMaxWidth().padding(horizontal = inset, vertical = 8.dp)) {
-        LiquidGlassButton(text, enabled = true, primary = false,
-            height = 44.dp, textColor = color, backdrop = backdrop,
-            onClick = onClick)
+        FlatIosButton(text, enabled = true, inGroup = inset > 0.dp,
+            height = 44.dp, textColor = color, onClick = onClick)
     }
 }
 
 /**
- * Glass search field, Settings/Contacts style: translucent
- * capsule, magnifier glyph, secondary placeholder, clear button
- * while typing. Surface glass (it lives in the scrolling page,
- * so no backdrop sampling); focus brightens the specular edge.
+ * iOS slider: 4dp rounded track, blue filled portion, dark
+ * remainder, white oval thumb (30x24dp) with a soft shadow.
+ * Drag or tap anywhere on the track; thumb swells while
+ * dragging, haptic tick on grab and on hitting either end.
+ * Value is hoisted; position reads it in layout phase.
+ */
+@Composable
+fun IosSlider(
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    onChange: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val haptics = LocalHapticFeedback.current
+    val latestOnChange by rememberUpdatedState(onChange)
+    var dragging by remember { mutableStateOf(false) }
+    var atEnd by remember { mutableStateOf(false) }
+    val swell = animateFloatAsState(if (dragging) 1.12f else 1f,
+        spring(dampingRatio = 0.62f, stiffness = 520f), label = "sliderSwell")
+    val span = (range.endInclusive - range.start).takeIf { it > 0f } ?: 1f
+    val fraction = ((value - range.start) / span).coerceIn(0f, 1f)
+    BoxWithConstraints(modifier.fillMaxWidth().height(32.dp)) {
+        val thumbW = 30.dp
+        val widthPx = constraints.maxWidth.toFloat()
+        val thumbPx = with(LocalDensity.current) { thumbW.toPx() }
+        val usablePx = (widthPx - thumbPx).coerceAtLeast(1f)
+        fun setFromX(x: Float) {
+            val f = ((x - thumbPx / 2f) / usablePx).coerceIn(0f, 1f)
+            val end = f <= 0f || f >= 1f
+            if (end && !atEnd) haptics.performHapticFeedback(
+                HapticFeedbackType.TextHandleMove)
+            atEnd = end
+            latestOnChange(range.start + f * span)
+        }
+        // Track, inset by half the thumb so the fill ends
+        // under the thumb centre, like UISlider.
+        Box(
+            Modifier.align(Alignment.Center)
+                .fillMaxWidth().padding(horizontal = thumbW / 2)
+                .height(4.dp).clip(CircleShape).background(Ios.SliderTrackOff),
+        ) {
+            Box(Modifier.fillMaxWidth(fraction).fillMaxHeight()
+                .clip(CircleShape).background(Ios.Blue))
+        }
+        // White oval thumb.
+        Box(
+            Modifier.align(Alignment.CenterStart)
+                .offset { IntOffset((fraction * usablePx).roundToInt(), 0) }
+                .graphicsLayer { scaleX = swell.value; scaleY = swell.value }
+                .size(thumbW, 24.dp)
+                .shadow(3.dp, CircleShape, clip = false,
+                    ambientColor = Color.Black.copy(alpha = 0.4f),
+                    spotColor = Color.Black.copy(alpha = 0.4f))
+                .clip(CircleShape).background(Color.White)
+                .border(0.5.dp, Color.Black.copy(alpha = 0.08f), CircleShape),
+        )
+        // Gesture surface over the whole control.
+        Box(
+            Modifier.fillMaxSize()
+                .pointerInput(widthPx, range) {
+                    detectTapGestures { offset -> setFromX(offset.x) }
+                }
+                .pointerInput(widthPx, range) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { offset ->
+                            dragging = true
+                            haptics.performHapticFeedback(
+                                HapticFeedbackType.TextHandleMove)
+                            setFromX(offset.x)
+                        },
+                        onDragEnd = { dragging = false; atEnd = false },
+                        onDragCancel = { dragging = false; atEnd = false },
+                    ) { change, _ ->
+                        change.consume()
+                        setFromX(change.position.x)
+                    }
+                },
+        )
+    }
+}
+
+/**
+ * Flat search field, Settings style: #1C1C1E capsule (the
+ * grouped-card colour on the black page), magnifier glyph,
+ * secondary placeholder, clear button while typing. No glass.
+ * Focus only deepens the hairline slightly.
  */
 @Composable
 fun IosSearchField(
@@ -751,16 +806,9 @@ fun IosSearchField(
     Row(
         modifier.fillMaxWidth().height(40.dp)
             .clip(shape)
-            .background(Brush.verticalGradient(listOf(
-                Color.White.copy(alpha = 0.13f),
-                Color.White.copy(alpha = 0.08f))))
-            .liquidGlass(
-                time = rememberGlassTime(), radiusDp = 50f,
-                intensity = 0.65f, shape = shape)
-            .border(0.5.dp, Brush.verticalGradient(listOf(
-                Color.White.copy(alpha = if (focused) 0.50f else 0.32f),
-                Color.White.copy(alpha = 0.08f),
-                Color.White.copy(alpha = 0.20f))), shape)
+            .background(Ios.Group)
+            .border(0.5.dp,
+                Color.White.copy(alpha = if (focused) 0.16f else 0.06f), shape)
             .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -768,13 +816,13 @@ fun IosSearchField(
         Spacer(Modifier.width(8.dp))
         Box(Modifier.weight(1f)) {
             if (value.isEmpty()) Text(
-                placeholder, color = Ios.Secondary, fontSize = 17.sp,
-                lineHeight = 22.sp, letterSpacing = (-0.41).sp)
+                placeholder, color = Ios.Secondary, fontFamily = Inter,
+                fontSize = 17.sp, lineHeight = 22.sp, letterSpacing = (-0.41).sp)
             BasicTextField(
                 value = value, onValueChange = onValueChange,
                 singleLine = true,
                 textStyle = androidx.compose.ui.text.TextStyle(
-                    color = Ios.Label, fontSize = 17.sp,
+                    color = Ios.Label, fontFamily = Inter, fontSize = 17.sp,
                     lineHeight = 22.sp, letterSpacing = (-0.41).sp),
                 cursorBrush = SolidColor(Ios.Blue),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -802,7 +850,7 @@ fun IosSearchField(
 @Composable
 fun IosLargeTitle(title: String) {
     Text(
-        title, color = Ios.Label, fontSize = 34.sp, fontWeight = FontWeight.Bold,
+        title, color = Ios.Label, fontFamily = Inter, fontSize = 34.sp, fontWeight = FontWeight.Bold,
         lineHeight = 41.sp, letterSpacing = (-0.4).sp,
         modifier = Modifier.padding(top = 10.dp, bottom = 2.dp),
     )

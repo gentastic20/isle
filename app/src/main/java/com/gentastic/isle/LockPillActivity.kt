@@ -25,6 +25,7 @@ import com.gentastic.isle.data.CutoutStore
 import com.gentastic.isle.data.IslandState
 import com.gentastic.isle.data.IslandStore
 import com.gentastic.isle.data.Prefs
+import com.gentastic.isle.service.IslandService
 import com.gentastic.isle.ui.IslandPill
 
 /** The lockscreen pill. TYPE_APPLICATION_OVERLAY windows are
@@ -59,17 +60,31 @@ import com.gentastic.isle.ui.IslandPill
  * locking the phone must never light the screen back up. */
 class LockPillActivity:ComponentActivity(){
  private val unlock=object:BroadcastReceiver(){
-  override fun onReceive(c:Context,i:Intent){finish()}}
+  override fun onReceive(c:Context,i:Intent){finishToOverlay()}}
+ /** Unlock handback: tell the service (its onStartCommand
+  * resync clears the lock gate, cancels the lock Live Update
+  * and re-attaches/ungates the overlay -- a missed
+  * USER_PRESENT in the service was "unlock, no island"), then
+  * remove this task entirely so it can never pop back over
+  * the app the user opens next. */
+ private fun finishToOverlay(){
+  IslandService.start(this)
+  finishAndRemoveTask()}
  override fun onCreate(savedInstanceState:Bundle?){
   super.onCreate(savedInstanceState)
   setShowWhenLocked(true)
   setTurnScreenOn(false)
   // Back gesture/button: dismiss the pill, reveal the normal
   // lockscreen underneath. The keyguard itself is untouched --
-  // the phone stays locked, just without the island.
+  // the phone stays locked, just without the island. The
+  // dismissal is remembered for this lock session: the service
+  // must not relaunch the pill (directly or via the Live
+  // Update full-screen intent) until the next lock.
   onBackPressedDispatcher.addCallback(this,
    object:OnBackPressedCallback(true){
-    override fun handleOnBackPressed(){finish()}})
+    override fun handleOnBackPressed(){
+     IslandStore.lockPillDismissed=true
+     finishAndRemoveTask()}})
   WindowCompat.setDecorFitsSystemWindows(window,false)
   window.setBackgroundDrawableResource(android.R.color.transparent)
   window.setDimAmount(0f)
@@ -151,9 +166,11 @@ class LockPillActivity:ComponentActivity(){
   super.onResume()
   // Launched with no secure lock set (keyguard not actually
   // locked), or unlocked while we were paused: the overlay
-  // owns the pill now, this window must not linger on top.
+  // owns the pill now, this window must not linger on top --
+  // hand back and remove the task so opening an app cannot
+  // pop this activity back to the front.
   if(!getSystemService(KeyguardManager::class.java).isKeyguardLocked)
-   finish()}
+   finishToOverlay()}
  override fun onDestroy(){
   try{unregisterReceiver(unlock)}catch(e:Exception){}
   super.onDestroy()}}

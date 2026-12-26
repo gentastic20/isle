@@ -40,7 +40,32 @@ sealed interface IslandState{
   // Timer fallback (end time unknowable, e.g. Samsung RemoteViews)
   // passes 80 so it still beats Media like a real Timer would --
   // at the default 40 it was invisible behind music (Gen S24).
-  override val priority:Int=40):IslandState
+  override val priority:Int=40,
+  // Navigation decomposition (Google Maps ongoing notification:
+  // title="100 m · Turn left toward X", text=null,
+  // subText="Arrive 7:53 pm", shortCriticalText="100 m",
+  // progress/progressMax=metres travelled/route metres).
+  // Compact must show heading/ETA, NEVER route progress: at trip
+  // start progress is ~1%, which read as a bogus "1%" ETA, and
+  // the raw subText truncated to "Arriv…" in the trailing slot.
+  // So for navigation progress stays -1 and the route percent
+  // rides routeProgress (expanded bar only); etaText is the
+  // slot-sized ETA with the "Arrive" prefix already stripped.
+  /** Slot-sized ETA, e.g. "7:53 pm" (no "Arrive" prefix). */
+  val etaText:String="",
+  /** Full ETA line, e.g. "Arrive 7:53 pm". */
+  val etaLabel:String="",
+  /** Manoeuvre/heading, e.g. "Turn left toward MG Road". */
+  val headingText:String="",
+  /** Distance to the next manoeuvre, e.g. "100 m". */
+  val distanceText:String="",
+  /** Route distance remaining, e.g. "4.2 km" (Maps metres only). */
+  val remainingText:String="",
+  /** Navigation route percent 0..100, -1 unknown. Expanded bar
+   * only -- never a compact-slot value. */
+  val routeProgress:Int=-1,
+  /** Raw EXTRA_SUB_TEXT, kept for expanded/detail rendering. */
+  val subText:String=""):IslandState
  data class Alert(val label:String,val value:String="",val icon:String=""):IslandState{
   override val key:String="Alert"
   override val priority:Int=0}
@@ -91,6 +116,12 @@ object IslandStore{
  private var transient:IslandState?=null
  private var focusKey:String?=null
  private var focusUntilMs=0L
+ /** Bubble-tap focus is pinned: an explicit tap on the detached
+  * bubble must switch to THAT activity even when it is the
+  * lower-priority one (paused media beside a running timer) --
+  * plain focus only breaks priority ties, so the tap used to do
+  * nothing visible. A call still preempts a pinned focus. */
+ private var focusPinned=false
  /** Dormant activities the island has finished with (Gen: music
   * not playing, no timer, nothing for ~10s -> island EMPTY,
   * exactly like iPhone). Paused media/timer used to shrink to a
@@ -106,8 +137,9 @@ object IslandStore{
   (s is IslandState.Media&&!s.playing)||
   (s is IslandState.Timer&&s.paused)||
   // Paused timer fallback, or a Live Activity at 100% (download
-  // done, delivery arrived): finished, so it empties too.
-  (s is IslandState.Live&&(s.paused||s.progress>=100))
+  // done, delivery arrived, route complete): finished, empties too.
+  (s is IslandState.Live&&(s.paused||s.progress>=100||
+   s.routeProgress>=100))
  /** Activities the island may show: everything except retired
   * dormant ones. A retired activity that turns active again
   * (playing / timer resumed) is visible by definition. */
@@ -119,16 +151,41 @@ object IslandStore{
   // priority 1000 forever, so a later timer never reached the
   // island (Gen v0.7). Expire it, and a strictly higher-priority
   // activity always wins over focus.
-  if(System.currentTimeMillis()>focusUntilMs)focusKey=null
+  if(System.currentTimeMillis()>focusUntilMs){focusKey=null;focusPinned=false}
   val vis=visible()
   val topPriority=vis.maxOfOrNull{it.priority}?:0
+  // A call (priority 100) always preempts even a pinned bubble
+  // focus; the pinned activity returns as secondary meanwhile.
+  val callPreempts=vis.any{it.key!=focusKey&&it.priority>=100}
   val sorted=vis.sortedWith(compareByDescending<IslandState>{
-   if(it.key==focusKey&&it.priority>=topPriority)1000 else it.priority})
+   if(it.key==focusKey&&!callPreempts&&
+    (focusPinned||it.priority>=topPriority))1000 else it.priority})
   primary.value=vis.maxByOrNull{it.priority}
   state.value=transient?:sorted.firstOrNull()?:IslandState.Idle
   secondary.value=if(transient==null)sorted.getOrNull(1) else sorted.firstOrNull()}
+ /** Back-swipe dismissed the lock pill for THIS lock session:
+  * the normal lockscreen (clock/widgets/Now Bar, no pill) must
+  * stay until the next lock. IslandService must not relaunch
+  * LockPillActivity -- directly or via the Live Update's
+  * full-screen intent -- while this is set. Reset on screen-off
+  * (new lock session) and on unlock handback. */
+ @Volatile var lockPillDismissed=false
  @Synchronized fun activity(key:String)=activities.firstOrNull{it.key==key}
- @Synchronized fun setActivity(s:IslandState){
+ /** Never let a fabricated/stale timer end reach the UI: a
+  * running end at/before now, or a paused timer with no known
+  * remaining, is UNKNOWN (endsAtMs=0), not a red "0:00" frozen
+  * on the island (Gen S24 Samsung extras). A real end is always
+  * in the future at post time; anything else was misparsed. */
+ private fun normalized(s:IslandState):IslandState{
+  if(s !is IslandState.Timer)return s
+  val now=System.currentTimeMillis()
+  return when{
+   s.paused&&s.remainingMs<=0L->
+    if(s.endsAtMs==0L)s else s.copy(endsAtMs=0L,remainingMs=0L)
+   !s.paused&&s.endsAtMs in 1..now->s.copy(endsAtMs=0L)
+   else->s}}
+ @Synchronized fun setActivity(raw:IslandState){
+  val s=normalized(raw)
   val prev=activities.firstOrNull{it.key==s.key}
   // Identical re-post (nav/live updates fire ~1/s): no recompose churn.
   if(prev==s)return
@@ -141,10 +198,19 @@ object IslandStore{
   activities.removeAll{it.key==s.key};activities.add(s);recompute()}
  @Synchronized fun removeActivity(key:String){
   retired.remove(key)
-  if(activities.removeAll{it.key==key}){if(focusKey==key)focusKey=null;recompute()}}
+  if(activities.removeAll{it.key==key}){if(focusKey==key){focusKey=null;focusPinned=false};recompute()}}
  @Synchronized fun removeActivityClass(cls:Class<*>){
-  activities.filter{cls.isInstance(it)}.forEach{retired.remove(it.key)}
+  val gone=activities.filter{cls.isInstance(it)}
+  gone.forEach{retired.remove(it.key)}
+  if(focusKey!=null&&gone.any{it.key==focusKey}){focusKey=null;focusPinned=false}
   if(activities.removeAll{cls.isInstance(it)})recompute()}
+ /** Outside tap: collapse an EXPANDED island only. Collapsed /
+  * compact / peek / banner outside taps change nothing here --
+  * the tap passes through to the app below (service window
+  * flags), it must not dismiss or switch anything. */
+ @Synchronized fun collapseExpanded():Boolean{
+  if(!expanded.value)return false
+  expanded.value=false;return true}
  /** 10s of nothing: retire every dormant activity so the island
   * goes empty (or drops just the stale secondary bubble while a
   * real activity keeps running). Expanded/minimal reset only
@@ -153,7 +219,7 @@ object IslandStore{
  @Synchronized fun retireDormant(){
   val before=state.value.key
   if(!activities.filter{isDormant(it)}.any{retired.add(it.key)})return
-  if(focusKey!=null&&focusKey in retired)focusKey=null
+  if(focusKey!=null&&focusKey in retired){focusKey=null;focusPinned=false}
   recompute()
   if(state.value.key!=before){expanded.value=false;minimal.value=false}}
  @Synchronized fun hasActivity(key:String)=activities.any{it.key==key}
@@ -162,12 +228,22 @@ object IslandStore{
  @Synchronized fun dismissTransient(ifState:IslandState?=null){
   if(ifState==null||transient==ifState){transient=null;expanded.value=false;recompute()}}
  @Synchronized fun currentTransient()=transient
- /** Swipe across / tap minimal bubble: bring that activity forward. */
+ /** Swipe across / tap minimal bubble: bring THE BUBBLE activity
+  * forward -- i.e. the current secondary, exactly what the user
+  * tapped -- not a fresh priority sort (which could pick a third
+  * activity that was never in the bubble). Focus then PERSISTS
+  * until the user switches back or the activity ends: the old
+  * 30s expiry flipped the island back on its own (a pop). A
+  * strictly higher-priority activity still wins over focus in
+  * recompute(), so a timer arriving over focused media shows. */
  @Synchronized fun focusNext(){
-  val sorted=visible().sortedByDescending{it.priority}
-  if(sorted.size<2)return
-  val cur=state.value
-  val next=sorted.firstOrNull{it.key!=cur.key}?:return
-  focusKey=next.key;focusUntilMs=System.currentTimeMillis()+30_000
+  val target=secondary.value?:return
+  if(target.key==state.value.key)return
+  focusKey=target.key;focusUntilMs=Long.MAX_VALUE;focusPinned=false
   expanded.value=false;minimal.value=false;recompute()}
- @Synchronized fun clearFocus(){focusKey=null;recompute()}}
+ /** Bring a named activity forward (bubble tap with a known key). */
+ @Synchronized fun focusActivity(key:String){
+  if(activities.none{it.key==key}||state.value.key==key)return
+  focusKey=key;focusUntilMs=Long.MAX_VALUE;focusPinned=true
+  expanded.value=false;minimal.value=false;recompute()}
+ @Synchronized fun clearFocus(){focusKey=null;focusPinned=false;recompute()}}

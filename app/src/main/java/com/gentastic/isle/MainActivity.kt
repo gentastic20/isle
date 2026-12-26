@@ -11,12 +11,13 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -25,15 +26,18 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
@@ -54,19 +58,40 @@ import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.shadow.Shadow
 import com.gentastic.isle.update.Updater
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
- * App UI in a Settings-style design language: black background,
- * large titles, glass search field, inset grouped lists with
- * coloured icon tiles, green switches, segmented controls, and
- * a floating liquid-glass tab bar. Pages slide horizontally in
- * sync with the tab pill; scroll edges dissolve into progressive
- * blur. See ui/Ios.kt and ui/Glass.kt. The island overlay is
- * separate.
+ * App UI in the iOS Settings design language: black background,
+ * large titles, flat search field, inset grouped lists with
+ * coloured icon tiles, green switches, segmented controls, flat
+ * dark blue-text buttons (no liquid-glass buttons), Inter type,
+ * and a floating liquid-glass tab bar. Pages are a real
+ * HorizontalPager; the tab blob is derived from the pager
+ * position so tab and page can never disagree. Scroll edges
+ * dissolve into progressive blur. See ui/Ios.kt / ui/Glass.kt.
+ * The island overlay is separate.
  */
+// Inter for every Material text style (see ui/Ios.kt Inter).
+private val InterTypography=Typography(
+ displayLarge=Typography().displayLarge.copy(fontFamily=Inter),
+ displayMedium=Typography().displayMedium.copy(fontFamily=Inter),
+ displaySmall=Typography().displaySmall.copy(fontFamily=Inter),
+ headlineLarge=Typography().headlineLarge.copy(fontFamily=Inter),
+ headlineMedium=Typography().headlineMedium.copy(fontFamily=Inter),
+ headlineSmall=Typography().headlineSmall.copy(fontFamily=Inter),
+ titleLarge=Typography().titleLarge.copy(fontFamily=Inter),
+ titleMedium=Typography().titleMedium.copy(fontFamily=Inter),
+ titleSmall=Typography().titleSmall.copy(fontFamily=Inter),
+ bodyLarge=Typography().bodyLarge.copy(fontFamily=Inter),
+ bodyMedium=Typography().bodyMedium.copy(fontFamily=Inter),
+ bodySmall=Typography().bodySmall.copy(fontFamily=Inter),
+ labelLarge=Typography().labelLarge.copy(fontFamily=Inter),
+ labelMedium=Typography().labelMedium.copy(fontFamily=Inter),
+ labelSmall=Typography().labelSmall.copy(fontFamily=Inter))
+
 class MainActivity:ComponentActivity(){
  // Hoisted out of setContent so onNewIntent (screenshot script re-launches
  // with --activity-clear-top --activity-single-top) can switch tabs too.
@@ -137,7 +162,7 @@ class MainActivity:ComponentActivity(){
   applyDemo(intent)
   window.decorView.setOnApplyWindowInsetsListener{v,insets->
    CutoutStore.info.value=CutoutProbe.probe(this,insets.displayCutout);v.onApplyWindowInsets(insets)}
-  setContent{MaterialTheme(colorScheme=darkColorScheme(
+  setContent{MaterialTheme(typography=InterTypography,colorScheme=darkColorScheme(
    primary=Ios.Blue,background=Ios.Bg,surface=Ios.Group,
    onBackground=Ios.Label,onSurface=Ios.Label)){
    var update by remember{mutableStateOf<ReleaseInfo?>(null)}
@@ -151,20 +176,37 @@ class MainActivity:ComponentActivity(){
    // edges refract/blur it. Genuine refraction of pixels behind
    // them -- possible in-app because we own the backdrop.
    val backdrop=rememberLayerBackdrop{drawRect(Ios.Bg);drawContent()}
-   // Tab-pill state hoisted above the pages: the SAME Animatable
-   // drives the blob in the bar and the horizontal page slide,
-   // so tapping, springing and scrubbing the pill moves the
-   // pages in lockstep (pager-like, no separate page animation
-   // to drift out of sync). Both read it in layout/draw phase
-   // only -- a slide never recomposes page content.
-   val blobPos=remember{Animatable(tab.toFloat())}
+   // HorizontalPager is the SINGLE source of truth for page
+   // position. The tab blob, edge-blur intensity and selected
+   // tab are all derived from pagerState (currentPage +
+   // currentPageOffsetFraction), so tab/page mismatch is
+   // impossible by construction -- the old hand-rolled
+   // 3-box offset pager could place pages a full page away
+   // from where the pill said they were. Tab taps and pill
+   // scrubs drive the pager; pager swipes drive the tab.
+   val pagerState=rememberPagerState(initialPage=tab.coerceIn(0,2)){3}
    var dragIndex by remember{mutableStateOf<Int?>(null)}
    var pressed by remember{mutableStateOf(false)}
    var scrubbing by remember{mutableStateOf(false)}
    val barScope=rememberCoroutineScope()
-   val blobSpring=spring<Float>(dampingRatio=0.78f,stiffness=330f)
+   val haptics=LocalHapticFeedback.current
+   var scrubJob by remember{mutableStateOf<Job?>(null)}
+   fun blobPos():Float=(pagerState.currentPage+
+    pagerState.currentPageOffsetFraction).coerceIn(0f,2f)
+   // Pager -> tab: currentPage flips at the halfway point of a
+   // swipe, so the selected tab follows the page under the blob.
+   LaunchedEffect(pagerState){
+    snapshotFlow{pagerState.currentPage}.collect{page->
+     if(!scrubbing)tab=page}}
+   // External tab changes (demo intent, update banner) -> pager.
+   // Guarded by isScrollInProgress so a user swipe (which sets
+   // tab via the collector above) is never fought by an
+   // animateScrollToPage back to the page already arriving.
    LaunchedEffect(tab){
-    if(!scrubbing)blobPos.animateTo(tab.toFloat(),blobSpring)}
+    if(!scrubbing&&!pagerState.isScrollInProgress&&
+     pagerState.settledPage!=tab)
+     pagerState.animateScrollToPage(tab,
+      animationSpec=spring(dampingRatio=0.85f,stiffness=380f))}
    val grow by animateFloatAsState(if(scrubbing)1.10f else 1f,
     spring(dampingRatio=0.65f,stiffness=350f),label="blobGrow")
    val squish by animateFloatAsState(if(pressed&&!scrubbing)0.96f else 1f,
@@ -174,31 +216,20 @@ class MainActivity:ComponentActivity(){
    Box(Modifier.fillMaxSize().background(Ios.Bg)){
     if(showOnboarding){Onboarding(prefs){showOnboarding=false}}
     else{
-     // Three pages side by side, translated by the pill position.
-     BoxWithConstraints(Modifier.fillMaxSize().layerBackdrop(backdrop)
-      .clipToBounds(),contentAlignment=Alignment.TopStart){
-      val pageW=maxWidth;val pageWPx=constraints.maxWidth.toFloat()
-      // Each page is placed independently at (index - pill) pages:
-      // a 3-page Row inside this 1-page box was placed one page
-      // left of where its offset said (CI screenshots: Island tab
-      // showed Updates, About showed blank), whatever alignment
-      // it was given. Per-page offsets have no such ambiguity.
-      Box(Modifier.align(Alignment.TopStart).offset{IntOffset(
-       kotlin.math.round((0f-blobPos.value)*pageWPx).toInt(),0)}){
-       PageColumn(pageW,pageScrolls[0]){
+     HorizontalPager(state=pagerState,
+      modifier=Modifier.fillMaxSize().layerBackdrop(backdrop),
+      beyondViewportPageCount=2,key={it}){page->
+      when(page){
+       0->PageColumn(pageScrolls[0]){
         IosLargeTitle("Island")
         update?.takeIf{Updater.isNewer(it.version,
          Updater.currentVersion(this@MainActivity))}
          ?.let{r->UpdateBanner(r){tab=1}}
-        SettingsTab(prefs,active=tab==0)}}
-      Box(Modifier.align(Alignment.TopStart).offset{IntOffset(
-       kotlin.math.round((1f-blobPos.value)*pageWPx).toInt(),0)}){
-       PageColumn(pageW,pageScrolls[1]){
+        SettingsTab(prefs,active=tab==0)}
+       1->PageColumn(pageScrolls[1]){
         IosLargeTitle("Updates")
-        UpdatesTab(prefs,update,active=tab==1){update=it}}}
-      Box(Modifier.align(Alignment.TopStart).offset{IntOffset(
-       kotlin.math.round((2f-blobPos.value)*pageWPx).toInt(),0)}){
-       PageColumn(pageW,pageScrolls[2]){
+        UpdatesTab(prefs,update,active=tab==1){update=it}}
+       else->PageColumn(pageScrolls[2]){
         IosLargeTitle("About")
         AboutTab()}}}
      // Progressive blur scroll edges, top and bottom. Intensity
@@ -208,7 +239,7 @@ class MainActivity:ComponentActivity(){
      val edgePx=with(androidx.compose.ui.platform.LocalDensity.current){
       56.dp.toPx()}
      fun edgeIntensity(top:Boolean):Float{
-      val pos=blobPos.value.coerceIn(0f,2f)
+      val pos=blobPos()
       val i=pos.toInt().coerceIn(0,1);val f=(pos-i).coerceIn(0f,1f)
       fun one(sc:ScrollState)=if(top)(sc.value/edgePx).coerceIn(0f,1f)
        else if(sc.maxValue==Int.MAX_VALUE)0f
@@ -248,16 +279,18 @@ class MainActivity:ComponentActivity(){
        val itemWPx=constraints.maxWidth/3f
        // The blob itself: brighter glass lens over the same backdrop,
        // so content refracts through it as it travels. Position is a
-       // layout-phase offset and stretch a draw-phase scale, both
-       // reading the Animatable directly -- no recomposition per frame.
+       // layout-phase offset derived from the pager, stretch a
+       // draw-phase scale -- no recomposition per frame.
        val blobShape=RoundedCornerShape(27.dp)
        Box(Modifier.width(itemW).fillMaxHeight()
         .offset{IntOffset(
-         kotlin.math.round(blobPos.value*itemWPx).toInt(),0)}
+         kotlin.math.round(blobPos()*itemWPx).toInt(),0)}
         .graphicsLayer{
-         val v=kotlin.math.abs(blobPos.velocity)
-         scaleX=(1f+(v*0.00045f).coerceAtMost(0.38f))*grow*squish
-         scaleY=(1f-(v*0.00012f).coerceAtMost(0.10f))*grow*squish}
+         // Jelly stretch peaks mid-transition: the pager's
+         // offset fraction is 0 settled, +/-0.5 between pages.
+         val v=kotlin.math.abs(pagerState.currentPageOffsetFraction)*2f
+         scaleX=(1f+v*0.16f)*grow*squish
+         scaleY=(1f-v*0.05f)*grow*squish}
         .then(if(android.os.Build.VERSION.SDK_INT>=33)
          Modifier.drawBackdrop(backdrop=backdrop,shape={blobShape},
           effects={vibrancy();blur(blobBlurPx)
@@ -284,37 +317,36 @@ class MainActivity:ComponentActivity(){
           verticalArrangement=Arrangement.Center){
           IosGlyph(kind,tint,Modifier.size(25.dp).graphicsLayer{
            scaleX=iconScale;scaleY=iconScale})
-          Text(label,color=tint,fontSize=10.sp,
+          Text(label,color=tint,fontFamily=Inter,fontSize=10.sp,
            lineHeight=12.sp,letterSpacing=0.12.sp,
            fontWeight=FontWeight.Medium)}}}
-       // One gesture surface for the whole bar: tap selects, drag
-       // scrubs the blob (and the pages) under the finger, release
-       // springs both onto the nearest tab.
+       // One gesture surface for the whole bar: tap selects,
+       // drag scrubs the pager (blob follows by derivation),
+       // release springs the pager onto the nearest tab.
        Box(Modifier.fillMaxSize().pointerInput(itemWPx){
         awaitPointerEventScope{
          while(true){
           val down=awaitFirstDown();val startX=down.position.x
-          // awaitPointerEventScope is @RestrictsSuspension: only its
-          // own members may suspend inside it, so Animatable's
-          // stop()/snapTo() cannot be called directly here. Route
-          // them through barScope (Main dispatcher, same as pointer
-          // events): the queued stop/snap runs when this loop next
-          // suspends on awaitPointerEvent, before the next frame,
-          // and launch order preserves stop -> snaps -> release
-          // animateTo sequencing.
-          pressed=true;barScope.launch{blobPos.stop()}
+          // awaitPointerEventScope is @RestrictsSuspension: pager
+          // scroll calls cannot suspend inside it, so route them
+          // through barScope (Main dispatcher, same as pointer
+          // events). Scrub jobs cancel their predecessor so a
+          // fast drag never queues stale positions.
+          pressed=true;scrubJob?.cancel()
           var dragging=false
           while(true){
            val change=awaitPointerEvent().changes
             .firstOrNull{it.id==down.id}?:break
-           // No changedToUpOrCanceled() in Compose UI: an up or a
-           // cancel both arrive with pressed=false (the standard
-           // waitForUp pattern), so that is the release test.
            if(!change.pressed){
             val target=if(dragging)(dragIndex?:tab)
              else (startX/itemWPx).toInt().coerceIn(0,2)
+            if(target!=tab)haptics.performHapticFeedback(
+             HapticFeedbackType.TextHandleMove)
             tab=target;dragIndex=null;pressed=false;scrubbing=false
-            barScope.launch{blobPos.animateTo(target.toFloat(),blobSpring)}
+            scrubJob?.cancel()
+            scrubJob=barScope.launch{
+             pagerState.animateScrollToPage(target,
+              animationSpec=spring(dampingRatio=0.85f,stiffness=380f))}
             break}
            val x=change.position.x
            if(!dragging&&kotlin.math.abs(x-startX)>viewConfiguration.touchSlop){
@@ -322,16 +354,23 @@ class MainActivity:ComponentActivity(){
            if(dragging){
             change.consume()
             val pos=(x/itemWPx-0.5f).coerceIn(0f,2f)
-            dragIndex=kotlin.math.round(pos).toInt()
-            barScope.launch{blobPos.snapTo(pos)}}}}}})}}}}}}}
+            val idx=kotlin.math.round(pos).toInt()
+            if(idx!=dragIndex)haptics.performHapticFeedback(
+             HapticFeedbackType.TextHandleMove)
+            dragIndex=idx
+            // scrollToPage takes page + offset in [-0.5, 0.5].
+            val page=idx.coerceIn(0,2)
+            scrubJob?.cancel()
+            scrubJob=barScope.launch{
+             pagerState.scrollToPage(page,pos-page)}}}}}})}}}}}}}
 
  // One pager page: own vertical scroll (position kept across tab
  // switches), large-title rhythm, bottom room for the floating
  // tab bar. Status-bar padding sits INSIDE the scroll content so
  // the title slides under the top scroll-edge blur.
- @Composable private fun PageColumn(width:androidx.compose.ui.unit.Dp,
+ @Composable private fun PageColumn(
   scroll:ScrollState,content:@Composable ColumnScope.()->Unit){
-  Column(Modifier.requiredWidth(width).fillMaxHeight().verticalScroll(scroll)
+  Column(Modifier.fillMaxSize().verticalScroll(scroll)
    .statusBarsPadding().padding(horizontal=16.dp)
    .padding(top=6.dp,bottom=122.dp),
    verticalArrangement=Arrangement.spacedBy(26.dp),content=content)}
@@ -393,12 +432,10 @@ class MainActivity:ComponentActivity(){
   val grantedCount=listOf(overlayOk,listenOk,runtimeOk,installOk,battOk).count{it}
   LaunchedEffect(next==null){if(next!=null)while(true){tick++;
    kotlinx.coroutines.delay(1000)}}
-  // The permission list is recorded as a backdrop and the CTA
-  // floats over it as true refracting liquid glass (drawBackdrop),
-  // like the tab bar -- not a fake-glass pill in the scroll flow.
-  val obBackdrop=rememberLayerBackdrop{drawRect(Ios.Bg);drawContent()}
+  // Flat dark capsule CTA floating over the permission list
+  // (Settings style, blue text) -- no glass, no backdrop.
   Box(Modifier.fillMaxSize()){
-   Column(Modifier.fillMaxSize().layerBackdrop(obBackdrop)
+   Column(Modifier.fillMaxSize()
     .statusBarsPadding().verticalScroll(rememberScrollState())
     .padding(horizontal=24.dp).padding(bottom=156.dp),
     horizontalAlignment=Alignment.CenterHorizontally){
@@ -433,10 +470,9 @@ class MainActivity:ComponentActivity(){
     Spacer(Modifier.height(16.dp))}
    Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
     .padding(horizontal=24.dp,vertical=8.dp)){
-    if(next!=null)IosButton(next.first,backdrop=obBackdrop){next.second()}
-    else IosButton("Done — Start Isle",backdrop=obBackdrop){finish()}
-    IosPlainButton("Skip for Now",color=Ios.Secondary,inset=0.dp,
-     backdrop=obBackdrop){finish()}}}}
+    if(next!=null)IosButton(next.first){next.second()}
+    else IosButton("Done — Start Isle"){finish()}
+    IosPlainButton("Skip for Now",color=Ios.Secondary,inset=0.dp){finish()}}}}
 
  @Composable private fun SettingsTab(prefs:Prefs,active:Boolean){
   // Glass search, Settings-style: filters the groups below by
@@ -478,11 +514,11 @@ class MainActivity:ComponentActivity(){
      Spacer(Modifier.width(14.dp))
      Column(Modifier.weight(1f)){
       IsleWordmark(30.sp)
-      Text("Version ${Updater.currentVersion(this@MainActivity)} · Liquid Glass",
+      Text("Version ${Updater.currentVersion(this@MainActivity)}",
        color=Ios.Secondary,fontSize=13.sp)}
      Text("●",color=Ios.Green,fontSize=12.sp)}}}
   if(showIsland)IosGroup(header="Island",
-   footer="The island is flat opaque black — no rim, no boundary. Liquid glass lives in-app and on Search, no screen capture, ever."){
+   footer="The island is flat opaque black — no rim, no boundary. Glass lives only on the tab bar and Search, no screen capture, ever."){
    IosToggleRow(IosIconKind.Island,Color(0xFF000000),"Island",null,prefs.enabled){prefs.enabled=it
     if(it&&Settings.canDrawOverlays(this@MainActivity))
      IslandService.start(this@MainActivity)
@@ -615,7 +651,7 @@ class MainActivity:ComponentActivity(){
     Text("Gemini API Key",color=Ios.Label,fontSize=17.sp)
     androidx.compose.foundation.text.BasicTextField(value=key,
      onValueChange={key=it.trim();prefs.geminiKey=key},singleLine=true,
-     textStyle=androidx.compose.ui.text.TextStyle(color=Ios.Label,fontSize=15.sp),
+     textStyle=TextStyle(color=Ios.Label,fontFamily=Inter,fontSize=15.sp),
      visualTransformation=
       androidx.compose.ui.text.input.PasswordVisualTransformation(),
      decorationBox={inner->
@@ -699,9 +735,7 @@ class MainActivity:ComponentActivity(){
    Row(Modifier.fillMaxWidth()){
     Text(label,color=Ios.Label,fontSize=17.sp,modifier=Modifier.weight(1f))
     Text(value,color=Ios.Secondary,fontSize=17.sp)}
-   Slider(v,onChange,valueRange=range,
-    colors=SliderDefaults.colors(thumbColor=Color.White,
-     activeTrackColor=Ios.Blue,inactiveTrackColor=Ios.Separator))}}
+   IosSlider(v,range,onChange)}}
 
  @Composable private fun UpdatesTab(prefs:Prefs,release:ReleaseInfo?,
   active:Boolean,onRelease:(ReleaseInfo?)->Unit){
@@ -781,7 +815,7 @@ class MainActivity:ComponentActivity(){
    Text("Version ${Updater.currentVersion(this@MainActivity)}",
     color=Ios.Secondary,fontSize=15.sp)
    Spacer(Modifier.height(12.dp))
-   Text("A liquid-glass dynamic island for Android. Media, calls, timers and live notifications — pulled from Android, presented our way. On-device only; the only network use is checking GitHub for updates.",
+   Text("A dynamic island for Android. Media, calls, timers and live notifications — pulled from Android, presented our way. On-device only; the only network use is checking GitHub for updates.",
     color=Ios.Secondary,fontSize=15.sp,lineHeight=21.sp,
     textAlign=TextAlign.Center,modifier=Modifier.padding(horizontal=8.dp))}
   IosGroup{
@@ -791,16 +825,18 @@ class MainActivity:ComponentActivity(){
     startActivity(Intent(Intent.ACTION_VIEW,
      Uri.parse("https://github.com/gentastic20/isle")))}
    IosDivider()
-   IosRow(IosIconKind.Heart,Ios.Pink,"Support",value="gentastic@slc",
+   IosRow(IosIconKind.Chai,Ios.Orange,
+    stringResource(R.string.buy_me_a_chai),value="gentastic@slc",
     chevron=true){payUpi()}}
-  IosGroup(header="Buy Me a Coffee",
-   footer="If Isle helped, tap the QR code to pay with any UPI app, or scan it from another phone. UPI: gentastic@slc"){
+  IosGroup(header=stringResource(R.string.buy_me_a_chai),
+   footer=stringResource(R.string.buy_me_a_chai_footer)){
    Box(Modifier.fillMaxWidth().padding(20.dp),contentAlignment=Alignment.Center){
-    Image(painterResource(R.drawable.upi_qr),"Donate UPI QR",
+    Image(painterResource(R.drawable.upi_qr),
+     stringResource(R.string.buy_me_a_chai_qr_description),
      Modifier.size(210.dp).clip(RoundedCornerShape(16.dp)).background(Color.White)
       .clickable{payUpi()}.padding(10.dp))}
    Box(Modifier.padding(horizontal=16.dp).padding(bottom=16.dp)){
-    IosButton("Pay via UPI"){payUpi()}}}
+    IosButton(stringResource(R.string.buy_me_a_chai_button)){payUpi()}}}
   Text("Made by Gen · gentastic20",color=Ios.Secondary,fontSize=13.sp,
    textAlign=TextAlign.Center,modifier=Modifier.fillMaxWidth())}
 
@@ -820,6 +856,6 @@ class MainActivity:ComponentActivity(){
   // itself fails.
   val intent=Intent(Intent.ACTION_VIEW,
    Uri.parse("upi://pay?pa=gentastic@slc&pn=Gen&cu=INR"))
-  try{startActivity(Intent.createChooser(intent,"Pay via UPI"))}
+  try{startActivity(Intent.createChooser(intent,getString(R.string.buy_me_a_chai)))}
   catch(e:Exception){copyUpiId()}}
 }

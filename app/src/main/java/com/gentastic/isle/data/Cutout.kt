@@ -29,9 +29,20 @@ object CutoutStore{val info=MutableStateFlow<CutoutInfo?>(null)}
  * therefore reserve symmetric window width -- the left half is
  * touch pad, which is what makes the whole island easy to hit. */
 object IslandGeom{
- const val TOUCH_PAD_X_DP=30f
+ // Touch pad is deliberately SMALL: the overlay window is the
+ // hit area, so every pad dp is a transparent strip that eats
+ // status-bar/app taps and shade pulls beside the island
+ // (Gen: island taps only, collapsed pass-through). 10dp side /
+ // 12dp bottom still tolerates finger roll on the shell edge;
+ // anything beyond the window falls through to the app below
+ // (FLAG_NOT_TOUCH_MODAL while collapsed). TOUCH_TOP stays 22:
+ // that strip sits mostly above the screen edge (window y is
+ // negative), so it blocks nothing and gives morph overshoot
+ // room. IslandService additionally gates pad touches inside
+ // the window, and makes the idle window not-touchable at all.
+ const val TOUCH_PAD_X_DP=10f
  const val TOUCH_TOP_DP=22f
- const val TOUCH_BOTTOM_DP=34f
+ const val TOUCH_BOTTOM_DP=12f
  const val SIDE_GAP_DP=6f
  const val PRIVACY_CIRCLE_DP=28f
  /** Compact/idle shell height: 37dp nominal, but always the
@@ -64,10 +75,10 @@ object IslandGeom{
   if(privacyOutside)x+=SIDE_GAP_DP+PRIVACY_CIRCLE_DP
   return x}
  /** Window width for a shell preset: symmetric around the shell
-  * centre, generous touch pad on the left, extras plus a pad on
-  * the right. */
+  * centre (so the shell never shifts), small touch pad on the
+  * left, extras plus a small pad on the right. */
  fun windowWidthDp(presetWDp:Float,rightExtraDp:Float):Float=
-  presetWDp+2f*maxOf(TOUCH_PAD_X_DP,rightExtraDp+10f)
+  presetWDp+2f*maxOf(TOUCH_PAD_X_DP,rightExtraDp+6f)
  fun windowHeightDp(presetHDp:Float):Float=
   presetHDp+TOUCH_TOP_DP+TOUCH_BOTTOM_DP}
 object CutoutProbe{

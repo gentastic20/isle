@@ -145,6 +145,14 @@ class IsleNotificationListener:NotificationListenerService(){
    return ""}
   val primaryInfo=ongoingExtra("android.ongoingActivityNoti.primaryInfo")
    .ifBlank{ongoingExtra("android.ongoingActivityNoti.nowBarPrimaryInfo")}
+  // Samsung Clock puts the label in nowbarPrimaryInfo ("Timer")
+  // and the status/countdown text in secondaryInfo -- reading
+  // only primaryInfo missed the one string that can carry the
+  // remaining time. chronometerRemoteViewTag likewise marks a
+  // RemoteViews chronometer whose base timerEndMs scavenges.
+  val secondaryInfo=ongoingExtra("android.ongoingActivityNoti.secondaryInfo")
+   .ifBlank{ongoingExtra("android.ongoingActivityNoti.nowBarSecondaryInfo")}
+   .ifBlank{ongoingExtra("android.ongoingActivityNoti.nowbarSecondaryInfo")}
   val hasOngoingExtras=try{e.keySet().any{
    it.contains("ongoingActivity",true)}}catch(ex:Exception){false}
 
@@ -171,7 +179,7 @@ class IsleNotificationListener:NotificationListenerService(){
   val promoted=e.getBoolean("android.requestPromotedOngoing",false)||
    n.flags and Notification.FLAG_PROMOTED_ONGOING!=0
   val timeLike=Regex("""^\d{1,2}:\d{2}(:\d{2})?$""")
-  val blob="$title $text $sub $shortCrit $primaryInfo"
+  val blob="$title $text $sub $shortCrit $primaryInfo $secondaryInfo"
   // Samsung Clock's timer notification is custom-RemoteViews/Now-Bar:
   // chronometer extras, category, ongoing flag and actions are NOT
   // guaranteed, and it may arrive as a group summary or with the
@@ -190,7 +198,7 @@ class IsleNotificationListener:NotificationListenerService(){
    act(-1,"pause","resume","cancel")!=null||
    blob.contains("timer",true)||timeLike.matches(text)||
    timeLike.matches(title)||timeLike.matches(shortCrit)||
-   timeLike.matches(primaryInfo)||
+   timeLike.matches(primaryInfo)||timeLike.matches(secondaryInfo)||
    e.containsKey(Notification.EXTRA_PROGRESS)))||
    (title.contains("timer",true)&&(chronometer||promoted)))&&
    !blob.contains("stopwatch",true)&&!alarmOnly
@@ -224,7 +232,7 @@ class IsleNotificationListener:NotificationListenerService(){
     // Chip/primaryInfo first: when the status chip shows a time,
     // the island must show that countdown, never a bare "Timer".
     val (ends,exact)=timerEndMs(n,
-     listOf(shortCrit,primaryInfo,title,text,sub))
+     listOf(shortCrit,secondaryInfo,primaryInfo,title,text,sub))
     // A timer is ALWAYS a Timer, even when Samsung hides the end
     // in RemoteViews and every extra is bare (Gen S24: expanded
     // island was a generic Live card -- app icon, "Timer",
@@ -244,10 +252,17 @@ class IsleNotificationListener:NotificationListenerService(){
     // notification (countdown would reset instead of ticking).
     // Exact sources (chronometer base / epoch extra) may move it
     // -- that is a real extension. Unknown never erases known.
+    val nowMs=System.currentTimeMillis()
     val stable=when{
-     ends<=0L->if(sameSource)prev?.endsAtMs?:0L else 0L
+     // Unknown never erases a KNOWN FUTURE end for the same
+     // notification -- but a known end already in the past is
+     // stale/fabricated, not knowledge: keeping it froze the
+     // island on a fake red "0:00". Past end + unknown = unknown.
+     ends<=0L->if(sameSource&&prev!=null&&!prev.paused&&
+      prev.endsAtMs>nowMs)prev.endsAtMs else 0L
+     ends<=nowMs->0L
      prev!=null&&!prev.paused&&!paused&&sameSource&&
-      prev.endsAtMs>System.currentTimeMillis()&&
+      prev.endsAtMs>nowMs&&
       (kotlin.math.abs(prev.endsAtMs-ends)<2500||
        (!exact&&ends>prev.endsAtMs))->prev.endsAtMs
      else->ends}
@@ -262,9 +277,12 @@ class IsleNotificationListener:NotificationListenerService(){
      else->0L}
     sources["timer"]=sbn.key
     IslandStore.setActivity(IslandState.Timer(
-     if(paused&&remaining>0)System.currentTimeMillis()+remaining
-     else stable,
-     timerLabel(title,text,primaryInfo,timeLike),
+     // Paused with unknown remaining: endsAtMs=0 (unknown), never
+     // a stale/stable end the UI/lockscreen could format as 0:00.
+     when{paused&&remaining>0->nowMs+remaining
+      paused->0L
+      else->stable},
+     timerLabel(title,text,primaryInfo.ifBlank{secondaryInfo},timeLike),
      sbn.packageName,resume?:act(-1,"pause"),
      act(Notification.Action.SEMANTIC_ACTION_DELETE,
       "cancel","stop","delete","dismiss"),
@@ -298,12 +316,73 @@ class IsleNotificationListener:NotificationListenerService(){
      .any{sbn.packageName.contains(it,true)}
     if(liveCat||livePkg||(max>0&&prog>0&&!indeterminate)||chronometer){
      sources["live:${sbn.packageName}"]=sbn.key
-     IslandStore.setActivity(IslandState.Live(
+     val pct=if(!indeterminate&&max>0&&prog>=0)
+      (prog*100L/max).toInt().coerceIn(0,100) else -1
+     val isNav=n.category==Notification.CATEGORY_NAVIGATION||
+      sbn.packageName=="com.google.android.apps.maps"
+     if(isNav){
+      // Google Maps navigation notification, field by field:
+      //  title="100 m · Turn left toward X" (or "Head north",
+      //        "Starting navigation…") -- heading/manoeuvre
+      //  text=null; subText="Arrive 7:53 pm" -- ETA
+      //  shortCriticalText="100 m" -- distance to next turn
+      //  progress/max=metres travelled / route metres, so the
+      //        percent is ROUTE progress (~1% at trip start),
+      //        never an ETA. Compact showed that "1%", or
+      //        truncated "Arriv…" when progress was 0.
+      // Decompose once here: compact gets etaText/heading,
+      // expanded gets etaLabel + routeProgress bar, and the
+      // generic progress field stays -1 so no renderer can
+      // mistake route percent for the compact value.
+      val distRe=Regex(
+       """^\s*([0-9]+(?:[.,][0-9]+)?\s*(?:m|km|ft|mi|yd))\s*[·•\-–]\s*(.+)$""")
+      val titleParts=distRe.find(title)
+      val distance=shortCrit.takeIf{
+       it.matches(Regex("""[0-9]+(?:[.,][0-9]+)?\s*(m|km|ft|mi|yd)"""))}
+       ?:titleParts?.groupValues?.get(1)?.trim().orEmpty()
+      val heading=(titleParts?.groupValues?.get(2)?.trim()
+       ?:title).ifBlank{appLabel(sbn.packageName).ifBlank{"Navigation"}}
+      // ETA: subText first ("Arrive 7:53 pm"), else an
+      // arrive/ETA phrase in text/title. etaText strips the
+      // prefix so the compact slot shows "7:53 pm" whole.
+      val etaRaw=listOf(sub,text,title).firstOrNull{
+       it.contains("arriv",true)||it.contains("eta",true)}.orEmpty()
+      val etaLabel=etaRaw.trim()
+      val etaText=etaLabel.replace(
+       Regex("""(?i)^.*?\b(?:arrive|arriving|eta)\b[:\s]*"""),"")
+       .trim().ifBlank{etaLabel}
+      // Remaining route distance only for Maps, where progress
+      // units are metres; other nav apps may use percent/feet,
+      // and inventing a distance from those would be fabrication.
+      val remaining=if(sbn.packageName=="com.google.android.apps.maps"&&
+       !indeterminate&&max>prog&&prog>=0){
+       val metres=max-prog
+       val imperial=distance.endsWith("ft")||distance.endsWith("mi")||
+        distance.endsWith("yd")
+       when{
+        imperial->{
+         val miles=metres/1609.344
+         if(miles>=0.1)String.format("%.1f mi",miles)
+         else "${(metres*3.28084).toInt()} ft"}
+        metres>=1000->String.format("%.1f km",metres/1000.0)
+        else->"$metres m"}}else ""
+      IslandStore.setActivity(IslandState.Live(
+       title=heading,
+       // text carries the slot-sized ETA (existing compact
+       // renderer shows text when progress<0); expanded detail
+       // is etaLabel/remainingText/headingText below.
+       text=etaText.ifBlank{distance},
+       pkg=sbn.packageName,progress=-1,
+       openIntent=n.contentIntent,key="live:${sbn.packageName}",
+       etaText=etaText,etaLabel=etaLabel,headingText=heading,
+       distanceText=distance,remainingText=remaining,
+       routeProgress=pct,subText=sub))
+     }else IslandStore.setActivity(IslandState.Live(
       title=title.ifBlank{appLabel(sbn.packageName).ifBlank{"Live"}},
       text=text,pkg=sbn.packageName,
-      progress=if(!indeterminate&&max>0&&prog>0)
-       (prog*100L/max).toInt().coerceIn(1,100) else -1,
-      openIntent=n.contentIntent,key="live:${sbn.packageName}"))}}
+      progress=if(pct>0)pct else -1,
+      openIntent=n.contentIntent,key="live:${sbn.packageName}",
+      subText=sub))}}
    else->{
     if(initial||!Prefs(this).peeks)return
     if(title.isBlank()&&text.isBlank())return
@@ -425,22 +504,51 @@ class IsleNotificationListener:NotificationListenerService(){
   try{walk(n.extras,"",0)}catch(e:Exception){}
   listOf(n.contentView,n.bigContentView,n.headsUpContentView)
    .filterNotNull().forEach{rvs.add(it)}
-  val baseHints=listOf("chronometer","base","end","target",
-   "trigger","ongoingactivity")
+  // NEVER fabricate an end from an arbitrary extra: Samsung
+  // bundles carry style/count/index ints and unrelated epochs
+  // (ongoingActivityNoti.style=1 read as "1s remaining" froze
+  // the island on 0:00). A numeric end is trusted ONLY under a
+  // key that names an end/base/chronometer, and never under a
+  // start/created/posted key (that epoch is in the past or is
+  // some other event entirely).
+  val baseHints=listOf("chronometer","base","endtime","end_time",
+   "target","trigger","deadline","finish","expir")
+  val rejectHints=listOf("start","created","posted","style",
+   "index","progress")
   for((_,key,v) in longs.sortedBy{it.first}){
    val lk=key.lowercase()
+   if(rejectHints.any{it in lk})continue
+   val hinted=baseHints.any{it in lk}||
+    ("ongoingactivity" in lk&&v>1_000_000_000L)
+   if(!hinted)continue
    if(epoch(v))return v to true
-   if(key.endsWith("#int")&&epoch(v*1000)&&
-    baseHints.any{it in lk})return (v*1000) to true
-   if(elapsedBase(v)&&baseHints.any{it in lk})
-    return (now+(v-elapsed)) to true}
-  if(epoch(n.`when`))return n.`when` to true
-  if(elapsedBase(n.`when`))return (now+(n.`when`-elapsed)) to true
+   if(key.endsWith("#int")&&epoch(v*1000))return (v*1000) to true
+   if(elapsedBase(v))return (now+(v-elapsed)) to true}
+  // Notification.when is the chronometer base ONLY when a
+  // chronometer is actually declared (showChronometer /
+  // countDown / Samsung chronometerRemoteViewTag); otherwise
+  // it is a post/schedule time and trusting a future one
+  // fabricates a countdown.
+  val chronDeclared=try{
+   n.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER,false)||
+   n.extras.getBoolean("android.chronometerCountDown",false)||
+   n.extras.keySet().any{it.contains("chronometer",true)}}
+   catch(e:Exception){false}
+  if(chronDeclared){
+   if(epoch(n.`when`))return n.`when` to true
+   if(elapsedBase(n.`when`))return (now+(n.`when`-elapsed)) to true}
   for((_,key,v) in longs.sortedBy{it.first}){
    val lk=key.lowercase()
-   if(listOf("remaining","duration","countdown","ongoingactivity")
+   // Explicit remaining/duration keys ONLY. An int under a
+   // generic ongoing-activity key is style/count metadata
+   // (style=1 -> fake 1s -> 0:00), never a duration.
+   if(rejectHints.any{it in lk})continue
+   if(listOf("remaining","duration","countdown","timeleft",
+     "time_left","leftms","left_ms","remain")
      .none{it in lk})continue
    val ms=if(key.endsWith("#int")){
+    // Int snapshot is seconds, and only under a key that says
+    // so or names the remaining time itself.
     if(v in 1..86_400)v*1000 else continue}else v
    if(ms in 1000..dayMs)return (now+ms) to false}
   // RemoteViews scavenger: chronometer base (exact) + texts.
@@ -485,7 +593,16 @@ class IsleNotificationListener:NotificationListenerService(){
      if(elapsedBase(v))return (now+(v-elapsed)) to true}}}
   val colon=Regex("(?:([0-9]+):)?([0-9]{1,3}):([0-9]{2})")
   val unit=Regex("(?i)([0-9]+) *(hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)(?![a-z])")
-  for((_,str) in strings.sortedBy{it.first}){
+  for((score,str) in strings.sortedBy{it.first}){
+   // Countdown text is trusted from priority/now-bar/
+   // chronometer/end keys (score<=2: shortCriticalText,
+   // secondaryInfo, primaryInfo, title/text/sub). A random
+   // string extra only counts if the WHOLE string is a
+   // countdown -- an embedded "1:30" in some other field is
+   // not a timer end, and guessing one fabricates 0:00s.
+   val whole=str.trim()
+   if(score>2&&!whole.matches(Regex("[0-9]{1,3}:[0-9]{2}(:[0-9]{2})?"))&&
+    !whole.matches(Regex("(?i)[0-9]+[hms]( +[0-9]+[hms])*")))continue
    for(hit in colon.findAll(str)){
     val around=str.substring(maxOf(0,hit.range.first-6),
      minOf(str.length,hit.range.last+5))
