@@ -13,31 +13,45 @@ import kotlinx.coroutines.flow.MutableStateFlow
  * Priority: Call > Timer > Media > Live (nav/delivery/recording/...).
  */
 sealed interface IslandState{
- val key:String get()=this::class.simpleName?:"state"
- val priority:Int get()=0
- data object Idle:IslandState
+ val key:String
+ val priority:Int
+ data object Idle:IslandState{
+  override val key:String="Idle"
+  override val priority:Int=0}
  data class Media(val title:String,val artist:String,val playing:Boolean,val art:Bitmap?=null,
   val pkg:String="",val positionMs:Long=0,val durationMs:Long=0):IslandState{
-  override val key get()="media";override val priority get()=60}
+  override val key:String="media"
+  override val priority:Int=60}
  data class Peek(val title:String,val text:String,val pkg:String="",
-  val openIntent:PendingIntent?=null,val actions:List<Pair<String,PendingIntent>>=emptyList(),
-  override val key:String="peek"):IslandState
+  val openIntent:PendingIntent?=null,
+  val actions:List<Pair<String,PendingIntent>>=emptyList(),
+  override val key:String="peek"):IslandState{
+  override val priority:Int=0}
  /** Ongoing Live Activity from another app: navigation, delivery, ride,
   * sports, recording, download... (ongoing notification, not media/timer/call). */
  data class Live(val title:String,val text:String,val pkg:String="",
   val progress:Int=-1,val openIntent:PendingIntent?=null,
-  override val key:String="live"):IslandState{override val priority get()=40}
- data class Alert(val label:String,val value:String="",val icon:String=""):IslandState
+  override val key:String="live"):IslandState{
+  override val priority:Int=40}
+ data class Alert(val label:String,val value:String="",val icon:String=""):IslandState{
+  override val key:String="Alert"
+  override val priority:Int=0}
  data class Call(val name:String,val pkg:String="",val incoming:Boolean=true,
   val answer:PendingIntent?=null,val decline:PendingIntent?=null,
   val startedAtMs:Long=0):IslandState{
-  override val key get()="call:$pkg";override val priority get()=100}
+  override val key:String="call:$pkg"
+  override val priority:Int=100}
  data class Timer(val endsAtMs:Long,val label:String="Timer",val pkg:String="",
   val pauseAction:PendingIntent?=null,val cancelAction:PendingIntent?=null,
   val openIntent:PendingIntent?=null):IslandState{
-  override val key get()="timer";override val priority get()=80}
- data object Assistant:IslandState
- data object Search:IslandState}
+  override val key:String="timer"
+  override val priority:Int=80}
+ data object Assistant:IslandState{
+  override val key:String="Assistant"
+  override val priority:Int=0}
+ data object Search:IslandState{
+  override val key:String="Search"
+  override val priority:Int=0}}
 
 object IslandStore{
  /** What the island shows right now (transient ?: primary activity ?: Idle). */

@@ -115,13 +115,13 @@ import kotlin.math.roundToInt
   is IslandState.Media->when{shownExpanded->368.dp to 168.dp;shownMinimal->45.dp to 37.dp;else->136.dp to 37.dp}
   is IslandState.Timer->when{shownExpanded->368.dp to 140.dp;shownMinimal->45.dp to 37.dp;else->136.dp to 37.dp}
   is IslandState.Live->if(shownExpanded)368.dp to 110.dp else 150.dp to 37.dp
-  is IslandState.Call->if(displayed.incoming)368.dp to 96.dp else 160.dp to 37.dp
+  is IslandState.Call->if((displayed as IslandState.Call).incoming)368.dp to 96.dp else 160.dp to 37.dp
   is IslandState.Assistant->368.dp to 140.dp
   is IslandState.Peek->368.dp to if(shownExpanded)132.dp else 84.dp
   is IslandState.Alert->320.dp to 56.dp}
  val tw=minOf(tw0,maxWDp.dp)
  val big=displayed is IslandState.Search||shownExpanded||
-  (displayed is IslandState.Call&&displayed.incoming)||
+  (displayed as? IslandState.Call)?.incoming==true||
   displayed is IslandState.Assistant||displayed is IslandState.Peek
  val spec=remember{spring<Dp>(dampingRatio=0.72f,stiffness=520f)}
  val bigSpec=remember{spring<Dp>(dampingRatio=0.85f,stiffness=380f)}
@@ -304,7 +304,7 @@ import kotlin.math.roundToInt
      maxLines=1,overflow=TextOverflow.Ellipsis)}
    if(s.value.isNotBlank())Text(s.value,color=Color(0xFF30D158),fontSize=15.sp,
     fontWeight=FontWeight.SemiBold)}
-  is IslandState.Call->if(displayed.incoming)Row(Modifier.fillMaxWidth(),
+  is IslandState.Call->if(s.incoming)Row(Modifier.fillMaxWidth(),
     verticalAlignment=Alignment.CenterVertically){
     AppIcon(s.pkg);Spacer(Modifier.width(12.dp))
     Column(Modifier.weight(1f)){

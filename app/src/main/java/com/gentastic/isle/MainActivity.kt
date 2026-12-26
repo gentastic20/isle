@@ -55,7 +55,7 @@ class MainActivity:ComponentActivity(){
    else->return}
   startForegroundService(Intent(this,IslandService::class.java))
   IslandStore.expanded.value=false // each demo starts compact
-  fun showDemo(){when(state){is IslandState.Search,Is IslandState.Peek->
+  fun showDemo(){when(state){is IslandState.Search,is IslandState.Peek->
     IslandStore.showTransient(state);is IslandState.Idle->IslandStore.dismissTransient()
    else->IslandStore.setActivity(state)}}
   showDemo()

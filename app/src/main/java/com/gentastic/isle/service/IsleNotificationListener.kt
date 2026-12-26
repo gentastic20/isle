@@ -71,16 +71,17 @@ class IsleNotificationListener:NotificationListenerService(){
       "swiggy","zomato","recorder","voice").any{sbn.packageName.contains(it,true)}){
      val prog=e.getInt(Notification.EXTRA_PROGRESS,-1)
      val max=e.getInt(Notification.EXTRA_PROGRESS_MAX,0)
-     IslandStore.setActivity(IslandState.Live(title.ifBlank{"Live"},text,
-      sbn.packageName,if(max>0&&prog>=0)prog*100/max else -1,
-      n.contentIntent,"live:${sbn.packageName}"))}}
+     IslandStore.setActivity(IslandState.Live(title=title.ifBlank{"Live"},
+      text=text,pkg=sbn.packageName,
+      progress=if(max>0&&prog>=0)prog*100/max else -1,
+      openIntent=n.contentIntent,key="live:${sbn.packageName}"))}}
    else->{
     if(!Prefs(this).peeks||title.isBlank()&&text.isBlank())return
     // Never peek over a call or Search (Apple: call wins).
     val cur=IslandStore.state.value
     if(cur is IslandState.Call||cur is IslandState.Search)return
-    val peek=IslandState.Peek(title,text,sbn.packageName,n.contentIntent,
-     acts.take(2),"peek:${sbn.key}")
+    val peek=IslandState.Peek(title=title,text=text,pkg=sbn.packageName,
+     openIntent=n.contentIntent,actions=acts.take(2),key="peek:${sbn.key}")
     IslandStore.showTransient(peek)
     dismiss?.let{handler.removeCallbacks(it)}
     lateinit var r:Runnable

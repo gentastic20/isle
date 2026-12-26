@@ -188,7 +188,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     val (pw,ph)=presetDp(s,expanded,minimal,prefs,holeW,holeH,scale,maxW)
     val hug=s is IslandState.Idle||((s is IslandState.Media||
      s is IslandState.Timer||s is IslandState.Live)&&!expanded)||
-     (s is IslandState.Call&&!s.incoming)
+     (s as? IslandState.Call)?.incoming==false
     // Window = visual island + 12dp touch pad ONLY. Anything outside
     // falls through to the app below (FLAG_NOT_TOUCH_MODAL); the old
     // 80x64dp minimum + 170dp idle pill ate taps near the top of apps.
