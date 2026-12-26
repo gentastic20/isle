@@ -32,7 +32,7 @@ import kotlinx.coroutines.*
   AnimatedContent(state,transitionSpec={
    (fadeIn(tween(200))+scaleIn(tween(200),initialScale=0.9f)).togetherWith(fadeOut(tween(150))+scaleOut(tween(150),targetScale=0.9f))
   },label="c"){s->
-   Box(Modifier.fillMaxSize().blur(0.dp).padding(horizontal=14.dp),contentAlignment=Alignment.Center){Content(s)}
+   Box(Modifier.fillMaxSize().padding(horizontal=14.dp),contentAlignment=Alignment.Center){Content(s)}
   }}}
 @Composable private fun Content(s:IslandState){
  when(s){

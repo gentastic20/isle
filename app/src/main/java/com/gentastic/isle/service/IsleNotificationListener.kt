@@ -1,6 +1,5 @@
 package com.gentastic.isle.service
 import android.app.Notification
-import android.os.SystemClock
 import android.service.notification.*
 import com.gentastic.isle.data.*
 class IsleNotificationListener:NotificationListenerService(){
@@ -11,10 +10,9 @@ class IsleNotificationListener:NotificationListenerService(){
   IslandStore.state.value=when{
    n.category==Notification.CATEGORY_CALL->IslandState.Call(title.ifBlank{"Call"},sbn.packageName)
    isTimer&&sbn.isOngoing->{
-     val chrono=e.getLong(Notification.EXTRA_CHRONOMETER_BASE,0L)
-     val countDown=e.getBoolean(Notification.EXTRA_CHRONOMETER_COUNT_DOWN,false)
+     // No EXTRA_CHRONOMETER_BASE in the SDK: chronometer base is Notification.when,
+     // counting down to it when EXTRA_CHRONOMETER_COUNT_DOWN is set.
      val ends=when{
-       chrono>0&&countDown->System.currentTimeMillis()+(chrono-SystemClock.elapsedRealtime())
        n.`when`>System.currentTimeMillis()->n.`when`
        else->System.currentTimeMillis()+15*60*1000}
      IslandState.Timer(ends)}
