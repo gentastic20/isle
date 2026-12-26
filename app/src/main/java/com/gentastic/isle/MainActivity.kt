@@ -373,26 +373,43 @@ class MainActivity:ComponentActivity(){
 
  @Composable private fun AssistantCard(prefs:Prefs){
   var key by remember{mutableStateOf(prefs.geminiKey)}
-  val isDefault=remember{
-   try{getSystemService(android.app.role.RoleManager::class.java)
-    ?.isRoleHeld(android.app.role.RoleManager.ROLE_ASSISTANT)==true}
-   catch(e:Exception){false}}
+  // ROLE_ASSISTANT is requestable=false in roles.xml, so
+  // createRequestRoleIntent() silently finishes RESULT_CANCELED
+  // with zero UI -- the old button literally did nothing on
+  // Gen's S24. The only route is the system picker: voice-input
+  // settings lands on the Digital assistant chooser (Samsung
+  // handles it), default-apps list is the fallback. Status is
+  // polled like permissions so the row flips to Isle on return.
+  fun checkDefault():Boolean=try{
+   getSystemService(android.app.role.RoleManager::class.java)
+    ?.isRoleHeld(android.app.role.RoleManager.ROLE_ASSISTANT)==true||
+   Settings.Secure.getString(contentResolver,"voice_interaction_service")
+    ?.startsWith(packageName)==true}catch(e:Exception){false}
+  var tick by remember{mutableStateOf(0)}
+  LaunchedEffect(Unit){while(true){tick++;kotlinx.coroutines.delay(1000)}}
+  val isDefault=remember(tick){checkDefault()}
+  var hint by remember{mutableStateOf<String?>(null)}
   IosGroup(header="Assistant",
    footer="Isle answers from the island: timers, alarms, flashlight, apps, music, navigation and volume run on-device. Questions go to Gemini with your own free API key (aistudio.google.com/apikey) — Isle can't borrow the Gemini app's account. Trade-off of being default assistant: no Hey Google hotword.") {
    IosRow(IosIconKind.Sparkle,Ios.Purple,"Default Assistant",
     value=if(isDefault)"Isle" else "Not Isle")
    IosDivider(inset=16.dp)
    IosPlainButton(if(isDefault)"Assistant Settings" else "Make Isle the Assistant"){
-    try{
-     val rm=getSystemService(android.app.role.RoleManager::class.java)
-     if(rm!=null&&rm.isRoleAvailable(android.app.role.RoleManager.ROLE_ASSISTANT)
-      &&!rm.isRoleHeld(android.app.role.RoleManager.ROLE_ASSISTANT))
-      startActivityForResult(rm.createRequestRoleIntent(
-       android.app.role.RoleManager.ROLE_ASSISTANT),11)
-     else startActivity(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS))
-    }catch(e:Exception){
-     try{startActivity(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS))}
-     catch(e2:Exception){}}}
+    var opened=false
+    for(a in listOf(Settings.ACTION_VOICE_INPUT_SETTINGS,
+     Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS,
+     Settings.ACTION_SETTINGS)){
+     try{startActivity(Intent(a));opened=true;break}
+     catch(e:Exception){}}
+    hint=when{
+     !opened->"Couldn't open Settings — go to Settings → Apps → "+
+      "Choose default apps → Digital assistant app → Isle."
+     isDefault->null
+     else->"In Settings, tap Digital assistant app and pick Isle. "+
+      "This row flips to Isle when it's done."}}
+   if(hint!=null)Text(hint!!,color=Ios.Secondary,fontSize=13.sp,
+    lineHeight=18.sp,
+    modifier=Modifier.padding(horizontal=16.dp,vertical=4.dp))
    IosDivider(inset=16.dp)
    Column(Modifier.padding(horizontal=16.dp,vertical=12.dp),
     verticalArrangement=Arrangement.spacedBy(8.dp)){
