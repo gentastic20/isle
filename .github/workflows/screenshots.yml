@@ -144,11 +144,7 @@ jobs:
             sleep 2
             adb shell dumpsys activity services com.gentastic.isle | grep -i islandservice || true
             ls -lh screenshots/
-            for f in 01-tab-island 02-tab-updates 03-tab-about 04-island-media 05-island-media-expanded 06-island-search-longpress 07-island-peek 08-island-peek-expanded 09-island-timer 10-island-search 11-island-idle-home 12-island-call 13-island-live 14-island-timer-expanded 15-island-search-swipedown 16-onboarding; do
-              sz=$(stat -c%s "screenshots/$f.png" 2>/dev/null || echo 0)
-              echo "$f.png $sz bytes"
-              [ "$sz" -gt 20000 ] || { echo "MISSING/BLANK screenshot: $f.png"; exit 1; }
-            done
+            for f in 01-tab-island 02-tab-updates 03-tab-about 04-island-media 05-island-media-expanded 06-island-search-longpress 07-island-peek 08-island-peek-expanded 09-island-timer 10-island-search 11-island-idle-home 12-island-call 13-island-live 14-island-timer-expanded 15-island-search-swipedown 16-onboarding; do sz=$(stat -c%s "screenshots/$f.png" 2>/dev/null || echo 0); echo "$f.png $sz bytes"; [ "$sz" -gt 20000 ] || { echo "MISSING/BLANK screenshot: $f.png"; exit 1; }; done
             adb shell pidof com.gentastic.isle
             adb shell dumpsys package com.gentastic.isle | grep -E "versionName|versionCode" | head -2
       - uses: actions/upload-artifact@v4
