@@ -134,7 +134,7 @@ import kotlin.math.sin
   is IslandState.Timer->when{shownExpanded->368.dp to 156.dp;shownMinimal->(96f*calibScale).dp to (37f*calibScale).dp;else->(164f*calibScale).dp to (37f*calibScale).dp}
   is IslandState.Live->if(shownExpanded)368.dp to 140.dp else (164f*calibScale).dp to (37f*calibScale).dp
   is IslandState.Call->if((displayed as IslandState.Call).incoming)368.dp to 128.dp else (160f*calibScale).dp to (37f*calibScale).dp
-  is IslandState.Assistant->368.dp to 132.dp
+  is IslandState.Assistant->368.dp to if((displayed as IslandState.Assistant).response.isNotBlank())236.dp else 150.dp
   is IslandState.Peek->368.dp to when{!shownExpanded->84.dp
    (displayed as IslandState.Peek).actions.isNotEmpty()->176.dp
    (displayed as IslandState.Peek).text.isBlank()->116.dp;else->140.dp}
@@ -215,6 +215,7 @@ import kotlin.math.sin
   IslandStore.minimal.value->IslandStore.minimal.value=false
   displayed is IslandState.Search->Unit // tapping card must not dismiss typing
   displayed is IslandState.Alert->IslandStore.dismissTransient()
+  displayed is IslandState.Assistant->com.gentastic.isle.assistant.AssistantEngine.stop()
   displayed is IslandState.Idle->Unit // Apple: idle tap does nothing
   IslandStore.expanded.value->Unit // controls inside handle taps
   else->openApp()}})
@@ -237,6 +238,7 @@ import kotlin.math.sin
   // Apple: swipe up on compact media/timer shrinks to minimal.
   !IslandStore.minimal.value&&(displayed is IslandState.Media||
    displayed is IslandState.Timer)->IslandStore.minimal.value=true
+  displayed is IslandState.Assistant->com.gentastic.isle.assistant.AssistantEngine.stop()
   displayed is IslandState.Search||displayed is IslandState.Peek||
    displayed is IslandState.Alert->IslandStore.dismissTransient()
   else->Unit}})
@@ -487,11 +489,38 @@ private class MorphBlurCache{var step=-1;var effect:BlurEffect?=null}
    horizontalAlignment=Alignment.CenterHorizontally){
    HoleSlots(holeGuardDp,
     {IosGlyph(IosIconKind.Sparkle,Color(0xFFBF5AF2),Modifier.size(22.dp))},
-    {IosGlyph(IosIconKind.Mic,Color.White,Modifier.size(20.dp))})
-   Spacer(Modifier.height(10.dp))
-   Text("Listening…",color=Color.White,fontSize=17.sp,fontWeight=FontWeight.SemiBold)
-   Spacer(Modifier.height(6.dp));Wave(true)}
+    {IosGlyph(IosIconKind.Mic,
+      if(s.phase=="listening")Color(0xFF30D158) else Color.White,
+      Modifier.size(20.dp))})
+   Spacer(Modifier.height(8.dp))
+   when{
+    s.response.isNotBlank()->{
+     if(s.transcript.isNotBlank()){
+      Text(s.transcript,color=Color.White.copy(alpha=0.55f),fontSize=13.sp,
+       maxLines=1,overflow=TextOverflow.Ellipsis)
+      Spacer(Modifier.height(4.dp))}
+     Text(s.response,color=Color.White,fontSize=16.sp,lineHeight=21.sp,
+      maxLines=6,overflow=TextOverflow.Ellipsis)}
+    s.phase=="thinking"->{
+     Text(s.transcript.ifBlank{"Thinking…"},color=Color.White,
+      fontSize=17.sp,fontWeight=FontWeight.SemiBold,maxLines=2,
+      overflow=TextOverflow.Ellipsis)
+     Spacer(Modifier.height(8.dp));Wave(true)}
+    else->{
+     Text(s.transcript.ifBlank{"Listening…"},color=Color.White,
+      fontSize=17.sp,fontWeight=FontWeight.SemiBold,maxLines=2,
+      overflow=TextOverflow.Ellipsis)
+     Spacer(Modifier.height(8.dp));LevelWave(s.level)}}}
   is IslandState.Search->SearchAskCard(interactive)}}
+/** Mic-level wave: bars track the live RMS from the recognizer. */
+@Composable private fun LevelWave(level:Float){
+ val anim by animateFloatAsState(level.coerceIn(0.05f,1f),
+  spring(dampingRatio=0.7f,stiffness=600f),label="level")
+ Row(horizontalArrangement=Arrangement.spacedBy(3.dp),
+  verticalAlignment=Alignment.CenterVertically){
+  listOf(0.45f,0.8f,1f,0.7f,0.4f).forEach{f->
+   Box(Modifier.width(3.5.dp).height((4f+20f*anim*f).dp)
+    .clip(RoundedCornerShape(2.dp)).background(Color(0xFF30D158)))}}}
 @Composable private fun MinimalGlyph(s:IslandState){when(s){
  is IslandState.Media->Art(s.art,24.dp)
  is IslandState.Timer->TimerText(s,11.sp)

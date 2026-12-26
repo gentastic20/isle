@@ -49,7 +49,10 @@ sealed interface IslandState{
   val remainingMs:Long=0):IslandState{
   override val key:String="timer"
   override val priority:Int=80}
- data object Assistant:IslandState{
+ /** Assistant session: phase listening|thinking|speaking|error,
+  * live transcript, spoken answer, mic level 0..1 for the wave. */
+ data class Assistant(val phase:String="listening",val transcript:String="",
+  val response:String="",val level:Float=0.3f):IslandState{
   override val key:String="Assistant"
   override val priority:Int=0}
  data object Search:IslandState{

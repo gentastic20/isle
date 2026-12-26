@@ -112,6 +112,7 @@ start_demo 0 idle;       sleep 3
 swipe 540 110 540 260 300; sleep 2; key 111; sleep 1
 shot 15-island-search-swipedown
 start_demo 0 onboarding; sleep 3; shot 16-onboarding
+start_demo 0 assistant; sleep 3; shot 17-island-assistant
 start_demo 0 idle;       sleep 2
 
 adb shell dumpsys activity services "$PKG" | grep -i islandservice || true
@@ -121,7 +122,7 @@ for f in 01-tab-island 02-tab-updates 03-tab-about 04-island-media \
          07-island-peek 08-island-peek-expanded 09-island-timer \
          10-island-search 11-island-idle-home 12-island-call \
          13-island-live 14-island-timer-expanded \
-         15-island-search-swipedown 16-onboarding; do
+         15-island-search-swipedown 16-onboarding 17-island-assistant; do
   sz=$(stat -c%s "screenshots/$f.png" 2>/dev/null || echo 0)
   echo "$f.png $sz bytes"
   [ "$sz" -gt 20000 ] || { echo "MISSING/BLANK screenshot: $f.png"; exit 1; }

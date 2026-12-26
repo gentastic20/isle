@@ -88,10 +88,12 @@ class MainActivity:ComponentActivity(){
    "idle"->IslandState.Idle
    "call"->IslandState.Call("Santhi",packageName,true)
    "live"->IslandState.Live("12 min","MG Road · 3.2 km",packageName,42)
+   "assistant"->IslandState.Assistant("speaking","what's the weather like",
+    "It's 24 degrees and clear in Durgapur, cooling to 17 tonight.",0.6f)
    else->return}
   startForegroundService(Intent(this,IslandService::class.java))
   IslandStore.expanded.value=false // each demo starts compact
-  fun showDemo(){when(state){is IslandState.Search,is IslandState.Peek->
+  fun showDemo(){when(state){is IslandState.Search,is IslandState.Peek,is IslandState.Assistant->
     IslandStore.showTransient(state);is IslandState.Idle->IslandStore.dismissTransient()
    else->IslandStore.setActivity(state)}}
   showDemo()
@@ -290,6 +292,7 @@ class MainActivity:ComponentActivity(){
    IosDivider()
    IosToggleRow(IosIconKind.Sparkle,Ios.Purple,"Assistant Blob",
     "Replace the Gemini pill with the blob",prefs.assistant){prefs.assistant=it}}
+  AssistantCard(prefs)
   var mode by remember{mutableStateOf(prefs.idleMode)}
   IosGroup(header="Appearance",
    footer=if(try{getSystemService(android.view.WindowManager::class.java)
@@ -347,9 +350,55 @@ class MainActivity:ComponentActivity(){
    IosPlainButton("Restart Island"){
     startForegroundService(Intent(this@MainActivity,IslandService::class.java))}}
   CalibrationCard(prefs)
-  Text("Assistant: set Isle as the default assistant in system settings to replace the Gemini pill with the blob. Trade-off: lose the Hey Google hotword. Long-press the island for Search or Ask.",
+  Text("Long-press the island for Search or Ask.",
    color=Ios.Secondary,fontSize=13.sp,lineHeight=18.sp,
    modifier=Modifier.padding(horizontal=16.dp))}
+
+
+ @Composable private fun AssistantCard(prefs:Prefs){
+  var key by remember{mutableStateOf(prefs.geminiKey)}
+  val isDefault=remember{
+   try{getSystemService(android.app.role.RoleManager::class.java)
+    ?.isRoleHeld(android.app.role.RoleManager.ROLE_ASSISTANT)==true}
+   catch(e:Exception){false}}
+  IosGroup(header="Assistant",
+   footer="Isle answers from the island: timers, alarms, flashlight, apps, music, navigation and volume run on-device. Questions go to Gemini with your own free API key (aistudio.google.com/apikey) — Isle can't borrow the Gemini app's account. Trade-off of being default assistant: no Hey Google hotword.") {
+   IosRow(IosIconKind.Sparkle,Ios.Purple,"Default Assistant",
+    value=if(isDefault)"Isle" else "Not Isle")
+   IosDivider(inset=16.dp)
+   IosPlainButton(if(isDefault)"Assistant Settings" else "Make Isle the Assistant"){
+    try{
+     val rm=getSystemService(android.app.role.RoleManager::class.java)
+     if(rm!=null&&rm.isRoleAvailable(android.app.role.RoleManager.ROLE_ASSISTANT)
+      &&!rm.isRoleHeld(android.app.role.RoleManager.ROLE_ASSISTANT))
+      startActivityForResult(rm.createRequestRoleIntent(
+       android.app.role.RoleManager.ROLE_ASSISTANT),11)
+     else startActivity(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS))
+    }catch(e:Exception){
+     try{startActivity(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS))}
+     catch(e2:Exception){}}}
+   IosDivider(inset=16.dp)
+   Column(Modifier.padding(horizontal=16.dp,vertical=12.dp),
+    verticalArrangement=Arrangement.spacedBy(8.dp)){
+    Text("Gemini API Key",color=Ios.Label,fontSize=17.sp)
+    androidx.compose.foundation.text.BasicTextField(value=key,
+     onValueChange={key=it.trim();prefs.geminiKey=key},singleLine=true,
+     textStyle=androidx.compose.ui.text.TextStyle(color=Ios.Label,fontSize=15.sp),
+     visualTransformation=
+      androidx.compose.ui.text.input.PasswordVisualTransformation(),
+     decorationBox={inner->
+      Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+       .background(Ios.GroupElevated).padding(horizontal=12.dp,vertical=10.dp)){
+       if(key.isEmpty())Text("Paste key — free from AI Studio",
+        color=Ios.Secondary,fontSize=15.sp)
+       inner()}})
+    Text(if(key.isBlank())"No key yet: questions open the Gemini app instead."
+     else "Key saved. Questions are answered in the island and spoken.",
+     color=Ios.Secondary,fontSize=13.sp,lineHeight=18.sp)}
+   IosDivider(inset=16.dp)
+   IosPlainButton("Get a Free Gemini API Key"){
+    try{startActivity(Intent(Intent.ACTION_VIEW,
+     Uri.parse("https://aistudio.google.com/apikey")))}catch(e:Exception){}}}}
 
  @Composable private fun CalibrationCard(prefs:Prefs){
   val cut by CutoutStore.info.collectAsState()

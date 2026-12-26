@@ -161,7 +161,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
    is IslandState.Timer->when{expanded->368f to 156f;minimal->96f*scale to 37f*scale;else->164f*scale to 37f*scale}
    is IslandState.Live->if(expanded)368f to 140f else 164f*scale to 37f*scale
    is IslandState.Call->if(s.incoming)368f to 128f else 160f*scale to 37f*scale
-   is IslandState.Assistant->368f to 132f
+   is IslandState.Assistant->368f to if(s.response.isNotBlank())236f else 150f
    is IslandState.Peek->368f to when{!expanded->84f
     s.actions.isNotEmpty()->176f;s.text.isBlank()->116f;else->140f}
    is IslandState.Alert->320f to 52f}
