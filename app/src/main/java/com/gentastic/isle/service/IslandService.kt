@@ -15,9 +15,12 @@ import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationCompat
 import androidx.lifecycle.*
 import androidx.savedstate.*
+import com.gentastic.isle.MainActivity
+import com.gentastic.isle.R
 import com.gentastic.isle.data.*
 import com.gentastic.isle.ui.IslandPill
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import android.media.AudioManager
 import java.util.function.Consumer
 import kotlin.math.roundToInt
@@ -45,6 +48,17 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
  private var lastRinger=-1
  private var blurListener:Consumer<Boolean>?=null
  private var overlayParams:WindowManager.LayoutParams?=null
+ // Lockscreen presence: TYPE_APPLICATION_OVERLAY windows are hidden
+ // under the keyguard by the platform -- no third-party app can draw
+ // the pill over the lockscreen (only SystemUI can, which is how
+ // Apple does it). The legitimate equivalent is ONE promoted Live
+ // Update notification (Android 16): status-bar chip at the top +
+ // Samsung Now Bar pill on lockscreen/AOD. Posted ONLY while locked
+ // and ONLY for a real live activity (timer/media/live), cancelled
+ // on unlock -- the old always-on mirror filled Gen's shade with
+ // duplicates, this cannot: unlocked, it does not exist.
+ private var locked=false
+ private var lastLockSig:String?=null
  // Apple transient glyphs: lock/unlock (Face ID), silent/DND, low battery.
  private val systemEvents=object:BroadcastReceiver(){
   override fun onReceive(c:Context,i:Intent){
@@ -55,10 +69,18 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     Handler(Looper.getMainLooper()).postDelayed(
      {IslandStore.dismissTransient(a)},ms)}
    when(i.action){
-    Intent.ACTION_SCREEN_OFF->flash(IslandState.Alert("Locked","","🔒"),1600)
+    Intent.ACTION_SCREEN_OFF->{locked=true
+     postLockLive(IslandStore.primary.value)
+     flash(IslandState.Alert("Locked","","🔒"),1600)}
+    // Woke to the lockscreen (SCREEN_OFF may have been missed if
+    // the service started locked): keep the Live Update up.
+    Intent.ACTION_SCREEN_ON->if(getSystemService(KeyguardManager::class.java)
+     .isKeyguardLocked){locked=true;postLockLive(IslandStore.primary.value)}
     // Unlock: media sessions and the overlay can both go stale
     // under the keyguard -- refresh media, re-attach the overlay.
-    Intent.ACTION_USER_PRESENT->{media?.refresh();ensureOverlay()
+    // The lockscreen Live Update goes away: the real pill is back.
+    Intent.ACTION_USER_PRESENT->{locked=false;cancelLockLive()
+     media?.refresh();ensureOverlay()
      flash(IslandState.Alert("Unlocked","","🔓"),1600)}
     Intent.ACTION_BATTERY_LOW->flash(IslandState.Alert("Low battery","","🪫"),4000)
     AudioManager.RINGER_MODE_CHANGED_ACTION->{
@@ -86,15 +108,17 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
    IslandStore.dismissTransient(cur)}}
  override fun onCreate(){super.onCreate();savedStateController.performRestore(null)
   lifecycleRegistry.currentState=Lifecycle.State.CREATED
-  // ONE silent notification, total: the foreground-service one
-  // Android requires. No live-activity mirror (id 2, default
-  // importance, reposted on every activity/lock/unlock) -- Gen's
-  // shade filled with Isle entries duplicating what the source
-  // apps already post themselves (Samsung Now Bar shows their
-  // timer/media anyway). cancelAll + deleting the old channels
-  // clears stale Isle notifications left by older builds; a new
-  // channel id is required because an existing channel's
-  // importance cannot be lowered programmatically.
+  // Two notifications max, ever: the silent FGS one Android
+  // requires (id 1, MIN, secret) and -- only while locked with a
+  // live activity running -- the promoted lockscreen Live Update
+  // (id 2, LOW, silent, cancelled on unlock). The old mirror was
+  // DEFAULT importance and reposted on every activity change,
+  // lock and unlock, unlocked included: Gen's shade filled with
+  // Isle duplicates. This one is lock-only and signature-deduped.
+  // cancelAll + deleting the old channels clears stale entries
+  // from older builds; fresh channel ids because an existing
+  // channel's importance cannot be changed programmatically, and
+  // promotion forbids IMPORTANCE_MIN.
   val nm=getSystemService(NotificationManager::class.java)
   try{nm.cancelAll()}catch(e:Exception){}
   try{nm.deleteNotificationChannel("isle")}catch(e:Exception){}
@@ -104,9 +128,14 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
    description="Keeps the island running";setShowBadge(false)
    setSound(null,null);enableVibration(false)
    lockscreenVisibility=Notification.VISIBILITY_SECRET})
+  nm.createNotificationChannel(NotificationChannel("isle-lock-live",
+   "Lockscreen island",NotificationManager.IMPORTANCE_LOW).apply{
+   description="Timer, media and live activities on the lockscreen"
+   setShowBadge(false);setSound(null,null);enableVibration(false)
+   lockscreenVisibility=Notification.VISIBILITY_PUBLIC})
   val notif=NotificationCompat.Builder(this,"isle-service")
    .setContentTitle("Isle").setContentText("Dynamic island is on")
-   .setSmallIcon(android.R.drawable.ic_dialog_info)
+   .setSmallIcon(R.drawable.ic_isle_pill)
    .setOngoing(true).setSilent(true).setOnlyAlertOnce(true)
    .setPriority(NotificationCompat.PRIORITY_MIN)
    .setCategory(NotificationCompat.CATEGORY_SERVICE)
@@ -116,7 +145,8 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
   else startForeground(1,notif)
   registerReceiver(battery,IntentFilter(Intent.ACTION_BATTERY_CHANGED))
   registerReceiver(systemEvents,IntentFilter().apply{
-   addAction(Intent.ACTION_SCREEN_OFF);addAction(Intent.ACTION_USER_PRESENT)
+   addAction(Intent.ACTION_SCREEN_OFF);addAction(Intent.ACTION_SCREEN_ON)
+   addAction(Intent.ACTION_USER_PRESENT)
    addAction(AudioManager.RINGER_MODE_CHANGED_ACTION)
    addAction(NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED)
    addAction(Intent.ACTION_BATTERY_LOW)})
@@ -143,11 +173,105 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
   // No accelerometer tilt listener: an always-on sensor for a
   // specular nudge is pure heat/battery. The glass rim uses a
   // fixed light direction.
+  // Lockscreen Live Update follows the primary activity while
+  // locked (timer starts/pauses, track changes, live progress);
+  // postLockLive no-ops unlocked and dedupes identical signatures,
+  // so media position ticks never repost.
+  locked=getSystemService(KeyguardManager::class.java).isKeyguardLocked
+  lifecycleScope.launch{IslandStore.primary.collect{postLockLive(it)}}
   media=MediaRepo(this).also{it.start()}
   CutoutStore.info.value=CutoutProbe.probe(this);showOverlay()
   lifecycleRegistry.currentState=Lifecycle.State.STARTED}
  override fun onConfigurationChanged(c:android.content.res.Configuration){
   super.onConfigurationChanged(c);CutoutStore.info.value=CutoutProbe.probe(this)}
+ private fun cancelLockLive(){
+  lastLockSig=null
+  try{getSystemService(NotificationManager::class.java).cancel(2)}
+  catch(e:Exception){}}
+ /** The lockscreen island. Overlay windows cannot draw over the
+  * keyguard, so while locked the primary live activity is posted
+  * as ONE promoted Live Update (Android 16): status-bar chip +
+  * Samsung Now Bar on lockscreen/AOD, prominent lockscreen card
+  * elsewhere. Eligibility (Google): ongoing, title, standard/
+  * BigText style, no RemoteViews, not colorized/group-summary,
+  * channel above IMPORTANCE_MIN, POST_PROMOTED_NOTIFICATIONS in
+  * the manifest, promotion requested via the extras key (androidx
+  * core 1.15 has no setRequestPromotedOngoing; the string extra is
+  * the documented compileSdk-36 route). Pre-Android-16 it degrades
+  * to a silent ongoing lockscreen notification. Calls are skipped:
+  * the dialer already owns the lockscreen. Idle/alerts/peeks post
+  * nothing -- iPhone idle is just the black cutout too. */
+ private fun postLockLive(primary:IslandState?){
+  if(!locked){if(lastLockSig!=null)cancelLockLive();return}
+  fun fmt(ms:Long):String{val s=maxOf(0L,ms/1000)
+   return if(s>=3600)"${s/3600}:${(s%3600/60).toString().padStart(2,'0')}"
+    else "${s/60}:${(s%60).toString().padStart(2,'0')}"}
+  val b=NotificationCompat.Builder(this,"isle-lock-live")
+   .setSmallIcon(R.drawable.ic_isle_pill)
+   .setOngoing(true).setSilent(true).setOnlyAlertOnce(true)
+   .setPriority(NotificationCompat.PRIORITY_LOW)
+   .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+   .setShowWhen(false).setLocalOnly(true)
+  var sig:String?=null;var short=""
+  fun openApp(pkg:String,fallback:PendingIntent?=null){
+   val i=if(pkg.isNotBlank())
+    packageManager.getLaunchIntentForPackage(pkg) else null
+   b.setContentIntent(fallback?:PendingIntent.getActivity(this,7,
+    i?:Intent(this,MainActivity::class.java),
+    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))}
+  when(primary){
+   is IslandState.Timer->{
+    val remain=if(primary.paused)primary.remainingMs
+     else primary.endsAtMs-System.currentTimeMillis()
+    if(!primary.paused&&remain<=0){cancelLockLive();return}
+    sig="timer|${primary.label}|${primary.paused}|"+
+     (if(primary.paused)"${primary.remainingMs/1000}"
+      else "${primary.endsAtMs}")
+    short=fmt(remain)
+    b.setContentTitle(primary.label.ifBlank{"Timer"})
+     .setContentText(if(primary.paused)"Paused" else "Timer running")
+     .setCategory(NotificationCompat.CATEGORY_STOPWATCH)
+    if(!primary.paused)b.setWhen(primary.endsAtMs).setShowWhen(true)
+     .setUsesChronometer(true).setChronometerCountDown(true)
+    primary.pauseAction?.let{b.addAction(
+     android.R.drawable.ic_media_pause,"Pause",it)}
+    primary.cancelAction?.let{b.addAction(
+     android.R.drawable.ic_menu_close_clear_cancel,"Cancel",it)}
+    openApp(primary.pkg,primary.openIntent)}
+   is IslandState.Media->{
+    if(primary.title.isBlank()){cancelLockLive();return}
+    sig="media|${primary.title}|${primary.artist}|${primary.playing}"
+    short=if(primary.playing)"Playing" else "Paused"
+    b.setContentTitle(primary.title)
+     .setContentText(primary.artist.ifBlank{
+      if(primary.playing)"Playing" else "Paused"})
+     .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
+     .setStyle(NotificationCompat.BigTextStyle()
+      .bigText(primary.artist))
+    primary.art?.let{b.setLargeIcon(it)}
+    openApp(primary.pkg)}
+   is IslandState.Live->{
+    if(primary.title.isBlank()){cancelLockLive();return}
+    sig="live|${primary.title}|${primary.text}|${primary.progress}"
+    short=if(primary.progress in 1..100)"${primary.progress}%"
+     else primary.text.take(7)
+    b.setContentTitle(primary.title).setContentText(primary.text)
+     .setCategory(NotificationCompat.CATEGORY_STATUS)
+     .setStyle(NotificationCompat.BigTextStyle()
+      .bigText(primary.text))
+    if(primary.progress in 0..100)
+     b.setProgress(100,primary.progress,false)
+    openApp(primary.pkg,primary.openIntent)}
+   else->{cancelLockLive();return}}
+  if(sig==lastLockSig)return
+  lastLockSig=sig
+  b.addExtras(Bundle().apply{
+   putBoolean("android.requestPromotedOngoing",true)
+   if(short.isNotBlank())
+    putCharSequence("android.shortCriticalText",short)})
+  try{getSystemService(NotificationManager::class.java)
+   .notify(2,b.build())}
+  catch(e:Exception){}}
  private fun presetDp(s:IslandState,expanded:Boolean,minimal:Boolean,prefs:Prefs,
   holeW:Float,holeH:Float,scale:Float,maxW:Float):Pair<Float,Float>{
   val (w,h)=when(s){
@@ -327,7 +451,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
   if(i?.action==ACTION_RESTART)restartOverlay()
   else{ensureOverlay();media?.refresh()}
   return START_STICKY}
- override fun onDestroy(){attached=false
+ override fun onDestroy(){attached=false;cancelLockLive()
   viewModelStore.clear()
   view?.let{try{getSystemService(WindowManager::class.java).removeView(it)}catch(e:Exception){}}
   media?.stop();media=null
