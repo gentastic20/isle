@@ -11,11 +11,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.animation.core.Animatable
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
@@ -222,9 +219,10 @@ fun Modifier.liquidGlass(
         shader.setFloatUniform("radius", radiusDp * density)
         shader.setFloatUniform("intensity", strength)
         shader.setFloatUniform("density", density)
+        // Snapshot reads in draw phase: tilt writes redraw only.
         shader.setFloatUniform("light",
-            com.gentastic.isle.data.GlassState.lightX,
-            com.gentastic.isle.data.GlassState.lightY)
+            com.gentastic.isle.data.GlassState.lightXState.floatValue,
+            com.gentastic.isle.data.GlassState.lightYState.floatValue)
         shader.setFloatUniform("press", press)
         // Snapshot read in draw phase: a new captured frame
         // invalidates drawing only, never composition.
@@ -336,39 +334,17 @@ fun Modifier.siriRim(time: Float, shape: RoundedCornerShape, radiusDp: Float = 5
     }
 }
 
-/** Realtime glass clock (~30fps, draw-phase reads only). Returns a
- * provider of monotonic seconds for [liquidGlass]/[siriRim]. */
-private object GlassClock {
-    val t = Animatable(0f)
-    var driver: Any? = null
-}
-
+/** Glass time provider. The neutral liquid-glass shader is
+ * time-invariant (tilt/press/backdrop drive it; see GlassState),
+ * so this deliberately runs NO frame clock: the old shared clock
+ * woke on every vsync forever and snapped 1x/sec, forcing a full
+ * glass redraw each second for zero visual change -- pure battery
+ * drain in an always-on overlay. Tilt now invalidates draw via
+ * snapshot state, backdrop frames via frameState, morphs/press via
+ * their own animations. Kept as a provider so call sites and a
+ * future time-driven rim (siriRim) need no reshaping. */
 @Composable
-fun rememberGlassTime(): () -> Float {
-    // One shared clock for every glass surface (island + app cards):
-    // first composed surface drives it, others just read. Driver
-    // hand-off on dispose so closing the app never freezes the island.
-    val token = remember { Any() }
-    androidx.compose.runtime.DisposableEffect(token) {
-        onDispose { if (GlassClock.driver === token) GlassClock.driver = null }
-    }
-    LaunchedEffect(token) {
-        val t0 = withFrameMillis { it }
-        var last = 0L
-        while (true) {
-            val ms = withFrameMillis { it }
-            if (GlassClock.driver == null) GlassClock.driver = token
-            // Neutral glass shader is time-invariant (tilt drives
-            // the specular); snapping a 30fps clock only forced
-            // pointless redraws that read as shimmer/jitter.
-            if (GlassClock.driver === token && ms - last >= 1000L) {
-                last = ms
-                GlassClock.t.snapTo(((ms - t0) % 3_600_000L) / 1000f)
-            }
-        }
-    }
-    return { GlassClock.t.value }
-}
+fun rememberGlassTime(): () -> Float = { 0f }
 
 /** In-app liquid-glass card over our gradient backdrop. */
 @Composable
