@@ -2,11 +2,14 @@ package com.gentastic.isle.ui
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -19,8 +22,10 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
@@ -46,8 +51,9 @@ import kotlin.math.sin
  *    footers, uppercase 13pt section headers
  *  - coloured 29pt rounded icon tiles with white SF-symbol-style
  *    line glyphs (drawn, no icon font / emoji)
- *  - green #30D158 switches, blue #0A84FF accent, grey segmented
- *    controls, capsule filled buttons
+ *  - green #30D158 switches, blue #0A84FF accent, and Surface
+ *    Liquid buttons throughout (Kyant clear-glass capsule, no
+ *    tint -- Gen rejected the blue/orange tinted variants)
  *
  * The island overlay itself is untouched; this is only the app.
  */
@@ -72,7 +78,6 @@ object Ios {
     val Mint = Color(0xFF63E6BE)
     val Gray = Color(0xFF8E8E93)
     val SwitchOff = Color(0xFF39393D)
-    val SegmentSelected = Color(0xFF636366)
 }
 
 /**
@@ -455,7 +460,15 @@ fun IosSegmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit) 
                 Modifier.weight(1f)
                     .then(if (sel) Modifier.shadow(2.dp, RoundedCornerShape(7.dp)) else Modifier)
                     .clip(RoundedCornerShape(7.dp))
-                    .background(if (sel) Ios.SegmentSelected else Color.Transparent)
+                    // Selected segment = Surface Liquid capsule (clear
+                    // glass, no tint), same recipe as the buttons.
+                    .then(if (sel) Modifier
+                        .background(Brush.verticalGradient(listOf(
+                            Color.White.copy(alpha = 0.24f),
+                            Color.White.copy(alpha = 0.12f))))
+                        .border(0.5.dp, Color.White.copy(alpha = 0.22f),
+                            RoundedCornerShape(7.dp))
+                    else Modifier)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null) { onSelect(i) }
@@ -473,52 +486,107 @@ fun IosSegmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit) 
     }
 }
 
-/** Filled blue capsule button (iOS prominent). */
+/**
+ * Surface Liquid Button -- Kyant's "Surface" variant (Gen picked it
+ * over the blue/orange Tinted ones: "That style throughout. No
+ * mistakes."). Clear glass capsule, NO tint colour anywhere: a
+ * translucent white surface fill with a specular top edge, hairline
+ * highlight border and soft shadow, white label, and the liquid
+ * press response (slight squash + surface brightens under the
+ * finger, spring back on release).
+ *
+ * Why not drawBackdrop here like the tab bar: these buttons sit
+ * INSIDE the scrolling column that is recorded as the tab bar's
+ * backdrop, so refracting that same layer from within itself would
+ * be circular. It also would not change a pixel -- behind an in-flow
+ * button is only the flat grouped-card / black background, and
+ * refracting a flat colour is the flat colour. The surface recipe
+ * (white ~0.14 fill, matching the tab-bar blob Gen called extremely
+ * good) is therefore visually identical, with zero shader cost.
+ * True refraction stays where content actually passes behind glass:
+ * the floating tab bar and its blob.
+ */
 @Composable
-fun IosButton(text: String, enabled: Boolean = true, onClick: () -> Unit) {
+private fun SurfaceLiquidButton(
+    text: String,
+    enabled: Boolean,
+    primary: Boolean,
+    height: androidx.compose.ui.unit.Dp,
+    textColor: Color,
+    onClick: () -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val press by animateFloatAsState(if (pressed && enabled) 1f else 0f,
+        spring(dampingRatio = 0.65f, stiffness = 500f), label = "liquidPress")
+    // Surface fill: primary a touch brighter than secondary, both
+    // clear/untinted; press lifts the whole surface like iOS 26.
+    val top = (if (primary) 0.22f else 0.15f) + press * 0.10f
+    val mid = (if (primary) 0.13f else 0.09f) + press * 0.08f
+    val bottom = (if (primary) 0.08f else 0.05f) + press * 0.06f
     Box(
-        Modifier.fillMaxWidth().height(50.dp).clip(CircleShape)
-            .background(if (enabled) Ios.Blue else Ios.GroupElevated)
+        Modifier.fillMaxWidth().height(height)
+            .graphicsLayer {
+                val s = 1f - press * 0.02f
+                scaleX = s; scaleY = s
+            }
+            .shadow(6.dp, CircleShape)
+            .clip(CircleShape)
+            .background(
+                if (enabled) Brush.verticalGradient(listOf(
+                    Color.White.copy(alpha = top),
+                    Color.White.copy(alpha = mid),
+                    Color.White.copy(alpha = bottom)))
+                else Brush.verticalGradient(listOf(
+                    Color.White.copy(alpha = 0.06f),
+                    Color.White.copy(alpha = 0.04f))))
+            .border(0.5.dp,
+                Color.White.copy(alpha = if (enabled) 0.22f + press * 0.13f else 0.10f),
+                CircleShape)
             .clickable(
-                interactionSource = remember { MutableInteractionSource() },
+                interactionSource = interaction,
                 indication = null, enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            text, color = if (enabled) Color.White else Ios.Secondary,
+            text, color = if (enabled) textColor else Ios.Secondary,
             fontSize = 17.sp, lineHeight = 22.sp,
             letterSpacing = (-0.41).sp, fontWeight = FontWeight.SemiBold,
         )
     }
 }
 
-/** Grey-filled capsule button (iOS secondary). */
+/** Primary button: Surface Liquid capsule (clear, untinted). */
 @Composable
-fun IosSecondaryButton(text: String, enabled: Boolean = true, onClick: () -> Unit) {
-    Box(
-        Modifier.fillMaxWidth().height(50.dp).clip(CircleShape)
-            .background(Ios.Fill)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null, enabled = enabled, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(text, color = Ios.Blue, fontSize = 17.sp, lineHeight = 22.sp,
-            letterSpacing = (-0.41).sp, fontWeight = FontWeight.SemiBold)
-    }
+fun IosButton(text: String, enabled: Boolean = true, onClick: () -> Unit) {
+    SurfaceLiquidButton(text, enabled, primary = true, height = 50.dp,
+        textColor = Ios.Label, onClick = onClick)
 }
 
-/** Plain blue text button. */
+/** Secondary button: same Surface Liquid capsule, dimmer surface. */
 @Composable
-fun IosPlainButton(text: String, color: Color = Ios.Blue, onClick: () -> Unit) {
-    Box(
-        Modifier.fillMaxWidth().clickable(
-            interactionSource = remember { MutableInteractionSource() },
-            indication = null, onClick = onClick).padding(vertical = 10.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(text, color = color, fontSize = 17.sp, lineHeight = 22.sp,
-            letterSpacing = (-0.41).sp)
+fun IosSecondaryButton(text: String, enabled: Boolean = true, onClick: () -> Unit) {
+    SurfaceLiquidButton(text, enabled, primary = false, height = 50.dp,
+        textColor = Ios.Label, onClick = onClick)
+}
+
+/**
+ * In-group action button (Restart Island, Make Isle the Assistant,
+ * ...): same Surface Liquid capsule, inset to the group's 16dp
+ * padding so it floats inside the card instead of touching its
+ * edges. Pass inset = 0.dp where the caller already pads (the
+ * onboarding Skip button, aligned with the primary above it).
+ */
+@Composable
+fun IosPlainButton(
+    text: String,
+    color: Color = Ios.Label,
+    inset: androidx.compose.ui.unit.Dp = 16.dp,
+    onClick: () -> Unit,
+) {
+    Box(Modifier.fillMaxWidth().padding(horizontal = inset, vertical = 8.dp)) {
+        SurfaceLiquidButton(text, enabled = true, primary = false,
+            height = 44.dp, textColor = color, onClick = onClick)
     }
 }
 

@@ -345,7 +345,7 @@ class MainActivity:ComponentActivity(){
     Spacer(Modifier.height(16.dp))}
    if(next!=null)IosButton(next.first){next.second()}
    else IosButton("Done — Start Isle"){finish()}
-   IosPlainButton("Skip for Now",color=Ios.Secondary){finish()}
+   IosPlainButton("Skip for Now",color=Ios.Secondary,inset=0.dp){finish()}
    Spacer(Modifier.height(8.dp))}}
 
  @Composable private fun SettingsTab(prefs:Prefs){
