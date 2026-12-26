@@ -1,5 +1,6 @@
 package com.gentastic.isle.data
 import android.content.Context
+import android.content.SharedPreferences
 class Prefs(c:Context){private val p=c.getSharedPreferences("isle",0)
  init{if(!p.getBoolean("v5",false)){val e=p.edit();p.all.keys.filter{it.startsWith("calibY")}.forEach{e.remove(it)};e.putBoolean("v5",true).apply()}}
  var enabled get()=p.getBoolean("enabled",true); set(v)=p.edit().putBoolean("enabled",v).apply()
@@ -23,4 +24,14 @@ class Prefs(c:Context){private val p=c.getSharedPreferences("isle",0)
  var trueGlass get()=p.getBoolean("trueGlass",false); set(v)=p.edit().putBoolean("trueGlass",v).apply()
  var autoUpdate get()=p.getBoolean("autoUpdate",true); set(v)=p.edit().putBoolean("autoUpdate",v).apply()
  var lastUpdateCheck get()=p.getLong("lastUpdateCheck",0L); set(v)=p.edit().putLong("lastUpdateCheck",v).apply()
+ // Realtime change feed: apply() updates memory synchronously and
+ // fires listeners immediately, so the overlay can react to slider
+ // drags frame-by-frame instead of polling (old 1s poll compared
+ // calibX("") while sliders write calibX_<display>_<rotation> --
+ // the snapshot never changed, so the pill never moved live).
+ fun listen(cb:(String?)->Unit):SharedPreferences.OnSharedPreferenceChangeListener{
+  val l=SharedPreferences.OnSharedPreferenceChangeListener{_,k->cb(k)}
+  p.registerOnSharedPreferenceChangeListener(l);return l}
+ fun unlisten(l:SharedPreferences.OnSharedPreferenceChangeListener)=
+  p.unregisterOnSharedPreferenceChangeListener(l)
  fun resetCalibration(k:String=""){p.edit().remove("calibX$k").remove("calibY$k").remove("calibScale$k").apply()}}

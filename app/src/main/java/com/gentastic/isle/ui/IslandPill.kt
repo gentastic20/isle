@@ -112,7 +112,8 @@ import kotlin.math.roundToInt
   // width at 84. Idle camera-fit is pure black hugging the hole.
   is IslandState.Idle->if(idleMode=="dynamic")124.dp to 37.dp
    else{val d=(minOf(holeWDp,holeHDp)*calibScale).coerceIn(16f,26f)
-    (d+44f).dp to 37.dp}
+    // Calibration shape: capsule hugs wider, circle tighter.
+    (d+if(calibShape=="capsule")44f else 24f).dp to 37.dp}
   is IslandState.Search->368.dp to 384.dp
   // Compact = leading slot + camera hole + trailing slot (nothing
   // under the lens); expanded heights include the top slot row so

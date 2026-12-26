@@ -238,16 +238,26 @@ class MainActivity:ComponentActivity(){
    var cs by remember(key){mutableStateOf(prefs.calibScale(key))}
    Text(cut?.let{"Detected: ${it.type} hole ${it.widthDp.toInt()}x${it.heightDp.toInt()}dp at ${it.centerXDp.toInt()},${it.centerYDp.toInt()}dp"}?:"Detecting camera…",
     color=Color.White.copy(alpha=0.8f),fontSize=13.sp)
-   Text("Preview matches the idle glass capsule. Align it over the camera; offsets nudge the real island live on next state change.",
+   Text("Drag a slider and the real island moves live. In the preview, align the black pill over the white camera ring.",
     color=Color.White.copy(alpha=0.65f),fontSize=13.sp)
    var shape by remember{mutableStateOf(prefs.calibShape)}
-   Box(Modifier.fillMaxWidth().height(90.dp).background(Color(0xFF111111),RoundedCornerShape(16.dp)),
+   // Preview = actual idle geometry (same formula as IslandPill):
+   // black 37dp pill, width from hole*scale + shape padding, offset
+   // by the sliders; white ring = fixed physical camera to align to.
+   val holeMin=minOf(cut?.widthDp?:18f,cut?.heightDp?:18f)
+   val pillW=((holeMin*cs).coerceIn(16f,26f)+
+    if(shape=="capsule")44f else 24f)
+   Box(Modifier.fillMaxWidth().height(90.dp).background(Color(0xFF1B2A22),RoundedCornerShape(16.dp)),
     contentAlignment=Alignment.Center){
-    Box(Modifier.offset(x=cx.dp,y=cy.dp)
-     .width(if(shape=="capsule")(48*cs).dp else (28*cs).dp).height((28*cs).dp)
-     .clip(if(shape=="capsule")RoundedCornerShape(50) else CircleShape)
-     .background(Color.Red).border(2.dp,Color.White,
-      if(shape=="capsule")RoundedCornerShape(50) else CircleShape))}
+    Box(Modifier.size(holeMin.dp).clip(CircleShape)
+     .border(2.dp,Color.White,CircleShape))
+    Box(Modifier.offset(x=cx.dp,y=cy.dp).width(pillW.dp).height(37.dp)
+     .clip(RoundedCornerShape(50)).background(Color.Black)
+     .border(1.dp,Color.White.copy(alpha=0.35f),RoundedCornerShape(50)),
+     contentAlignment=Alignment.Center){
+     Box(Modifier.size((holeMin*cs).coerceIn(10f,26f).dp)
+      .clip(CircleShape).background(Color(0xFF222222))
+      .border(1.dp,Color.White.copy(alpha=0.5f),CircleShape))}}
    Text("X offset ${cx.toInt()}dp",color=Color.White)
    Slider(cx,{cx=kotlin.math.round(it);prefs.setCalibX(cx,key)},valueRange=-24f..24f)
    Text("Y offset ${cy.toInt()}dp",color=Color.White)

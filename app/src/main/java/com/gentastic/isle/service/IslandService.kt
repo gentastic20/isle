@@ -221,15 +221,17 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     val minimal by IslandStore.minimal.collectAsState()
     val cut by CutoutStore.info.collectAsState()
     val prefs=remember{Prefs(this@IslandService)}
-    // Prefs are plain SharedPreferences (no flow): poll 1/s so idle
-    // mode / calibration changes in the app apply to the live island
-    // without waiting for a state change.
+    // Realtime prefs: calibration sliders / idle mode / glass toggle
+    // in the app move the live pill as you drag. (Old 1s poll read
+    // calibX("") but sliders write calibX_<display>_<rotation>, so
+    // its snapshot never changed and adjustments only landed on the
+    // next island state change -- Gen: "adjusting isn't realtime".)
     var prefTick by remember{mutableStateOf(0)}
-    LaunchedEffect(Unit){var last=""
-     while(true){delay(1000)
-      val snap=listOf(prefs.idleMode,prefs.glassBlur,prefs.calibShape,
-       prefs.calibX(""),prefs.calibY(""),prefs.calibScale("")).joinToString()
-      if(snap!=last){last=snap;prefTick++}}}
+    DisposableEffect(prefs){
+     val l=prefs.listen{k->
+      if(k==null||k.startsWith("calib")||k=="idleMode"||
+       k=="glassBlur"||k=="opening")prefTick++}
+     onDispose{prefs.unlisten(l)}}
     @Suppress("UNUSED_EXPRESSION") prefTick
     val key=cut?.let{"_${it.displayId}_${it.rotation}"}?: ""
     val anchor=(cut?.anchorOffsetFromCenterDp?:0f)+prefs.calibX(key)
