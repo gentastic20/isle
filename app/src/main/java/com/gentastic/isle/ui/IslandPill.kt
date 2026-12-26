@@ -117,30 +117,40 @@ import kotlin.math.sin
    else->Unit}}
  val expandable=displayed is IslandState.Media||displayed is IslandState.Peek||
   displayed is IslandState.Timer||displayed is IslandState.Live||displayed is IslandState.Call
+ // EVEN SIZES (Gen S24: "Uneven sizes"): one geometry per
+ // presentation tier, identical for every activity, so switching
+ // activities never resizes the pill. Compact was 156 (media) /
+ // 164 (timer, live) / 160 (call) and minimal was a lopsided
+ // 96dp pill with the glyph pinned to its right end and empty
+ // black stretching left of the camera. Apple instead: compact
+ // is one size, and minimal SPLITS -- the shell returns to the
+ // exact idle size around the camera and the activity detaches
+ // into the round bubble beside it (see bubbleState below).
+ val idleW=if(idleMode=="dynamic")(124f*calibScale).dp
+  else{val d=(minOf(holeWDp,holeHDp)*calibScale).coerceIn(12f,32f)
+   // Calibration shape: capsule hugs wider, circle tighter.
+   (d+if(calibShape=="capsule")44f else 24f).dp}
+ val compactW=(164f*calibScale).dp
+ val pillH=(37f*calibScale).dp
  val (tw0,th)=when(displayed){
-  // Idle must be VISIBLE (v0.5 fit-camera pill merged invisibly into
-  // the hole and read as "doesn't work"): camera mode is a glass
-  // capsule hugging the hole, dynamic mode the full pill.
-  // Apple geometry scaled to a punch-hole: compact = hole + two ~52dp
-  // slots, 37dp tall; expanded radius 40; peek banner 84 tall.
-  // Idle camera-fit is pure black hugging the hole.
-  is IslandState.Idle->if(idleMode=="dynamic")124.dp to 37.dp
-   else{val d=(minOf(holeWDp,holeHDp)*calibScale).coerceIn(12f,32f)
-    // Calibration shape: capsule hugs wider, circle tighter.
-    (d+if(calibShape=="capsule")44f else 24f).dp to (37f*calibScale).dp}
+  // Idle must be VISIBLE (v0.5 fit-camera pill merged invisibly
+  // into the hole and read as "doesn't work"): camera mode hugs
+  // the hole, dynamic mode is the full pill. Pure black either way.
+  is IslandState.Idle->idleW to pillH
   is IslandState.Search->368.dp to 360.dp
   // Compact = leading slot + camera hole + trailing slot (nothing
   // under the lens); expanded heights include the top slot row so
-  // title/text/controls sit BELOW the hole, Apple-style.
-  is IslandState.Media->when{shownExpanded->368.dp to 196.dp;shownMinimal->(96f*calibScale).dp to (37f*calibScale).dp;else->(156f*calibScale).dp to (37f*calibScale).dp}
-  is IslandState.Timer->when{shownExpanded->368.dp to 156.dp;shownMinimal->(96f*calibScale).dp to (37f*calibScale).dp;else->(164f*calibScale).dp to (37f*calibScale).dp}
-  is IslandState.Live->if(shownExpanded)368.dp to 140.dp else (164f*calibScale).dp to (37f*calibScale).dp
-  is IslandState.Call->if((displayed as IslandState.Call).incoming)368.dp to 128.dp else (160f*calibScale).dp to (37f*calibScale).dp
+  // title/text/controls sit BELOW the hole, Apple-style. Every
+  // expanded/banner card is the same 368dp wide.
+  is IslandState.Media->when{shownExpanded->368.dp to 196.dp;shownMinimal->idleW to pillH;else->compactW to pillH}
+  is IslandState.Timer->when{shownExpanded->368.dp to 156.dp;shownMinimal->idleW to pillH;else->compactW to pillH}
+  is IslandState.Live->if(shownExpanded)368.dp to 140.dp else compactW to pillH
+  is IslandState.Call->if((displayed as IslandState.Call).incoming)368.dp to 128.dp else compactW to pillH
   is IslandState.Assistant->368.dp to if((displayed as IslandState.Assistant).response.isNotBlank())236.dp else 150.dp
   is IslandState.Peek->368.dp to when{!shownExpanded->84.dp
    (displayed as IslandState.Peek).actions.isNotEmpty()->176.dp
    (displayed as IslandState.Peek).text.isBlank()->116.dp;else->140.dp}
-  is IslandState.Alert->320.dp to 52.dp}
+  is IslandState.Alert->368.dp to 52.dp}
  val tw=minOf(tw0,maxWDp.dp)
  val big=displayed is IslandState.Search||shownExpanded||
   (displayed as? IslandState.Call)?.incoming==true||
@@ -251,8 +261,20 @@ import kotlin.math.sin
   displayed is IslandState.Peek||displayed is IslandState.Search||
    displayed is IslandState.Alert->IslandStore.dismissTransient()
   else->IslandStore.focusNext()}})
- val secRoomTarget=if(secondary!=null&&!big)90.dp else 0.dp
+ // Detached minimal bubble: the primary activity itself when it
+ // has shrunk to minimal (Apple split), else the secondary
+ // activity beside a compact primary. One bubble, one size per
+ // kind (37 round, 62 for a timer countdown).
+ val bubbleState=if(shownMinimal)displayed else secondary?.takeIf{!big}
+ val secRoomTarget=if(bubbleState!=null)90.dp else 0.dp
  val secRoomState=animateDpAsState(secRoomTarget,spec,label="sec")
+ // Row offset that keeps the PRIMARY shell centred on the hole:
+ // half of (bubble + 8dp gap). The old secRoom/4 hard-coded the
+ // 37dp bubble, so a 62dp timer bubble dragged the primary
+ // shell 12.5dp off the camera -- visibly uneven.
+ val secOffsetTarget=when{bubbleState==null->0.dp
+  bubbleState is IslandState.Timer->35.dp;else->22.5.dp}
+ val secOffsetState=animateDpAsState(secOffsetTarget,spec,label="secOff")
  // No geometry callback: the service sizes the window ONCE per
  // presentation tier (grow immediately, shrink ~480ms after
  // collapse) and the shell springs inside that fixed transparent
@@ -334,13 +356,11 @@ import kotlin.math.sin
     radiusProvider={radiusState.value.value},
     pressProvider={pressAmount.value},intensity=1.0f,
     shape=fallbackShape)
-  // Offset by half the bubble+gap so the PRIMARY shell stays centred
-  // on the camera hole; the minimal bubble detaches to its right
-  // (centring the whole row shifted slots off the hole by 22.5dp).
-  // Offset tracks secRoom in the layout phase (was a binary
-  // 0/22.5dp snap the frame the bubble appeared, jerking the
-  // primary shell off the hole then back).
-  Row(Modifier.offset{IntOffset((secRoomState.value/4).roundToPx(),0)},
+  // Offset by half the bubble+gap so the PRIMARY shell stays
+  // centred on the camera hole; the minimal bubble detaches to
+  // its right (centring the whole row shifted slots off the
+  // hole). Offset springs with the shell, read in layout phase.
+  Row(Modifier.offset{IntOffset(secOffsetState.value.roundToPx(),0)},
    verticalAlignment=Alignment.CenterVertically,
    horizontalArrangement=Arrangement.spacedBy(8.dp)){
   Box(shell,contentAlignment=Alignment.Center){
@@ -349,15 +369,19 @@ import kotlin.math.sin
      Content(old,oldExpanded,false,oldMinimal,holeGuardDp)}}
    MorphLayer(morph,true,displayed,shownExpanded,shownMinimal){
     Content(displayed,shownExpanded,true,shownMinimal,holeGuardDp)}}
-  // Apple minimal: second activity as detached circular bubble.
-  secondary?.takeIf{!big}?.let{sec->
+  // Apple minimal: detached circular bubble beside the shell --
+  // the shrunk primary activity, or the secondary activity.
+  // Tap restores a minimal primary to compact; tap on a
+  // secondary bubble switches focus to it (Apple).
+  bubbleState?.let{sec->
    // Minimal bubble: flat opaque black like the primary shell,
    // no glass rim/boundary (Apple detached bubble is plain black).
    Box(Modifier.height(37.dp)
     .width(if(sec is IslandState.Timer)62.dp else 37.dp)
     .clip(RoundedCornerShape(50)).background(Color.Black)
     .clickable(interactionSource=remember{MutableInteractionSource()},
-     indication=null){IslandStore.focusNext()},
+     indication=null){if(shownMinimal)IslandStore.minimal.value=false
+      else IslandStore.focusNext()},
     contentAlignment=Alignment.Center){MinimalGlyph(sec)}}}}}
 private class MorphBlurCache{var step=-1;var effect:BlurEffect?=null}
 /** Apple icon/text blur morph, cheap edition. The v0.9 removal was
@@ -417,13 +441,12 @@ private class MorphBlurCache{var step=-1;var effect:BlurEffect?=null}
  val ctx=LocalContext.current
  when(s){
   is IslandState.Idle->Unit // pure black, camera alone (Apple idle)
-  is IslandState.Media->if(minimal)Box(Modifier.fillMaxSize()
-    .padding(end=8.dp),contentAlignment=Alignment.CenterEnd){Art(s.art,24.dp)}
+  // Minimal: shell is back at exact idle size, empty black
+  // around the camera; the glyph lives in the detached bubble.
+  is IslandState.Media->if(minimal)Unit
    else if(expanded)MediaExpanded(s,interactive,holeGuardDp)
    else HoleSlots(holeGuardDp,{Art(s.art,24.dp)},{Wave(s.playing)})
-  is IslandState.Timer->if(minimal)Box(Modifier.fillMaxSize()
-    .padding(end=12.dp),contentAlignment=Alignment.CenterEnd){
-    IosGlyph(IosIconKind.Clock,Color(0xFFFF9F0A),Modifier.size(17.dp))}
+  is IslandState.Timer->if(minimal)Unit
    else if(expanded)TimerExpanded(s,interactive,holeGuardDp)
    else HoleSlots(holeGuardDp,
     {IosGlyph(IosIconKind.Clock,Color(0xFFFF9F0A),Modifier.size(17.dp))},

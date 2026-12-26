@@ -274,22 +274,29 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
   catch(e:Exception){}}
  private fun presetDp(s:IslandState,expanded:Boolean,minimal:Boolean,prefs:Prefs,
   holeW:Float,holeH:Float,scale:Float,maxW:Float):Pair<Float,Float>{
+  // EVEN SIZES, matching IslandPill exactly: one compact size
+  // (164x37 scaled) for every activity, minimal = exact idle
+  // size (activity detaches into the bubble, secRoom below),
+  // every expanded/banner card 368 wide. Idle height was
+  // unscaled here while the pill scaled it -- window tier and
+  // shell disagreed whenever calibration scale != 1.
+  val idleW=if(prefs.idleMode=="dynamic")124f*scale
+   else{val d=(minOf(holeW,holeH)*scale).coerceIn(12f,32f)
+    d+if(prefs.calibShape=="capsule")44f else 24f}
   val (w,h)=when(s){
-   is IslandState.Idle->if(prefs.idleMode=="dynamic")124f to 37f
-    else{val d=(minOf(holeW,holeH)*scale).coerceIn(12f,32f)
-     (d+if(prefs.calibShape=="capsule")44f else 24f) to 37f}
+   is IslandState.Idle->idleW to 37f*scale
    is IslandState.Search->368f to 360f
    // Must match IslandPill geometry exactly: compact slots either
    // side of the hole, expanded content below it, minimal glyph
-   // beside it. This preset IS the fixed window tier.
-   is IslandState.Media->when{expanded->368f to 196f;minimal->96f*scale to 37f*scale;else->156f*scale to 37f*scale}
-   is IslandState.Timer->when{expanded->368f to 156f;minimal->96f*scale to 37f*scale;else->164f*scale to 37f*scale}
+   // in the detached bubble. This preset IS the fixed window tier.
+   is IslandState.Media->when{expanded->368f to 196f;minimal->idleW to 37f*scale;else->164f*scale to 37f*scale}
+   is IslandState.Timer->when{expanded->368f to 156f;minimal->idleW to 37f*scale;else->164f*scale to 37f*scale}
    is IslandState.Live->if(expanded)368f to 140f else 164f*scale to 37f*scale
-   is IslandState.Call->if(s.incoming)368f to 128f else 160f*scale to 37f*scale
+   is IslandState.Call->if(s.incoming)368f to 128f else 164f*scale to 37f*scale
    is IslandState.Assistant->368f to if(s.response.isNotBlank())236f else 150f
    is IslandState.Peek->368f to when{!expanded->84f
     s.actions.isNotEmpty()->176f;s.text.isBlank()->116f;else->140f}
-   is IslandState.Alert->320f to 52f}
+   is IslandState.Alert->368f to 52f}
   return minOf(w,maxW) to h}
  private fun showOverlay(){
   val wm=getSystemService(WindowManager::class.java)
@@ -365,7 +372,9 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
      s is IslandState.Assistant||(s as? IslandState.Call)?.incoming==true
     val (presetW,presetH)=presetDp(s,effExpanded,effMinimal,prefs,
      holeW,holeH,scale,maxW)
-    val secRoom=if(secondary!=null&&!big)90f else 0f
+    // Bubble room beside the shell: secondary activity, or the
+    // primary itself shrunk to minimal (Apple split).
+    val secRoom=if((secondary!=null||effMinimal)&&!big)90f else 0f
     // Window = shell + 16dp width / 28dp height touch pad (+ bubble
     // room). Anything outside falls through to the app below
     // (FLAG_NOT_TOUCH_MODAL).
