@@ -231,7 +231,7 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
  val big=displayed is IslandState.Search||shownExpanded||
   (displayed as? IslandState.Call)?.incoming==true||
   displayed is IslandState.Assistant||displayed is IslandState.Peek||
-  (displayed is IslandState.Alert&&displayed.label!="Charging")
+  (displayed as? IslandState.Alert)?.let{it.label!="Charging"}==true
  // ONE spring for width/height/radius (Apple response ~0.45s,
  // damping 0.80). Switching specs when `big` flips mid-flight
  // reset velocity and read as jitter; separate springs also let
@@ -340,7 +340,7 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
  // activity beside a compact primary. One bubble, one size per
  // kind (37 round, 62 for a timer countdown).
  val bubbleState=if(shownMinimal)displayed else secondary?.takeIf{!big&&
-  !(displayed is IslandState.Alert&&displayed.label=="Charging")}
+  (displayed as? IslandState.Alert)?.label!="Charging"}
  // Room sized to the bubble kind (timer countdown bubble is
  // wider): fixed 90dp clipped it and read uneven. The bubble
  // container below is exactly secRoom wide and springs with it.

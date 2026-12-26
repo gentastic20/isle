@@ -447,7 +447,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
      (s is IslandState.Media||s is IslandState.Timer)
     val big=s is IslandState.Search||effExpanded||s is IslandState.Peek||
      s is IslandState.Assistant||
-     (s is IslandState.Alert&&s.label!="Charging")||
+     (s as? IslandState.Alert)?.let{it.label!="Charging"}==true||
      (s as? IslandState.Call)?.incoming==true||(s is IslandState.Call&&effExpanded)
     val (presetW,presetH)=presetDp(s,effExpanded,effMinimal,prefs,
      holeW,holeH,scaleX,scaleY,maxW)
@@ -456,7 +456,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     // the bubble kind exactly as IslandPill (timer countdown
     // bubble is wider; fixed 90 clipped it mid-spring).
     val bubbleKind=if(effMinimal)s else secondary?.takeIf{
-     !(s is IslandState.Alert&&s.label=="Charging")}
+     (s as? IslandState.Alert)?.label!="Charging"}
     val secRoom=if(bubbleKind!=null&&!big)
      ((if(bubbleKind is IslandState.Timer)140f else 90f)*scaleX-16f)
       .coerceAtLeast(0f) else 0f
