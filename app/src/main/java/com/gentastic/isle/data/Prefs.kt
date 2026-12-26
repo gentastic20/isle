@@ -2,19 +2,28 @@ package com.gentastic.isle.data
 import android.content.Context
 import android.content.SharedPreferences
 class Prefs(c:Context){private val p=c.getSharedPreferences("isle",0)
- init{if(!p.getBoolean("v5",false)){val e=p.edit();p.all.keys.filter{it.startsWith("calibY")}.forEach{e.remove(it)};e.putBoolean("v5",true).apply()}}
+ init{
+  // v6: placement/size are automatic from the cutout path now,
+  // and the shell centre math changed (it sat right of the lens
+  // by a fixed offset). Stored calibration was compensating for
+  // the old geometry, so reset it once: auto fit is the default,
+  // calibration is only a small offset/fallback tweak after that.
+  if(!p.getBoolean("v6",false)){val e=p.edit()
+   p.all.keys.filter{it.startsWith("calib")}.forEach{e.remove(it)}
+   e.putBoolean("v6",true).putBoolean("calibrated",false).apply()}}
  var enabled get()=p.getBoolean("enabled",true); set(v)=p.edit().putBoolean("enabled",v).apply()
  var media get()=p.getBoolean("media",true); set(v)=p.edit().putBoolean("media",v).apply()
  var peeks get()=p.getBoolean("peeks",true); set(v)=p.edit().putBoolean("peeks",v).apply()
  var assistant get()=p.getBoolean("assistant",false); set(v)=p.edit().putBoolean("assistant",v).apply()
  var size get()=p.getFloat("size",1f); set(v)=p.edit().putFloat("size",v).apply()
- // Calibration (Material Capsule style), per display+rotation via key suffix.
+ // Calibration offset on top of the automatic cutout centre,
+ // per display+rotation via key suffix. Zero = exact auto fit;
+ // only needed when detection is off or unavailable.
  fun calibX(k:String="")=p.getFloat("calibX$k",0f); fun setCalibX(v:Float,k:String="")=p.edit().putFloat("calibX$k",v).apply()
  fun calibY(k:String="")=p.getFloat("calibY$k",0f); fun setCalibY(v:Float,k:String="")=p.edit().putFloat("calibY$k",v).apply()
- // Independent horizontal / vertical size calibration (Gen:
- // one uniform Size slider could not fit the camera both ways).
- // Both fall back to the legacy uniform calibScale, so an
- // existing 86% install migrates to 86% x 86% untouched.
+ // Independent horizontal / vertical size tweak. Both fall back
+ // to the legacy uniform calibScale. 1.0 = automatic size
+ // (cutout plus padding); the sliders only nudge from there.
  fun calibScaleX(k:String="")=p.getFloat("calibScaleX$k",p.getFloat("calibScale$k",1f))
  fun setCalibScaleX(v:Float,k:String="")=p.edit().putFloat("calibScaleX$k",v).apply()
  fun calibScaleY(k:String="")=p.getFloat("calibScaleY$k",p.getFloat("calibScale$k",1f))
@@ -23,9 +32,11 @@ class Prefs(c:Context){private val p=c.getSharedPreferences("isle",0)
  var opening get()=p.getString("opening","auto")?:"auto"; set(v)=p.edit().putString("opening",v).apply()
  var idleVisibility get()=p.getString("idleVisibility","invisible")?:"invisible"; set(v)=p.edit().putString("idleVisibility",v).apply()
  var calibrated get()=p.getBoolean("calibrated",false); set(v)=p.edit().putBoolean("calibrated",v).apply()
- // Idle shell: Apple Dynamic Island size by default ("dynamic",
- // ~124x37 black capsule); "camera" = fit to camera alone (option).
- var idleMode get()=p.getString("idleMode","dynamic")?:"dynamic"; set(v)=p.edit().putString("idleMode",v).apply()
+ // Idle shell: fit the camera cutout plus padding by default
+ // ("camera"); "dynamic" is the wide capsule option. An explicit
+ // stored choice is respected; only the fresh-install default
+ // changed.
+ var idleMode get()=p.getString("idleMode","camera")?:"camera"; set(v)=p.edit().putString("idleMode",v).apply()
  var glassBlur get()=p.getBoolean("glassBlur",true); set(v)=p.edit().putBoolean("glassBlur",v).apply()
  var onboarded get()=p.getBoolean("onboarded",false); set(v)=p.edit().putBoolean("onboarded",v).apply()
  var geminiKey get()=p.getString("geminiKey","")?:""; set(v)=p.edit().putString("geminiKey",v).apply()
@@ -42,4 +53,5 @@ class Prefs(c:Context){private val p=c.getSharedPreferences("isle",0)
  fun unlisten(l:SharedPreferences.OnSharedPreferenceChangeListener)=
   p.unregisterOnSharedPreferenceChangeListener(l)
  fun resetCalibration(k:String=""){p.edit().remove("calibX$k").remove("calibY$k")
-  .remove("calibScale$k").remove("calibScaleX$k").remove("calibScaleY$k").apply()}}
+  .remove("calibScale$k").remove("calibScaleX$k").remove("calibScaleY$k")
+  .putBoolean("calibrated",false).apply()}}

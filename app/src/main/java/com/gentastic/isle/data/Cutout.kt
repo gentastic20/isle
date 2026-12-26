@@ -1,16 +1,75 @@
 package com.gentastic.isle.data
 import android.content.Context
 import android.graphics.Rect
+import android.graphics.RectF
 import android.view.DisplayCutout
 import android.view.Surface
 import android.view.WindowManager
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlin.math.abs
 enum class CutoutType{CENTER_HOLE,CORNER_LEFT,CORNER_RIGHT,NOTCH,PILL,DUAL,NONE,LANDSCAPE_EDGE}
+/** Cutout geometry in dp, in display coordinates for the current
+ * rotation. [fromPath] is true when centre/size came from the
+ * cutout path bounds (the physical shape) rather than a bounding
+ * rect, which on some phones is a status-bar-height strip whose
+ * centre is not the lens centre. */
 data class CutoutInfo(val type:CutoutType,val centerXDp:Float,val centerYDp:Float,val widthDp:Float,val heightDp:Float,
- val screenWDp:Float,val screenHDp:Float,val rotation:Int,val displayId:Int){
+ val screenWDp:Float,val screenHDp:Float,val rotation:Int,val displayId:Int,
+ val fromPath:Boolean=false){
  val anchorOffsetFromCenterDp get()=centerXDp-screenWDp/2f}
 object CutoutStore{val info=MutableStateFlow<CutoutInfo?>(null)}
+/** Shared island geometry: IslandPill (shell placement) and
+ * IslandService (overlay window tier) must agree on every number
+ * here or the shell drifts off the camera. The shell centre is
+ * the window centre horizontally and TOUCH_TOP_DP + pillHeight/2
+ * from the window top, at every morph frame: the window is
+ * centre-anchored by gravity, so growing/shrinking its width
+ * (bubble/privacy room, tier changes) can never shift the shell
+ * sideways. Right-side extras (detached bubble, privacy circle)
+ * therefore reserve symmetric window width -- the left half is
+ * touch pad, which is what makes the whole island easy to hit. */
+object IslandGeom{
+ const val TOUCH_PAD_X_DP=30f
+ const val TOUCH_TOP_DP=22f
+ const val TOUCH_BOTTOM_DP=34f
+ const val SIDE_GAP_DP=6f
+ const val PRIVACY_CIRCLE_DP=28f
+ /** Compact/idle shell height: 37dp nominal, but always the
+  * cutout height plus padding so a tall notch/pill cutout is
+  * fully covered. Idle and compact share this height, so the
+  * shell centre stays on the lens centre in both. */
+ fun pillHeightDp(holeHDp:Float,scaleY:Float):Float=
+  maxOf(37f*scaleY,minOf(holeHDp+12f,52f)).coerceAtLeast(30f)
+ /** Idle shell size. Fit-camera hugs the cutout plus a few dp of
+  * padding per side (capsule shape wider); dynamic keeps the
+  * wide capsule but never narrower than the cutout plus room.
+  * A privacy indicator inside the idle shell needs clear black
+  * right of the lens, so the shell widens for it. Calibration
+  * scale defaults to 1 (auto); it is a tweak, not the fit. */
+ fun idleSizeDp(idleMode:String,holeWDp:Float,holeHDp:Float,
+  scaleX:Float,scaleY:Float,shape:String,privacy:Boolean):Pair<Float,Float>{
+  var w=if(idleMode=="dynamic")maxOf(124f*scaleX,holeWDp+36f)
+   else(holeWDp+if(shape=="capsule")40f else 16f)*scaleX
+  if(privacy)w=maxOf(w,holeWDp+48f)
+  return Pair(w,pillHeightDp(holeHDp,scaleY))}
+ fun compactWidthDp(holeWDp:Float,scaleX:Float):Float=
+  maxOf(164f*scaleX,holeWDp+72f)
+ fun bubbleWidthDp(isTimer:Boolean,scaleX:Float):Float=
+  (if(isTimer)62f else 37f)*scaleX
+ /** Distance from the shell's right edge to the far edge of the
+  * right-side extras, in shell order: bubble, then privacy. */
+ fun rightExtraDp(bubbleWDp:Float?,privacyOutside:Boolean):Float{
+  var x=0f
+  if(bubbleWDp!=null)x+=SIDE_GAP_DP+bubbleWDp
+  if(privacyOutside)x+=SIDE_GAP_DP+PRIVACY_CIRCLE_DP
+  return x}
+ /** Window width for a shell preset: symmetric around the shell
+  * centre, generous touch pad on the left, extras plus a pad on
+  * the right. */
+ fun windowWidthDp(presetWDp:Float,rightExtraDp:Float):Float=
+  presetWDp+2f*maxOf(TOUCH_PAD_X_DP,rightExtraDp+10f)
+ fun windowHeightDp(presetHDp:Float):Float=
+  presetHDp+TOUCH_TOP_DP+TOUCH_BOTTOM_DP}
 object CutoutProbe{
  fun probe(ctx:Context,cutout:DisplayCutout?=null):CutoutInfo{
   val wm=ctx.getSystemService(WindowManager::class.java)
@@ -21,35 +80,59 @@ object CutoutProbe{
   val rotation=try{ctx.display?.rotation?:Surface.ROTATION_0}catch(e:Exception){Surface.ROTATION_0}
   val displayId=try{ctx.display?.displayId?:0}catch(e:Exception){0}
   val statusDp=statusBarDp(ctx)
+  val landscape=rotation==Surface.ROTATION_90||rotation==Surface.ROTATION_270
+  fun classify(wDp:Float,hDp:Float,cxDp:Float):CutoutType=when{
+   landscape->CutoutType.LANDSCAPE_EDGE
+   wDp in 60f..150f&&hDp in 20f..44f&&abs(cxDp-sw/2f)<=sw*0.12f->CutoutType.PILL
+   wDp>60f->CutoutType.NOTCH
+   cxDp<sw*0.25f->CutoutType.CORNER_LEFT
+   cxDp>sw*0.75f->CutoutType.CORNER_RIGHT
+   abs(cxDp-sw/2f)<=sw*0.08f->CutoutType.CENTER_HOLE
+   cxDp<sw/2f->CutoutType.CORNER_LEFT else->CutoutType.CORNER_RIGHT}
+  // Preferred source: the cutout path bounds are the physical
+  // shape (lens/notch outline), so their centre is the centre
+  // the shell must sit on and their size is what the idle shell
+  // pads around. Bounding rects are the fallback: on the S24
+  // the rect is a status-bar-height strip (19x34dp) whose
+  // centre sits above the lens, which put the island too high.
+  val pathBounds=try{dc?.cutoutPath?.let{path->
+   val r=RectF();path.computeBounds(r,true)
+   if(r.width()>0f&&r.height()>0f)r else null}}catch(e:Exception){null}
+  if(pathBounds!=null){
+   val wDp=pathBounds.width()/density;val hDp=pathBounds.height()/density
+   val cxDp=pathBounds.centerX()/density;val cyDp=pathBounds.centerY()/density
+   // Sanity: a top cutout in portrait, or a side cutout in
+   // landscape; reject full-width / absurd shapes some OEMs
+   // report and fall through to the rects.
+   val plausible=wDp<sw*0.65f&&hDp<sh*0.25f&&
+    pathBounds.left>=-density*2f&&pathBounds.right<=b.width()+density*2f&&
+    pathBounds.top>=-density*2f&&pathBounds.bottom<=b.height()+density*2f&&
+    (landscape||cyDp<statusDp*2f)
+   if(plausible)return CutoutInfo(classify(wDp,hDp,cxDp),cxDp,cyDp,
+    wDp,hDp,sw,sh,rotation,displayId,fromPath=true)}
   val rects=(dc?.boundingRects?:emptyList()).filter{it.width()>0&&it.height()>0}
-  // Sanity: reject HyperOS-style full-width rects and cap height at status bar.
+  // Sanity: reject full-width rects and cap height at status bar.
   val top=rects.filter{it.top<=statusDp*density*1.5f&&it.width()<b.width()*0.5f}
   fun info(t:CutoutType,r:Rect?):CutoutInfo{
    if(r==null)return CutoutInfo(t,sw/2f,statusDp/2f,0f,0f,sw,sh,rotation,displayId)
    val h=minOf(r.height()/density,statusDp.coerceAtLeast(24f))
    val w=r.width()/density
-   // Punch-hole rects report full status-bar height (S24: 19x34dp) —
-   // the lens is round, diameter is the smaller side. Using h as-is
-   // made a vertical capsule. Centre from the rect itself.
+   // Punch-hole rects can report full status-bar height; the
+   // lens is round, diameter is the smaller side. Centre from
+   // the rect itself (fallback only -- path bounds above are
+   // the accurate centre when the platform provides them).
    val hole=t==CutoutType.CENTER_HOLE||t==CutoutType.CORNER_LEFT||t==CutoutType.CORNER_RIGHT
    val d=minOf(w,h)
    return CutoutInfo(t,r.exactCenterX()/density,r.exactCenterY()/density,
     if(hole)d else w,if(hole)d else h,sw,sh,rotation,displayId)}
-  if(rotation==Surface.ROTATION_90||rotation==Surface.ROTATION_270){
+  if(landscape){
    val edge=rects.firstOrNull(); return info(CutoutType.LANDSCAPE_EDGE,edge)}
   if(top.size>=2){
    val l=top.minBy{it.left}; val r=top.maxBy{it.right}
    val span=Rect(l.left,minOf(l.top,r.top),r.right,maxOf(l.bottom,r.bottom)); return info(CutoutType.DUAL,span)}
   val r=top.maxByOrNull{it.width()}?:return info(CutoutType.NONE,null)
-  val wDp=r.width()/density; val hDp=r.height()/density; val cx=r.exactCenterX()/density
-  val type=when{
-   wDp in 60f..140f&&hDp in 24f..40f->CutoutType.PILL
-   wDp>60f->CutoutType.NOTCH
-   cx<sw*0.25f->CutoutType.CORNER_LEFT
-   cx>sw*0.75f->CutoutType.CORNER_RIGHT
-   abs(cx-sw/2f)<=sw*0.08f->CutoutType.CENTER_HOLE
-   cx<sw/2f->CutoutType.CORNER_LEFT else->CutoutType.CORNER_RIGHT}
-  return info(type,r)}
+  return info(classify(r.width()/density,r.height()/density,
+   r.exactCenterX()/density),r)}
  private fun statusBarDp(ctx:Context):Float{
   val id=ctx.resources.getIdentifier("status_bar_height","dimen","android")
   return if(id>0)ctx.resources.getDimensionPixelSize(id)/ctx.resources.displayMetrics.density else 24f}}

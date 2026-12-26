@@ -22,17 +22,27 @@ import com.gentastic.isle.ui.IslandPill
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import android.media.AudioManager
-import java.util.function.Consumer
 import kotlin.math.roundToInt
 
-/** Overlay window FIXED per presentation tier: preset + touch padding.
- * On a tier change the window grows immediately (transparent, shell
- * springs inside it, top edge pinned to the camera) and shrinks only
- * ~480ms after a collapse so the morph is never clipped. No per-frame
- * window resizes -- that was updateViewLayout IPC every frame =
- * jitter + heat. Search state makes the window focusable so the
- * Search-or-Ask text field gets the keyboard; outside touch
- * dismisses it. */
+/** Overlay window FIXED per presentation tier: shell preset +
+ * touch pad + right-side extras room (IslandGeom). On a tier
+ * change the window grows immediately (transparent, shell
+ * springs inside it, centre pinned to the cutout) and shrinks
+ * only ~550ms after a collapse so the morph is never clipped.
+ * No per-frame window resizes -- that was updateViewLayout IPC
+ * every frame = jitter + heat. The window is centre-anchored
+ * by gravity, so width changes never shift the shell sideways.
+ *
+ * Shade / quick-settings limit: TYPE_APPLICATION_OVERLAY is
+ * layered below the notification shade by the platform, and no
+ * public window type available to a regular app draws above
+ * the shade (system overlay types are signature-only, and an
+ * accessibility overlay would need a whole accessibility
+ * service and still sits below system UI). Best feasible here:
+ * keep the overlay attached, unfocusable and cutout-aware so
+ * it is present the instant the shade closes and visible
+ * through any translucent shade scrim; it cannot be forced on
+ * top of the shade itself. */
 class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegistryOwner{
  companion object{const val ACTION_RESTART="com.gentastic.isle.RESTART"
   // NO foreground service, NO persistent notification (Gen:
@@ -62,7 +72,6 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
  private var media:MediaRepo?=null
  private var torchCb:CameraManager.TorchCallback?=null
  private var lastRinger=-1
- private var blurListener:Consumer<Boolean>?=null
  private var overlayParams:WindowManager.LayoutParams?=null
  // Lockscreen presence, two surfaces:
  // 1. The pill itself: TYPE_APPLICATION_OVERLAY windows layer
@@ -87,20 +96,26 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
  private val systemEvents=object:BroadcastReceiver(){
   override fun onReceive(c:Context,i:Intent){
    fun flash(a:IslandState.Alert,ms:Long=2200){
-    if(IslandStore.state.value is IslandState.Call||
-     IslandStore.state.value is IslandState.Search)return
+    // Lockscreen stays compact-only: no transient banners over
+    // the keyguard (the old Locked/Unlocked flashes were a huge
+    // 371x84 card). Live activities still show via the lock pill.
+    if(locked||IslandStore.state.value is IslandState.Call)return
     IslandStore.showTransient(a)
     Handler(Looper.getMainLooper()).postDelayed(
      {IslandStore.dismissTransient(a)},ms)}
    when(i.action){
     Intent.ACTION_SCREEN_OFF->{locked=true
+     // Compact only on the lockscreen: collapse any expanded /
+     // minimal presentation and drop transients, so waking the
+     // phone shows the compact pill, never a banner flash.
+     IslandStore.expanded.value=false;IslandStore.minimal.value=false
+     IslandStore.dismissTransient()
      // Launch the lock pill NOW, while the screen is dark
      // (turnScreenOn=false, so it does not light back up):
      // when Gen wakes the phone the pill is already sitting
      // over the camera, no launch latency on the lockscreen.
      launchLockPill()
-     postLockLive(IslandStore.primary.value)
-     flash(IslandState.Alert("Locked","",""),1600)}
+     postLockLive(IslandStore.primary.value)}
     // Woke to the lockscreen (SCREEN_OFF may have been missed if
     // the service started locked): pill + Live Update up.
     Intent.ACTION_SCREEN_ON->if(getSystemService(KeyguardManager::class.java)
@@ -114,8 +129,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     // under the keyguard -- refresh media, re-attach the overlay.
     // The lockscreen Live Update goes away: the real pill is back.
     Intent.ACTION_USER_PRESENT->{locked=false;cancelLockLive()
-     media?.refresh();ensureOverlay()
-     flash(IslandState.Alert("Unlocked","",""),1600)}
+     media?.refresh();ensureOverlay()}
     Intent.ACTION_BATTERY_LOW->flash(IslandState.Alert("Low battery","",""),4000)
     AudioManager.RINGER_MODE_CHANGED_ACTION->{
      val mode=getSystemService(AudioManager::class.java).ringerMode
@@ -133,10 +147,9 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
   val plugged=i.getIntExtra(BatteryManager.EXTRA_PLUGGED,0)!=0
   val prev=wasPlugged;wasPlugged=plugged
   val cur=IslandStore.state.value
-  if(prev==false&&plugged&&cur !is IslandState.Call&&
-   cur !is IslandState.Search){val alert=IslandState.Alert("Charging",
+  if(prev==false&&plugged&&cur !is IslandState.Call){val alert=IslandState.Alert("Charging",
 (i.getIntExtra(BatteryManager.EXTRA_LEVEL,0)*100/maxOf(1,i.getIntExtra(BatteryManager.EXTRA_SCALE,100))).toString()+"%","")
-   // Apple: brief compact peek (~2.6s), then the capsule
+   // Brief compact peek (~2.6s), then the capsule
    // collapses back to whatever was showing (or empty idle).
    // It does not sit expanded, and unplugging dismisses early.
    IslandStore.showTransient(alert)
@@ -176,21 +189,14 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
    override fun onTorchModeChanged(id:String,enabled:Boolean){
     TorchState.on=enabled
     val cur=IslandStore.state.value
-    if(enabled&&cur !is IslandState.Search&&cur !is IslandState.Call)
+    if(enabled&&!locked&&cur !is IslandState.Call)
      IslandStore.showTransient(IslandState.Alert("Flashlight on","",""))
     else if(!enabled&&cur is IslandState.Alert&&cur.label.contains("Flashlight"))
      IslandStore.dismissTransient(cur)}}
   cam.registerTorchCallback(torchCb!!,Handler(Looper.getMainLooper()))
-  // Real backdrop tier: cross-window blur (API 31 = minSdk). Only
-  // Search uses blur-behind (it blurs the WHOLE screen -- right for
-  // Spotlight, wrong for expanded island). Listener keeps
-  // GlassState live for Battery-Saver/OEM toggles.
-  val wm0=getSystemService(WindowManager::class.java)
-  GlassState.crossBlur.value=try{wm0.isCrossWindowBlurEnabled}catch(e:Exception){false}
-  blurListener=Consumer<Boolean>{en->
-   GlassState.crossBlur.value=en}
-  try{wm0.addCrossWindowBlurEnabledListener(mainExecutor,blurListener!!)}
-  catch(e:Exception){}
+  // No backdrop blur: the shell is flat opaque black in every
+  // presentation, so there is nothing to blur behind and no
+  // blur listener to keep alive.
   // No accelerometer tilt listener: an always-on sensor for a
   // specular nudge is pure heat/battery. The glass rim uses a
   // fixed light direction.
@@ -202,10 +208,18 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
   if(locked)launchLockPill()
   lifecycleScope.launch{IslandStore.primary.collect{postLockLive(it)}}
   media=MediaRepo(this).also{it.start()}
-  CutoutStore.info.value=CutoutProbe.probe(this);showOverlay()
+  updateCutout();showOverlay()
   lifecycleRegistry.currentState=Lifecycle.State.STARTED}
  override fun onConfigurationChanged(c:android.content.res.Configuration){
-  super.onConfigurationChanged(c);CutoutStore.info.value=CutoutProbe.probe(this)}
+  super.onConfigurationChanged(c);updateCutout()}
+ /** Refresh cutout geometry. A probe that finds nothing (service
+  * context insets can lag a rotation) must not overwrite a good
+  * path-derived centre with the status-bar fallback, or the
+  * island jumps off the lens until the next good probe. */
+ private fun updateCutout(){
+  val info=CutoutProbe.probe(this)
+  if(info.type!=CutoutType.NONE||CutoutStore.info.value==null)
+   CutoutStore.info.value=info}
  /** Put the transparent pill activity over the keyguard.
   * singleInstance: re-launching just brings the existing pill
   * forward, never stacks copies. Guarded on the overlay grant
@@ -337,38 +351,35 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
    .notify(2,b.build())}
   catch(e:Exception){}}
  private fun presetDp(s:IslandState,expanded:Boolean,minimal:Boolean,prefs:Prefs,
-  holeW:Float,holeH:Float,scaleX:Float,scaleY:Float,maxW:Float):Pair<Float,Float>{
-  // EVEN SIZES, matching IslandPill exactly: one compact size
-  // (164x37 scaled) for every activity, minimal = exact idle
-  // size (activity detaches into the bubble, secRoom below),
-  // every expanded/banner card 371 wide. Idle height was
-  // unscaled here while the pill scaled it -- window tier and
-  // shell disagreed whenever calibration scale != 1.
-  val idleW=if(prefs.idleMode=="dynamic")124f*scaleX
-   else{val d=(minOf(holeW,holeH)*scaleX).coerceIn(12f,32f)
-    d+if(prefs.calibShape=="capsule")44f else 24f}
+  holeW:Float,holeH:Float,scaleX:Float,scaleY:Float,maxW:Float,
+  privacy:Boolean):Pair<Float,Float>{
+  // EVEN SIZES, matching IslandPill exactly via IslandGeom: one
+  // compact size for every activity, minimal = exact idle size
+  // (activity detaches into the bubble, room below), every
+  // expanded/banner card 371 wide. Idle/compact sizes are the
+  // cutout plus padding, widened when a privacy dot needs room
+  // inside the idle shell.
+  val (idleW,idleH)=IslandGeom.idleSizeDp(prefs.idleMode,holeW,holeH,
+   scaleX,scaleY,prefs.calibShape,privacy)
+  val compactW=IslandGeom.compactWidthDp(holeW,scaleX)
   // Explicit Pair(...) throughout, same as IslandPill.sizeFor:
   // `371f to if/when{...}` does not parse (a control-structure
   // expression cannot be the right operand of an infix call).
   val (w,h)=when(s){
-   is IslandState.Idle->Pair(idleW,37f*scaleY)
-   is IslandState.Search->Pair(371f,360f)
-   // Must match IslandPill geometry exactly: compact slots either
-   // side of the hole, expanded content below it, minimal glyph
-   // in the detached bubble. This preset IS the fixed window tier.
+   is IslandState.Idle->Pair(idleW,idleH)
    is IslandState.Media->when{
     expanded->Pair(371f,196f)
-    minimal->Pair(idleW,37f*scaleY)
-    else->Pair(164f*scaleX,37f*scaleY)}
+    minimal->Pair(idleW,idleH)
+    else->Pair(compactW,idleH)}
    is IslandState.Timer->when{
     expanded->Pair(371f,156f)
-    minimal->Pair(idleW,37f*scaleY)
-    else->Pair(164f*scaleX,37f*scaleY)}
+    minimal->Pair(idleW,idleH)
+    else->Pair(compactW,idleH)}
    is IslandState.Live->
-    if(expanded)Pair(371f,140f) else Pair(164f*scaleX,37f*scaleY)
+    if(expanded)Pair(371f,140f) else Pair(compactW,idleH)
    is IslandState.Call->
     if(s.incoming||expanded)Pair(371f,128f)
-    else Pair(164f*scaleX,37f*scaleY)
+    else Pair(compactW,idleH)
    is IslandState.Assistant->Pair(371f,
     if(s.response.isNotBlank())200f else 150f)
    is IslandState.Peek->Pair(371f,when{
@@ -376,9 +387,10 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     s.actions.isNotEmpty()->176f
     s.text.isBlank()->116f
     else->140f})
-   // Charging compact peek 320x37, matching IslandPill exactly.
-   is IslandState.Alert->if(s.label=="Charging")Pair(320f,37f*scaleY)
-    else Pair(371f,84f)}
+   // Charging compact peek 320 wide, matching IslandPill.
+   is IslandState.Alert->if(s.label=="Charging")Pair(320f,idleH)
+    else Pair(371f,84f)
+   else->Pair(idleW,idleH)}
   return minOf(w,maxW) to h}
  private fun showOverlay(){
   val wm=getSystemService(WindowManager::class.java)
@@ -404,17 +416,17 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
     WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
    PixelFormat.TRANSLUCENT).apply{gravity=Gravity.TOP or Gravity.CENTER_HORIZONTAL;x=0;y=0
-    if(Build.VERSION.SDK_INT>=28)layoutInDisplayCutoutMode=
-     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES}
+    // Always lay out into the cutout area: the shell sits on
+    // the lens, inside what would otherwise be letterboxed.
+    // (Shade layering limit is documented at the class header:
+    // this window type is below the shade by platform design.)
+    if(Build.VERSION.SDK_INT>=30)layoutInDisplayCutoutMode=
+     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS}
   overlayParams=params
   view=ComposeView(this).apply{
    setViewTreeLifecycleOwner(this@IslandService)
    setViewTreeViewModelStoreOwner(this@IslandService)
    setViewTreeSavedStateRegistryOwner(this@IslandService)
-   setOnTouchListener{_,ev->
-    if(ev.action==MotionEvent.ACTION_OUTSIDE&&
-     IslandStore.state.value is IslandState.Search){
-     IslandStore.dismissTransient();true}else false}
    setContent{
     // Locked, this overlay window sits UNDER the keyguard --
     // invisible -- yet IslandPill kept composing in full beside
@@ -450,9 +462,9 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     val centerY=(cut?.centerYDp?:18f)+prefs.calibY(key)
     val holeW=cut?.widthDp?:18f;val holeH=cut?.heightDp?:18f
     val scaleX=prefs.calibScaleX(key);val scaleY=prefs.calibScaleY(key)
-    val glassBlur=prefs.glassBlur
     val secondary by IslandStore.secondary.collectAsState()
-    val crossBlur by GlassState.crossBlur.collectAsState()
+    val privacy by IslandStore.privacy.collectAsState()
+    val privacyActive=privacy.camera||privacy.mic||privacy.location
     // Fixed window per presentation tier, computed from the same
     // preset the pill springs to. Effective expanded/minimal mirror
     // IslandPill's shownExpanded/shownMinimal exactly, so a stale
@@ -463,59 +475,59 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
      s is IslandState.Call)
     val effMinimal=minimal&&!effExpanded&&
      (s is IslandState.Media||s is IslandState.Timer)
-    val big=s is IslandState.Search||effExpanded||s is IslandState.Peek||
+    val big=effExpanded||s is IslandState.Peek||
      s is IslandState.Assistant||
      (s as? IslandState.Alert)?.let{it.label!="Charging"}==true||
-     (s as? IslandState.Call)?.incoming==true||(s is IslandState.Call&&effExpanded)
+     (s as? IslandState.Call)?.incoming==true
     val (presetW,presetH)=presetDp(s,effExpanded,effMinimal,prefs,
-     holeW,holeH,scaleX,scaleY,maxW)
-    // Bubble room beside the shell: secondary activity, or the
-    // primary itself shrunk to minimal (Apple split). Sized to
-    // the bubble kind exactly as IslandPill (timer countdown
-    // bubble is wider; fixed 90 clipped it mid-spring).
+     holeW,holeH,scaleX,scaleY,maxW,privacyActive)
+    // Right-side extras beside the shell: detached bubble
+    // (secondary activity, or the primary itself shrunk to
+    // minimal), then the privacy circle outside a compact
+    // activity. Room is reserved symmetrically (IslandGeom) so
+    // the shell centre stays on the cutout; the left half of
+    // the extra width is touch pad.
     val bubbleKind=if(effMinimal)s else secondary?.takeIf{
      (s as? IslandState.Alert)?.label!="Charging"}
-    val secRoom=if(bubbleKind!=null&&!big)
-     ((if(bubbleKind is IslandState.Timer)140f else 90f)*scaleX-16f)
-      .coerceAtLeast(0f) else 0f
-    // Window = shell + 48dp width / 44dp height touch pad (+ bubble
-    // room): hit area bigger than the visual pill like iPhone's
-    // (Gen S24: "Touch target not good"). Must match IslandPill's
-    // root layout pad exactly or the shell shifts off the camera.
-    // Anything outside falls through to the app below
+    val bubbleW=if(bubbleKind!=null&&!big)
+     IslandGeom.bubbleWidthDp(bubbleKind is IslandState.Timer,scaleX)
+     else null
+    val privacyOutside=privacyActive&&s !is IslandState.Idle&&
+     !big&&presetW<=320f
+    val rightExtra=IslandGeom.rightExtraDp(bubbleW,privacyOutside)
+    // Window = shell + generous touch pad (IslandGeom): the
+    // whole island plus pad is the hit area. Anything outside
+    // the window falls through to the app below
     // (FLAG_NOT_TOUCH_MODAL).
-    val targetW=((presetW+48f+secRoom)*density).roundToInt()
-    val targetH=((presetH+44f)*density).roundToInt()
-    val isSearch=s is IslandState.Search
+    val targetW=(IslandGeom.windowWidthDp(presetW,rightExtra)*density)
+     .roundToInt()
+    val targetH=(IslandGeom.windowHeightDp(presetH)*density)
+     .roundToInt()
     // Tier change only -- same-tier data updates (media position,
     // timer tick) never touch the window. Grow IMMEDIATELY to the
     // larger of current/target per axis (transparent window, shell
     // springs inside, top edge pinned to the camera); shrink after
     // ~480ms so the collapse morph is never clipped. A new tier
     // mid-delay cancels the pending shrink via effect restart.
-    LaunchedEffect(targetW,targetH,isSearch,glassBlur,crossBlur,
-     anchor,centerY){
-     params.flags=if(isSearch)
-      params.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
-     else params.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-     val blurOn=isSearch&&glassBlur&&crossBlur
-     if(blurOn){params.flags=params.flags or
-       WindowManager.LayoutParams.FLAG_BLUR_BEHIND or
-       WindowManager.LayoutParams.FLAG_DIM_BEHIND
-      params.setBlurBehindRadius((16f*density).roundToInt())
-      params.dimAmount=0.15f}
-     else{params.flags=params.flags and
-       WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv() and
-       WindowManager.LayoutParams.FLAG_DIM_BEHIND.inv()
-      params.setBlurBehindRadius(0);params.dimAmount=0f}
+    LaunchedEffect(targetW,targetH,anchor,centerY,holeH,scaleY){
+     // Always unfocusable, never dim/blur behind: no text field
+     // lives in the island, and focusable windows fight the
+     // shade/keyboard for input.
+     params.flags=params.flags or
+      WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+     params.flags=params.flags and
+      WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv() and
+      WindowManager.LayoutParams.FLAG_DIM_BEHIND.inv()
+     params.setBlurBehindRadius(0);params.dimAmount=0f
      params.x=(anchor*density).roundToInt()
-     // Shell centre must sit ON the camera centre: window top pad
-     // is 22dp (44dp touch pad / 2), shell half-height 18.5dp, so
-     // y=centerY-40.5dp. S24 centreY~17 => y~-23.5dp. The old
-     // maxOf(0f,...) clamp pinned y=0 for the ENTIRE +-12dp slider
-     // range (Y slider dead, pill permanently ~15dp below the
-     // lens). Negative y is legal: FLAG_LAYOUT_NO_LIMITS is set.
-     params.y=((centerY-22f-18.5f*scaleY)*density).roundToInt()
+     // Shell centre must sit ON the cutout centre: shell top is
+     // TOUCH_TOP_DP below the window top and the compact/idle
+     // shell is pillHeight tall, so y=centerY-top-pillHeight/2.
+     // Negative y is legal: FLAG_LAYOUT_NO_LIMITS is set, and
+     // clamping it pinned the shell below the lens before.
+     val pillH=IslandGeom.pillHeightDp(holeH,scaleY)
+     params.y=((centerY-IslandGeom.TOUCH_TOP_DP-pillH/2f)*density)
+      .roundToInt()
      params.width=maxOf(params.width,targetW)
      params.height=maxOf(params.height,targetH)
      try{wm.updateViewLayout(view,params)}catch(e:Exception){}
@@ -552,7 +564,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
    .removeView(it)}catch(e:Exception){}
    try{it.disposeComposition()}catch(e:Exception){}}
   view=null;overlayParams=null;attached=false
-  CutoutStore.info.value=CutoutProbe.probe(this)
+  updateCutout()
   media?.refresh();showOverlay()
   val alert=IslandState.Alert("Island restarted")
   IslandStore.showTransient(alert)
@@ -578,8 +590,6 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
   media?.stop();media=null
   torchCb?.let{try{getSystemService(CameraManager::class.java)
    .unregisterTorchCallback(it)}catch(e:Exception){}}
-  blurListener?.let{try{getSystemService(WindowManager::class.java)
-   .removeCrossWindowBlurEnabledListener(it)}catch(e:Exception){}}
   try{unregisterReceiver(battery)}catch(e:Exception){}
   try{unregisterReceiver(systemEvents)}catch(e:Exception){};lifecycleRegistry.currentState=Lifecycle.State.DESTROYED
   super.onDestroy()}
