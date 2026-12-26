@@ -126,7 +126,13 @@ class MainActivity:ComponentActivity(){
    ToggleRow("Media",prefs.media){prefs.media=it}
    ToggleRow("Notification peeks",prefs.peeks){prefs.peeks=it}
    ToggleRow("Assistant blob (opt-in)",prefs.assistant){prefs.assistant=it}
-   ToggleRow("Auto-check updates",prefs.autoUpdate){prefs.autoUpdate=it}}}
+   ToggleRow("Auto-check updates",prefs.autoUpdate){prefs.autoUpdate=it}
+   ToggleRow("Real backdrop blur (Search)",prefs.glassBlur){prefs.glassBlur=it}
+   Text(if(try{getSystemService(android.view.WindowManager::class.java)
+     .isCrossWindowBlurEnabled}catch(e:Exception){false})
+    "Cross-window blur: ON on this device — Search refracts the real backdrop."
+    else "Cross-window blur: OFF on this device (common on Samsung / Battery Saver) — black glass shell is the fallback.",
+    color=Color.White.copy(alpha=0.65f),fontSize=13.sp)}}
   GlassCard(Modifier.fillMaxWidth()){Column(verticalArrangement=Arrangement.spacedBy(10.dp)){
    Text("Idle size",color=Color.White,fontWeight=FontWeight.SemiBold,fontSize=17.sp)
    var mode by remember{mutableStateOf(prefs.idleMode)}

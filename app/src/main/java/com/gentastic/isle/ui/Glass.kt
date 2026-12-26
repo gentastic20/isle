@@ -44,6 +44,74 @@ uniform float time;
 uniform float radius;
 uniform float intensity;
 uniform float density;
+uniform float2 light;
+uniform float press;
+
+float sdRoundBox(float2 p, float2 b, float r){
+  float2 q = abs(p) - b + r;
+  return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+}
+
+// Apple liquid glass, as close as an overlay can get: the island
+// shell itself is BLACK (Apple's island is never glass); glass is
+// the edge optics -- lensing strongest at the rim, a 1px specular
+// rim lit from top-left with a fainter counter-highlight, darker
+// outer edge for separation, chromatic aberration <= 1px at the
+// rim only, soft inner shadow at the bottom. No rainbow body:
+// v0.6's aurora fill was the cheap imitation. Light direction is
+// fed from device tilt (service accelerometer), so highlights
+// shift as the phone moves, like Apple's movement-reactive rim.
+// Real backdrop pixels only enter via cross-window blur-behind
+// in Search (service); AGSL here refracts nothing behind the
+// window -- no public API can sample another app's pixels.
+half4 main(float2 coord){
+  float2 halfSize = size * 0.5;
+  float2 p = coord - halfSize;
+  float r = clamp(radius, 0.0, min(halfSize.x, halfSize.y));
+  float d = sdRoundBox(p, halfSize, r);
+  float coverage = smoothstep(1.0, -1.0, d);
+  if (coverage <= 0.001) return half4(0.0);
+  float e = 1.0;
+  float2 grad = float2(
+    sdRoundBox(p + float2(e, 0.0), halfSize, r) - sdRoundBox(p - float2(e, 0.0), halfSize, r),
+    sdRoundBox(p + float2(0.0, e), halfSize, r) - sdRoundBox(p - float2(0.0, e), halfSize, r));
+  float2 n = grad / max(length(grad), 0.001);
+  float2 lightDir = light / max(length(light), 0.001);
+  float band = clamp(min(size.x, size.y) * 0.30, 8.0 * density, 20.0 * density);
+  float depth = clamp(-d / band, 0.0, 1.0);
+  // Lens profile: circular-arc bend, strongest at rim, zero inside.
+  float bend = 1.0 - sqrt(max(1.0 - (1.0 - depth) * (1.0 - depth), 0.0));
+  float fresnel = bend * bend;
+  // Neutral rim light, dispersion split <= ~1px, grazing-weighted.
+  float split = 0.45 * density * (0.3 + 0.7 * abs(n.x));
+  float rimBand = exp(d / (band * 0.55));
+  float facing = 0.35 + 0.65 * max(dot(n, lightDir), 0.0);
+  float3 rim = float3(
+    exp((d + split) / (band * 0.55)),
+    rimBand,
+    exp((d - split) / (band * 0.55))) * facing;
+  float3 rgb = rim * 0.16 * fresnel + float3(rimBand * 0.05);
+  // Specular: tight highlight where rim faces light, faint opposite.
+  float spec = pow(max(dot(n, lightDir), 0.0), 22.0) * exp(d / (4.5 * density))
+             + pow(max(dot(n, -lightDir), 0.0), 30.0) * exp(d / (4.0 * density)) * 0.30;
+  // Crisp 1px specular edge line + darker separation edge just inside.
+  float edgeLine = smoothstep(1.5 * density, 0.0, abs(d + 0.7 * density));
+  rgb += float3(spec * 0.85 + edgeLine * (0.10 + 0.38 * facing));
+  // Top sheen, bottom inner shadow: thickness illusion.
+  rgb += float3(smoothstep(0.45, 0.0, coord.y / size.y) * 0.045 * (0.6 + 0.4 * fresnel));
+  rgb -= float3(smoothstep(0.75, 1.0, coord.y / size.y) * 0.05);
+  // Press: glass swells and rim brightens (Apple gel press).
+  rgb *= (1.0 + press * 0.55) * intensity;
+  rgb = clamp(rgb, 0.0, 1.0);
+  float alpha = clamp(max(max(rgb.r, rgb.g), rgb.b), 0.0, 1.0);
+  return half4(rgb * coverage, alpha * coverage);
+}
+"""
+uniform float2 size;
+uniform float time;
+uniform float radius;
+uniform float intensity;
+uniform float density;
 
 float sdRoundBox(float2 p, float2 b, float r){
   float2 q = abs(p) - b + r;
@@ -169,18 +237,16 @@ fun Modifier.liquidGlass(
     radiusDp: Float,
     intensity: Float = 1f,
     shape: RoundedCornerShape,
+    press: Float = 0f,
 ): Modifier {
     val strength = intensity.coerceIn(0f, 2f)
     if (Build.VERSION.SDK_INT < 33) {
         val a = (0.55f * strength).coerceIn(0f, 1f)
         return this.border(
             (1.5f * strength.coerceIn(0.5f, 1.5f)).dp,
-            Brush.sweepGradient(
-                listOf(
-                    Color(0xFF64D2FF).copy(alpha = a), Color.White.copy(alpha = a),
-                    Color(0xFFBF5AF2).copy(alpha = a), Color(0xFFFF6482).copy(alpha = a),
-                    Color(0xFF64D2FF).copy(alpha = a),
-                )
+            Brush.verticalGradient(
+                listOf(Color.White.copy(alpha = a), Color.White.copy(alpha = a * 0.25f),
+                    Color.White.copy(alpha = a * 0.6f))
             ),
             shape,
         )
@@ -193,6 +259,10 @@ fun Modifier.liquidGlass(
         shader.setFloatUniform("radius", radiusDp * density)
         shader.setFloatUniform("intensity", strength)
         shader.setFloatUniform("density", density)
+        shader.setFloatUniform("light",
+            com.gentastic.isle.data.GlassState.lightX,
+            com.gentastic.isle.data.GlassState.lightY)
+        shader.setFloatUniform("press", press)
         drawRect(brush = brush)
     }
 }

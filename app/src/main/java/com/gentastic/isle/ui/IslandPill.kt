@@ -46,7 +46,7 @@ import kotlin.math.roundToInt
  * target >=80x64dp around visual shell (idle camera pill ~14dp inside
  * status-bar touch zone was untappable in v0.3). */
 @Composable fun IslandPill(state:IslandState,idleMode:String="camera",holeWDp:Float=18f,
- holeHDp:Float=18f,calibScale:Float=1f,maxWDp:Float=368f,calibShape:String="circle"){
+ holeHDp:Float=18f,calibScale:Float=1f,maxWDp:Float=368f,calibShape:String="circle",glassBlur:Boolean=true){
  var displayed by remember{mutableStateOf(state)}
  // Previous presentation kept only while a morph runs, so expand /
  // collapse / minimal tier changes blur-morph icon+text exactly like
@@ -133,6 +133,7 @@ import kotlin.math.roundToInt
  // "no actual realtime liquid glass yet" when it only ran on big
  // cards. Clock throttled to 30fps, read in draw phase only.
  val glassTime=rememberGlassTime()
+ val crossBlur by GlassState.crossBlur.collectAsState()
  var pressed by remember{mutableStateOf(false)}
  val pressScale by animateFloatAsState(if(pressed)0.96f else 1f,
   spring(dampingRatio=0.6f,stiffness=600f),label="press")
@@ -214,12 +215,16 @@ import kotlin.math.roundToInt
    // Apple: black opaque shell in every presentation. Liquid glass is
    // the rim/refraction only -- idle/compact near-invisible, expanded
    // and Search get the visible glass edge. (v0.6 aurora body = weird.)
-   .background(Color.Black)
+   // Search + real cross-window blur: translucent shell so the
+   // blurred actual backdrop shows through the glass. Every other
+   // state (and blur-off devices): Apple black opaque.
+   .background(Color.Black.copy(alpha=
+    if(displayed is IslandState.Search&&glassBlur&&crossBlur)0.52f else 1f))
   shell=shell.liquidGlass(time=glassTime,radiusDp=radius.value,
-   intensity=when{displayed is IslandState.Search->0.55f;big->0.4f
-    displayed is IslandState.Peek||displayed is IslandState.Alert->0.25f
-    displayed is IslandState.Idle->0.06f;else->0.14f},
-   shape=shape)
+   intensity=when{displayed is IslandState.Search->0.9f;big->0.75f
+    displayed is IslandState.Peek||displayed is IslandState.Alert->0.5f
+    displayed is IslandState.Idle->0.25f;else->0.4f},
+   shape=shape,press=if(pressed)1f else 0f)
   val secondary by IslandStore.secondary.collectAsState()
   Row(verticalAlignment=Alignment.CenterVertically,
    horizontalArrangement=Arrangement.spacedBy(8.dp)){
@@ -230,6 +235,8 @@ import kotlin.math.roundToInt
   // Apple minimal: second activity as detached circular bubble.
   secondary?.takeIf{!big}?.let{sec->
    Box(Modifier.size(37.dp).clip(CircleShape).background(Color.Black)
+    .liquidGlass(time=glassTime,radiusDp=50f,intensity=0.4f,
+     shape=RoundedCornerShape(50))
     .clickable(interactionSource=remember{MutableInteractionSource()},
      indication=null){IslandStore.focusNext()},
     contentAlignment=Alignment.Center){MinimalGlyph(sec)}}}}}

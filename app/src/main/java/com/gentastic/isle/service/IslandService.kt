@@ -40,6 +40,9 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
  private var media:MediaRepo?=null
  private var torchCb:CameraManager.TorchCallback?=null
  private var lastRinger=-1
+ private var blurListener:WindowManager.OnCrossWindowBlurEnabledListener?=null
+ private var sensorMgr:android.hardware.SensorManager?=null
+ private var tiltListener:android.hardware.SensorEventListener?=null
  // Apple transient glyphs: lock/unlock (Face ID), silent/DND, low battery.
  private val systemEvents=object:BroadcastReceiver(){
   override fun onReceive(c:Context,i:Intent){
@@ -125,6 +128,30 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     else if(!enabled&&cur is IslandState.Alert&&cur.label.contains("Flashlight"))
      IslandStore.dismissTransient(cur)}}
   cam.registerTorchCallback(torchCb!!,Handler(Looper.getMainLooper()))
+  // Real backdrop tier: cross-window blur (API 31 = minSdk). Only
+  // Search uses blur-behind (it blurs the WHOLE screen -- right for
+  // Spotlight, wrong for expanded island). Listener keeps
+  // GlassState live for Battery-Saver/OEM toggles.
+  val wm0=getSystemService(WindowManager::class.java)
+  GlassState.crossBlur.value=try{wm0.isCrossWindowBlurEnabled}catch(e:Exception){false}
+  blurListener=WindowManager.OnCrossWindowBlurEnabledListener{en->
+   GlassState.crossBlur.value=en}
+  try{wm0.addCrossWindowBlurEnabledListener(mainExecutor,blurListener!!)}
+  catch(e:Exception){}
+  // Tilt-reactive specular: accelerometer low-pass nudges the
+  // shader light dir; UI rate, tiny deltas ignored (battery).
+  sensorMgr=getSystemService(android.hardware.SensorManager::class.java)
+  sensorMgr?.getDefaultSensor(android.hardware.Sensor.TYPE_ACCELEROMETER)?.let{acc->
+   tiltListener=object:android.hardware.SensorEventListener{
+    override fun onAccuracyChanged(s:android.hardware.Sensor?,a:Int){}
+    override fun onSensorChanged(ev:android.hardware.SensorEvent){
+     val lx=(-0.55f-ev.values[0]/9.8f*0.45f).coerceIn(-1f,1f)
+     val ly=(-0.83f+ev.values[1]/9.8f*0.30f).coerceIn(-1f,0.2f)
+     if(kotlin.math.abs(lx-GlassState.lightX)>0.02f||
+      kotlin.math.abs(ly-GlassState.lightY)>0.02f){
+      GlassState.lightX=lx;GlassState.lightY=ly}}}
+   sensorMgr?.registerListener(tiltListener,acc,
+    android.hardware.SensorManager.SENSOR_DELAY_UI)}
   media=MediaRepo(this).also{it.start()}
   CutoutStore.info.value=CutoutProbe.probe(this);showOverlay()
   lifecycleRegistry.currentState=Lifecycle.State.STARTED}
@@ -193,7 +220,8 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     // falls through to the app below (FLAG_NOT_TOUCH_MODAL); the old
     // 80x64dp minimum + 170dp idle pill ate taps near the top of apps.
     // Shrink delayed so the morph isn't clipped.
-    LaunchedEffect(s,expanded,minimal,anchor,centerY){
+    val glassBlur=prefs.glassBlur
+    LaunchedEffect(s,expanded,minimal,anchor,centerY,glassBlur){
      val secRoom=if(IslandStore.secondary.value!=null&&ph<60f)45f else 0f
      val targetW=((pw+16f+secRoom)*density).roundToInt()
      val targetH=((ph+28f)*density).roundToInt()
@@ -207,9 +235,24 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
      params.flags=if(s is IslandState.Search)
       params.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
      else params.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+     // Spotlight tier: real SurfaceFlinger blur of the actual
+     // backdrop + dim, only while Search is open and the device
+     // has cross-window blur enabled (often off on Samsung --
+     // then this is a no-op and the black shell is the design).
+     val blurOn=s is IslandState.Search&&glassBlur&&
+      GlassState.crossBlur.value
+     if(blurOn){params.flags=params.flags or
+       WindowManager.LayoutParams.FLAG_BLUR_BEHIND or
+       WindowManager.LayoutParams.FLAG_DIM_BEHIND
+      params.setBlurBehindRadius((24f*density).roundToInt())
+      params.dimAmount=0.25f}
+     else{params.flags=params.flags and
+       WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv() and
+       WindowManager.LayoutParams.FLAG_DIM_BEHIND.inv()
+      params.setBlurBehindRadius(0);params.dimAmount=0f}
      try{wm.updateViewLayout(view,params)}catch(e:Exception){}}
     Box(Modifier.fillMaxSize(),contentAlignment=Alignment.TopCenter){
-     IslandPill(s,prefs.idleMode,holeW,holeH,scale,maxW,prefs.calibShape)}
+     IslandPill(s,prefs.idleMode,holeW,holeH,scale,maxW,prefs.calibShape,prefs.glassBlur)}
     LaunchedEffect(s){if(s is IslandState.Idle)media?.refresh()}}}
   if(android.provider.Settings.canDrawOverlays(this))
    try{wm.addView(view,params);attached=true}catch(e:Exception){attached=false}}
@@ -225,6 +268,9 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
   media?.stop();media=null
   torchCb?.let{try{getSystemService(CameraManager::class.java)
    .unregisterTorchCallback(it)}catch(e:Exception){}}
+  blurListener?.let{try{getSystemService(WindowManager::class.java)
+   .removeCrossWindowBlurEnabledListener(it)}catch(e:Exception){}}
+  tiltListener?.let{try{sensorMgr?.unregisterListener(it)}catch(e:Exception){}}
   try{unregisterReceiver(battery)}catch(e:Exception){}
   try{unregisterReceiver(systemEvents)}catch(e:Exception){};lifecycleRegistry.currentState=Lifecycle.State.DESTROYED
   super.onDestroy()}
