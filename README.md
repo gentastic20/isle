@@ -5,6 +5,11 @@ A liquid-glass dynamic island for Android — media, calls, charging, flashlight
 > Screenshots / screen recordings: coming with v0.1 test build on Galaxy S24.
 
 ## Features
+- v0.8.1: opt-in **true liquid glass** — with your screen-capture
+  grant (Android asks every session), Isle refracts/frosts the real
+  backdrop behind the island and Search card via MediaProjection +
+  AGSL. Only the top strip is used, on-device only, never stored or
+  sent. Off by default; fallback is the black shell + glass rim
 - v0.5: Apple auto-collapse tiers (expanded -> compact -> minimal),
   touch pass-through outside the island, horizontal camera-fit idle,
   updater Download/Install always visible; tap expand/collapse and
@@ -30,7 +35,7 @@ Download APK from GitHub Releases (or Actions artifact), allow install, then in 
 4. Battery: set Isle to Unrestricted (Samsung sleeping apps)
 
 ## Privacy
-Notification content never leaves your phone. Only network use: checking GitHub Releases for updates (can be turned off).
+Notification content never leaves your phone. Only network use: checking GitHub Releases for updates (can be turned off). True liquid glass is opt-in and uses Android's screen-capture consent; captured frames are processed on-device for refraction only, never stored or transmitted.
 
 ## Support
 UPI: `gentastic@slc` — QR in app About page.

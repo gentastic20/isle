@@ -270,7 +270,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
      try{wm.updateViewLayout(view,params)}catch(e:Exception){}}
     Box(Modifier.fillMaxSize(),contentAlignment=Alignment.TopCenter){
      IslandPill(s,prefs.idleMode,holeW,holeH,scale,maxW,prefs.calibShape,
-      prefs.glassBlur){gw,gh->
+      prefs.glassBlur,anchor,centerY,screenWDp){gw,gh->
       geoState.value=gw to gh
       val nw=(gw*density).roundToInt();val nh=(gh*density).roundToInt()
       if(kotlin.math.abs(nw-params.width)>=2||

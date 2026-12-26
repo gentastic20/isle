@@ -18,6 +18,9 @@ class Prefs(c:Context){private val p=c.getSharedPreferences("isle",0)
  // Idle shell: "camera" = black, fit to camera alone; "dynamic" = normal Dynamic Island size.
  var idleMode get()=p.getString("idleMode","camera")?:"camera"; set(v)=p.edit().putString("idleMode",v).apply()
  var glassBlur get()=p.getBoolean("glassBlur",true); set(v)=p.edit().putBoolean("glassBlur",v).apply()
+ // Opt-in true liquid glass via MediaProjection (consent per session;
+ // this only remembers the user's choice, capture never auto-starts).
+ var trueGlass get()=p.getBoolean("trueGlass",false); set(v)=p.edit().putBoolean("trueGlass",v).apply()
  var autoUpdate get()=p.getBoolean("autoUpdate",true); set(v)=p.edit().putBoolean("autoUpdate",v).apply()
  var lastUpdateCheck get()=p.getLong("lastUpdateCheck",0L); set(v)=p.edit().putLong("lastUpdateCheck",v).apply()
  fun resetCalibration(k:String=""){p.edit().remove("calibX$k").remove("calibY$k").remove("calibScale$k").apply()}}

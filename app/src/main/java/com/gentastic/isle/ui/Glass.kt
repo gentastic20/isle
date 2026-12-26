@@ -1,6 +1,9 @@
 package com.gentastic.isle.ui
 
+import android.graphics.Bitmap
+import android.graphics.BitmapShader
 import android.graphics.RuntimeShader
+import android.graphics.Shader
 import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -24,12 +27,16 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * Simulated liquid glass (techniques from AGSL liquid-glass research:
- * SDF rim refraction, chromatic dispersion, specular edge, saturation).
- * A third-party overlay cannot capture the backdrop behind it, so the
- * island shell stays opaque black (like Apple) and glass is faked with
- * a specular rim + dispersion edge; in-app cards sit over our own
- * gradient backdrop, so translucency there is real.
+ * Liquid glass, two tiers:
+ *  - Default: neutral AGSL rim/specular over the black shell (like
+ *    Apple's island, which is never glass itself). A third-party
+ *    overlay cannot sample another app's pixels with normal APIs.
+ *  - Opt-in TRUE glass: GlassCaptureService (MediaProjection,
+ *    consent per session) feeds real backdrop pixels of the top
+ *    strip; this shader then frosts (multi-tap blur), refracts
+ *    (SDF-normal offset, strongest at the rim) and disperses
+ *    (per-channel split) the actual backdrop, Apple-style.
+ * In-app cards sit over our own gradient backdrop either way.
  */
 
 // Liquid-glass AGSL: SDF rounded-box rim with refraction bands sampled
@@ -46,6 +53,13 @@ uniform float intensity;
 uniform float density;
 uniform float2 light;
 uniform float press;
+uniform shader backdrop;
+uniform float useBackdrop;
+uniform float2 backdropOrigin;
+uniform float backdropScale;
+uniform float2 backdropSize;
+uniform float glassAlpha;
+uniform float backdropTint;
 
 float sdRoundBox(float2 p, float2 b, float r){
   float2 q = abs(p) - b + r;
@@ -61,9 +75,40 @@ float sdRoundBox(float2 p, float2 b, float r){
 // v0.6's aurora fill was the cheap imitation. Light direction is
 // fed from device tilt (service accelerometer), so highlights
 // shift as the phone moves, like Apple's movement-reactive rim.
-// Real backdrop pixels only enter via cross-window blur-behind
-// in Search (service); AGSL here refracts nothing behind the
-// window -- no public API can sample another app's pixels.
+// Real backdrop pixels enter two ways: cross-window blur-behind
+// in Search (blur only, off on many Samsung builds), or the
+// opt-in MediaProjection capture (useBackdrop=1) sampled below
+// with frost + refraction + dispersion -- true liquid glass.
+// Frosted sample of the captured backdrop: 13 taps in a disc,
+// per-channel refraction offset along the SDF normal (dispersion
+// widest at the rim), saturation/vibrancy lift like Apple's.
+float3 sampleGlass(float2 base, float2 n, float bend){
+  float refractPx = bend * 16.0 * density;
+  float splitPx = bend * 1.6 * density;
+  float blurPx = (5.0 + 7.0 * bend) * density * backdropScale;
+  float3 acc = float3(0.0);
+  float wsum = 0.0;
+  for (int i = 0; i < 13; i++){
+    float ang = float(i) * 2.39996;
+    float rad = (i == 0) ? 0.0 : blurPx * (0.45 + 0.55 * fract(float(i) * 0.618));
+    float2 tap = float2(cos(ang), sin(ang)) * rad;
+    float2 c = base + tap;
+    float2 cr = clamp(c + n * (refractPx + splitPx) * backdropScale,
+                      float2(0.0), backdropSize - 1.0);
+    float2 cg = clamp(c + n * refractPx * backdropScale,
+                      float2(0.0), backdropSize - 1.0);
+    float2 cb = clamp(c + n * (refractPx - splitPx) * backdropScale,
+                      float2(0.0), backdropSize - 1.0);
+    float w = (i == 0) ? 2.0 : 1.0;
+    acc += float3(backdrop.eval(cr).r, backdrop.eval(cg).g,
+                  backdrop.eval(cb).b) * w;
+    wsum += w;
+  }
+  float3 col = acc / wsum;
+  float lum = dot(col, float3(0.299, 0.587, 0.114));
+  col = mix(float3(lum), col, 1.25);
+  return clamp(col, 0.0, 1.0);
+}
 half4 main(float2 coord){
   float2 halfSize = size * 0.5;
   float2 p = coord - halfSize;
@@ -106,6 +151,18 @@ half4 main(float2 coord){
   // Press: glass swells and rim brightens (Apple gel press).
   rgb *= (1.0 + press * 0.55) * intensity;
   rgb = clamp(rgb, 0.0, 1.0);
+  if (useBackdrop > 0.5){
+    // TRUE glass: frosted, refracted real backdrop under the rim.
+    // Centre bend=0 samples straight through (tinted dark, so the
+    // island stays near-black like Apple's); the rim bends the
+    // surrounding backdrop inward with dispersion.
+    float2 base = backdropOrigin + coord * backdropScale;
+    float3 glass = sampleGlass(base, n, bend) * backdropTint;
+    float3 col = clamp(glass + rgb, 0.0, 1.0);
+    float a = clamp(glassAlpha + max(max(rgb.r, rgb.g), rgb.b),
+                    0.0, 1.0);
+    return half4(col * a * coverage, a * coverage);
+  }
   float alpha = clamp(max(max(rgb.r, rgb.g), rgb.b), 0.0, 1.0);
   return half4(rgb * coverage, alpha * coverage);
 }
@@ -134,6 +191,12 @@ fun Modifier.liquidGlass(
     intensity: Float = 1f,
     shape: RoundedCornerShape,
     press: Float = 0f,
+    // True-glass backdrop: shell top-left in dp from screen top-left.
+    // Null (default) = rim-only glass. When set and a captured frame
+    // exists, the shader refracts the real backdrop.
+    backdropOriginDp: Offset? = null,
+    glassAlpha: Float = 0.65f,
+    backdropTint: Float = 0.6f,
 ): Modifier {
     val strength = intensity.coerceIn(0f, 2f)
     if (Build.VERSION.SDK_INT < 33) {
@@ -149,6 +212,10 @@ fun Modifier.liquidGlass(
     }
     val shader = remember { RuntimeShader(LIQUID_GLASS_AGSL) }
     val brush = remember(shader) { ShaderBrush(shader) }
+    // Cache the BitmapShader per captured frame (frames land ~15fps;
+    // allocating one per draw would churn). 1x1 placeholder keeps
+    // the shader input bound when true glass is off.
+    val frameShader = remember { arrayOfNulls<Any>(2) } // bitmap, shader
     return this.drawBehind {
         shader.setFloatUniform("size", size.width, size.height)
         shader.setFloatUniform("time", time())
@@ -159,9 +226,47 @@ fun Modifier.liquidGlass(
             com.gentastic.isle.data.GlassState.lightX,
             com.gentastic.isle.data.GlassState.lightY)
         shader.setFloatUniform("press", press)
+        // Snapshot read in draw phase: a new captured frame
+        // invalidates drawing only, never composition.
+        val frame = if (backdropOriginDp != null)
+            com.gentastic.isle.data.GlassState.frameState.value else null
+        if (frame != null && !frame.isRecycled) {
+            if (frameShader[0] !== frame) {
+                frameShader[0] = frame
+                frameShader[1] = BitmapShader(frame,
+                    Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+            }
+            val scale = com.gentastic.isle.data.GlassState.captureScale
+            shader.setInputShader("backdrop", frameShader[1] as Shader)
+            shader.setFloatUniform("useBackdrop", 1f)
+            shader.setFloatUniform("backdropOrigin",
+                backdropOriginDp!!.x * density * scale,
+                backdropOriginDp.y * density * scale)
+            shader.setFloatUniform("backdropScale", scale)
+            shader.setFloatUniform("backdropSize",
+                frame.width.toFloat(), frame.height.toFloat())
+            shader.setFloatUniform("glassAlpha", glassAlpha.coerceIn(0f, 1f))
+            shader.setFloatUniform("backdropTint", backdropTint.coerceIn(0f, 1.5f))
+        } else {
+            if (frameShader[0] !== PLACEHOLDER) {
+                frameShader[0] = PLACEHOLDER
+                frameShader[1] = BitmapShader(PLACEHOLDER,
+                    Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+            }
+            shader.setInputShader("backdrop", frameShader[1] as Shader)
+            shader.setFloatUniform("useBackdrop", 0f)
+            shader.setFloatUniform("backdropOrigin", 0f, 0f)
+            shader.setFloatUniform("backdropScale", 0.4f)
+            shader.setFloatUniform("backdropSize", 1f, 1f)
+            shader.setFloatUniform("glassAlpha", 0f)
+            shader.setFloatUniform("backdropTint", 0f)
+        }
         drawRect(brush = brush)
     }
 }
+
+private val PLACEHOLDER: Bitmap =
+    Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
 
 // Siri-blob rim: AGSL shader painting a refractive rainbow edge.
 // API 33+ only; below that callers fall back to a gradient border.

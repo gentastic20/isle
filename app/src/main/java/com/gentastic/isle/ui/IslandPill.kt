@@ -47,6 +47,7 @@ import kotlin.math.roundToInt
  * status-bar touch zone was untappable in v0.3). */
 @Composable fun IslandPill(state:IslandState,idleMode:String="camera",holeWDp:Float=18f,
  holeHDp:Float=18f,calibScale:Float=1f,maxWDp:Float=368f,calibShape:String="circle",glassBlur:Boolean=true,
+ anchorDp:Float=0f,centerYDp:Float=18f,screenWDp:Float=0f,
  onGeometry:(Float,Float)->Unit={_,_->}){
  var displayed by remember{mutableStateOf(state)}
  // Previous presentation kept only while a morph runs, so expand /
@@ -141,6 +142,7 @@ import kotlin.math.roundToInt
  // cards. Clock throttled to 30fps, read in draw phase only.
  val glassTime=rememberGlassTime()
  val crossBlur by GlassState.crossBlur.collectAsState()
+ val trueGlass by GlassState.captureActive.collectAsState()
  var pressed by remember{mutableStateOf(false)}
  val pressScale by animateFloatAsState(if(pressed)0.96f else 1f,
   spring(dampingRatio=0.6f,stiffness=600f),label="press")
@@ -251,6 +253,12 @@ import kotlin.math.roundToInt
    // blurred actual backdrop shows through the glass. Every other
    // state (and blur-off devices): Apple black opaque.
    .background(Color.Black.copy(alpha=when{
+    // TRUE glass live: shell thins so the refracted real backdrop
+    // (drawn by the shader) carries the surface; centre stays
+    // near-black via tint, Search reads as frosted glass.
+    trueGlass&&displayed is IslandState.Search->0.30f
+    trueGlass&&big->0.55f
+    trueGlass->0.85f
     displayed is IslandState.Search&&glassBlur&&crossBlur->0.52f
     // Samsung cross-blur OFF: still glass, not a black slab --
     // backdrop shows through dimmed (no blur available to us).
@@ -260,7 +268,16 @@ import kotlin.math.roundToInt
    intensity=when{displayed is IslandState.Search->1.25f;big->1.1f
     displayed is IslandState.Peek||displayed is IslandState.Alert->0.8f
     displayed is IslandState.Idle->0.5f;else->0.75f},
-   shape=shape,press=if(pressed)1f else 0f)
+   shape=shape,press=if(pressed)1f else 0f,
+   // Shell top-left on screen (dp): centred on the hole anchor,
+   // top pinned 18.5dp above hole centre (grows downward).
+   backdropOriginDp=if(trueGlass&&screenWDp>0f)Offset(
+    screenWDp/2f+anchorDp-w.value/2f+(if(secRoom>0.dp)22.5f else 0f),
+    centerYDp-18.5f) else null,
+   glassAlpha=when{displayed is IslandState.Search->0.88f;big->0.70f
+    displayed is IslandState.Idle->0.40f;else->0.55f},
+   backdropTint=when{displayed is IslandState.Search->0.95f;big->0.50f
+    else->0.70f})
   // Offset by half the bubble+gap so the PRIMARY shell stays centred
   // on the camera hole; the minimal bubble detaches to its right
   // (centring the whole row shifted slots off the hole by 22.5dp).
