@@ -453,40 +453,57 @@ fun IosToggleRow(
     }
 }
 
-/** iOS segmented control. */
+/**
+ * iOS segmented control: capsule track, ONE selected indicator
+ * that slides between segments on a spring (like Apple's, and
+ * like our tab-bar blob). The indicator is a flat surface-glass
+ * capsule -- no border/shadow/gradient stack: at segment size
+ * that recipe read as a chunky grey button inside the track
+ * (Gen's "weird button" on Fit Camera), which is not how iOS
+ * draws this control.
+ */
 @Composable
 fun IosSegmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(9.dp)).background(Ios.Fill)
+    val sel = selected.coerceIn(0, options.lastIndex)
+    BoxWithConstraints(
+        Modifier.fillMaxWidth().clip(CircleShape).background(Ios.Fill)
             .padding(2.dp),
     ) {
-        options.forEachIndexed { i, label ->
-            val sel = i == selected
-            Box(
-                Modifier.weight(1f)
-                    .then(if (sel) Modifier.shadow(2.dp, RoundedCornerShape(7.dp)) else Modifier)
-                    .clip(RoundedCornerShape(7.dp))
-                    // Selected segment = Surface Liquid capsule (clear
-                    // glass, no tint), same recipe as the buttons.
-                    .then(if (sel) Modifier
-                        .background(Brush.verticalGradient(listOf(
-                            Color.White.copy(alpha = 0.24f),
-                            Color.White.copy(alpha = 0.12f))))
-                        .border(0.5.dp, Color.White.copy(alpha = 0.22f),
-                            RoundedCornerShape(7.dp))
-                    else Modifier)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null) { onSelect(i) }
-                    .padding(vertical = 5.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    label, color = Ios.Label, fontSize = 13.sp,
-                    lineHeight = 18.sp, letterSpacing = (-0.08).sp,
-                    fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
-                    textAlign = TextAlign.Center,
-                )
+        val segW = maxWidth / options.size
+        val indicatorX by animateDpAsState(segW * sel,
+            spring(dampingRatio = 0.82f, stiffness = 420f), label = "segmented")
+        // Sliding selected capsule, behind the labels.
+        Box(
+            Modifier.offset(x = indicatorX).width(segW).height(28.dp)
+                .shadow(3.dp, CircleShape)
+                .clip(CircleShape)
+                .background(Brush.verticalGradient(listOf(
+                    Color.White.copy(alpha = 0.22f),
+                    Color.White.copy(alpha = 0.16f)))),
+        )
+        Row(Modifier.fillMaxWidth()) {
+            options.forEachIndexed { i, label ->
+                Box(
+                    Modifier.weight(1f).height(28.dp)
+                        .clip(CircleShape)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null) { onSelect(i) }
+                        .padding(horizontal = 4.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        label,
+                        color = if (i == sel) Ios.Label
+                            else Ios.Label.copy(alpha = 0.75f),
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp, letterSpacing = (-0.08).sp,
+                        fontWeight = if (i == sel) FontWeight.SemiBold
+                            else FontWeight.Normal,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                    )
+                }
             }
         }
     }
