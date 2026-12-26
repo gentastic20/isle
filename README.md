@@ -1,0 +1,30 @@
+# Isle
+
+A liquid-glass dynamic island for Android — media, calls, charging, flashlight and live notifications, growing out of your camera cutout.
+
+> Screenshots / screen recordings: coming with v0.1 test build on Galaxy S24.
+
+## Features (MVP)
+- Overlay glass pill, spring morphs, centred on punch-hole
+- Notification peeks + call state via NotificationListenerService
+- Charging / flashlight alerts
+- Settings page + About page with donate
+- Assistant blob opt-in stub (VoiceInteractionService) — set Isle as default assistant to replace the Gemini pill
+
+## Install
+Download APK from GitHub Releases (or Actions artifact), allow install, then in Isle:
+1. Allow display over other apps
+2. Allow notification access
+3. Start island
+4. Battery: set Isle to Unrestricted (Samsung sleeping apps)
+
+## Privacy
+On-device only. Notification content never leaves your phone.
+
+## Support
+UPI: `gentastic@slc` — QR in app About page.
+
+## Build
+GitHub Actions builds debug APK on every push. Local: `./gradlew assembleDebug` (JDK 17, Android SDK 35).
+
+MIT licence.
