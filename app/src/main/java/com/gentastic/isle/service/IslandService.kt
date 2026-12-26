@@ -373,8 +373,13 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     val (presetW,presetH)=presetDp(s,effExpanded,effMinimal,prefs,
      holeW,holeH,scale,maxW)
     // Bubble room beside the shell: secondary activity, or the
-    // primary itself shrunk to minimal (Apple split).
-    val secRoom=if((secondary!=null||effMinimal)&&!big)90f else 0f
+    // primary itself shrunk to minimal (Apple split). Sized to
+    // the bubble kind exactly as IslandPill (timer countdown
+    // bubble is wider; fixed 90 clipped it mid-spring).
+    val bubbleKind=if(effMinimal)s else secondary
+    val secRoom=if(bubbleKind!=null&&!big)
+     ((if(bubbleKind is IslandState.Timer)140f else 90f)*scale-16f)
+      .coerceAtLeast(0f) else 0f
     // Window = shell + 16dp width / 28dp height touch pad (+ bubble
     // room). Anything outside falls through to the app below
     // (FLAG_NOT_TOUCH_MODAL).

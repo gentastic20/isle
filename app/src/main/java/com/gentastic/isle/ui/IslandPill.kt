@@ -26,6 +26,9 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
@@ -107,7 +110,8 @@ import kotlin.math.sin
  // paused media compact shrinks to minimal (art only) after 15s;
  // timer compact to minimal (icon only) after 30s. Playing media and
  // calls stay compact like Live Activities. Any touch resets.
- LaunchedEffect(expanded,minimal,displayed,lastTouch){
+ LaunchedEffect(expanded,minimal,displayed::class,
+  (displayed as? IslandState.Media)?.playing,lastTouch){
   when{
    expanded->{delay(5000);IslandStore.expanded.value=false}
    minimal->Unit
@@ -132,25 +136,24 @@ import kotlin.math.sin
    (d+if(calibShape=="capsule")44f else 24f).dp}
  val compactW=(164f*calibScale).dp
  val pillH=(37f*calibScale).dp
- val (tw0,th)=when(displayed){
-  // Idle must be VISIBLE (v0.5 fit-camera pill merged invisibly
-  // into the hole and read as "doesn't work"): camera mode hugs
-  // the hole, dynamic mode is the full pill. Pure black either way.
+ // Target geometry per presentation, shared by the shell spring
+ // and BOTH morph layers: each layer renders at its own final
+ // size (see MorphLayer), so content never reflows inside the
+ // springing shell -- reflowing text/controls every frame was
+ // the visible interaction jitter.
+ fun sizeFor(s:IslandState,exp:Boolean,min:Boolean):Pair<Dp,Dp>=when(s){
   is IslandState.Idle->idleW to pillH
   is IslandState.Search->368.dp to 360.dp
-  // Compact = leading slot + camera hole + trailing slot (nothing
-  // under the lens); expanded heights include the top slot row so
-  // title/text/controls sit BELOW the hole, Apple-style. Every
-  // expanded/banner card is the same 368dp wide.
-  is IslandState.Media->when{shownExpanded->368.dp to 196.dp;shownMinimal->idleW to pillH;else->compactW to pillH}
-  is IslandState.Timer->when{shownExpanded->368.dp to 156.dp;shownMinimal->idleW to pillH;else->compactW to pillH}
-  is IslandState.Live->if(shownExpanded)368.dp to 140.dp else compactW to pillH
-  is IslandState.Call->if((displayed as IslandState.Call).incoming)368.dp to 128.dp else compactW to pillH
-  is IslandState.Assistant->368.dp to if((displayed as IslandState.Assistant).response.isNotBlank())236.dp else 150.dp
-  is IslandState.Peek->368.dp to when{!shownExpanded->84.dp
-   (displayed as IslandState.Peek).actions.isNotEmpty()->176.dp
-   (displayed as IslandState.Peek).text.isBlank()->116.dp;else->140.dp}
+  is IslandState.Media->when{exp->368.dp to 196.dp;min->idleW to pillH;else->compactW to pillH}
+  is IslandState.Timer->when{exp->368.dp to 156.dp;min->idleW to pillH;else->compactW to pillH}
+  is IslandState.Live->if(exp)368.dp to 140.dp else compactW to pillH
+  is IslandState.Call->if(s.incoming)368.dp to 128.dp else compactW to pillH
+  is IslandState.Assistant->368.dp to if(s.response.isNotBlank())236.dp else 150.dp
+  is IslandState.Peek->368.dp to when{!exp->84.dp
+   s.actions.isNotEmpty()->176.dp
+   s.text.isBlank()->116.dp;else->140.dp}
   is IslandState.Alert->368.dp to 52.dp}
+ val (tw0,th)=sizeFor(displayed,shownExpanded,shownMinimal)
  val tw=minOf(tw0,maxWDp.dp)
  val big=displayed is IslandState.Search||shownExpanded||
   (displayed as? IslandState.Call)?.incoming==true||
@@ -186,12 +189,12 @@ import kotlin.math.sin
  val glassTime=rememberGlassTime()
  val crossBlur by GlassState.crossBlur.collectAsState()
  var pressed by remember{mutableStateOf(false)}
- val pressScale by animateFloatAsState(if(pressed)0.98f else 1f,
+ val pressScale by animateFloatAsState(if(pressed&&!big)0.98f else 1f,
   spring(dampingRatio=0.85f,stiffness=450f),label="press")
  // Gel press amount on the same spring, read in the glass draw
  // phase: the rim used to snap bright/wide in one frame (binary
  // press=0/1) while the scale sprang -- now both swell together.
- val pressAmount=animateFloatAsState(if(pressed)1f else 0f,
+ val pressAmount=animateFloatAsState(if(pressed&&!big)1f else 0f,
   spring(dampingRatio=0.85f,stiffness=450f),label="pressAmt")
  // Central exclusion zone: physical hole (calibrated) + clearance.
  // No glyph/text may render inside it -- the lens hides it (Gen's
@@ -266,15 +269,14 @@ import kotlin.math.sin
  // activity beside a compact primary. One bubble, one size per
  // kind (37 round, 62 for a timer countdown).
  val bubbleState=if(shownMinimal)displayed else secondary?.takeIf{!big}
- val secRoomTarget=if(bubbleState!=null)90.dp else 0.dp
+ // Room sized to the bubble kind (timer countdown bubble is
+ // wider): fixed 90dp clipped it and read uneven. The bubble
+ // container below is exactly secRoom wide and springs with it.
+ val secRoomTarget=if(bubbleState!=null)
+  ((if(bubbleState is IslandState.Timer)140f else 90f)*calibScale-16f).dp
+   .coerceAtLeast(0.dp) else 0.dp
  val secRoomState=animateDpAsState(secRoomTarget,spec,label="sec")
- // Row offset that keeps the PRIMARY shell centred on the hole:
- // half of (bubble + 8dp gap). The old secRoom/4 hard-coded the
- // 37dp bubble, so a 62dp timer bubble dragged the primary
- // shell 12.5dp off the camera -- visibly uneven.
- val secOffsetTarget=when{bubbleState==null->0.dp
-  bubbleState is IslandState.Timer->35.dp;else->22.5.dp}
- val secOffsetState=animateDpAsState(secOffsetTarget,spec,label="secOff")
+ val rootCoords=remember{CoordsHolder()}
  // No geometry callback: the service sizes the window ONCE per
  // presentation tier (grow immediately, shrink ~480ms after
  // collapse) and the shell springs inside that fixed transparent
@@ -285,6 +287,7 @@ import kotlin.math.sin
    val bh=(hState.value+28.dp).roundToPx()
    val placeable=measurable.measure(Constraints.fixed(bw,bh))
    layout(bw,bh){placeable.place(0,0)}}
+  .onGloballyPositioned{rootCoords.c=it}
   // Keyed Unit: keying by expanded/minimal restarted the gesture
   // loop the moment a swipe flipped state, killing open/close.
   // Handlers read current state via the flows/composition values
@@ -294,36 +297,62 @@ import kotlin.math.sin
    // tap slop 12dp, long-press 320ms. Direction lock: the first
    // axis past the slop wins for the whole touch, so a diagonal
    // drag can't fire expand then switch (or vice versa).
+   // Interaction-glitch fixes, all load-bearing:
+   //  * positions are ROOT coordinates: the root box is centre-
+   //    anchored and resizes with the shell spring, so local
+   //    coordinates of a stationary finger drift by half the
+   //    width delta mid-morph -- a tap during collapse read as
+   //    a horizontal swipe and switched activities.
+   //  * a touch a child control consumed (play/pause, scrubber
+   //    drag, call answer/decline, glass buttons, search field,
+   //    bubble) never also fires the island gesture: scrubbing
+   //    used to switch activity at 30dp, tapping answer also
+   //    opened the dialer, bubble tap double-fired.
+   //  * one pointer id is tracked: a second finger lifting no
+   //    longer ends the touch and re-fires as a fresh tap/swipe.
+   //  * tap requires a real Release, not a cancellation.
    val vSwipePx=18.dp.toPx();val hSwipePx=30.dp.toPx();val slop=12.dp.toPx()
    awaitPointerEventScope{while(true){
     val down=awaitPointerEvent().changes.firstOrNull{it.pressed}?:continue
-    pressed=true;lastTouch=System.currentTimeMillis()
-    val startPos=down.position;val startTime=down.uptimeMillis
+    val pid=down.id
+    fun rootPos(ch:PointerInputChange)=
+     rootCoords.c?.localToRoot(ch.position)?:ch.position
+    var childHandled=down.isConsumed
+    if(!childHandled)pressed=true
+    lastTouch=System.currentTimeMillis()
+    val startPos=rootPos(down);val startTime=down.uptimeMillis
     var fired=false;var longFired=false;var longCancelled=false
     var lockedAxis=0 // 1=vertical 2=horizontal
     val longAt=System.currentTimeMillis()+320
     while(true){
      val ev=withTimeoutOrNull(
-      if(fired||longFired||longCancelled)Long.MAX_VALUE
+      if(fired||longFired||longCancelled||childHandled)Long.MAX_VALUE
       else (longAt-System.currentTimeMillis()).coerceAtLeast(1)){
       awaitPointerEvent() }
      if(ev==null){ // held still inside slop -> long press;
       // moved past slop -> long cancelled, slow swipe still fires
-      if(!fired&&lockedAxis==0){longFired=true;longH()}
+      if(!fired&&!childHandled&&lockedAxis==0){longFired=true;longH()}
       else longCancelled=true
-      val up=awaitPointerEvent()
-      if(up.changes.none{it.pressed})break else continue}
-     val ch=ev.changes.firstOrNull()?:break
-     val dx=ch.position.x-startPos.x;val dy=ch.position.y-startPos.y
+      continue}
+     val ch=ev.changes.firstOrNull{it.id==pid}?:break
+     if(ch.isConsumed&&!childHandled){childHandled=true;pressed=false}
+     val pos=rootPos(ch)
+     val dx=pos.x-startPos.x;val dy=pos.y-startPos.y
+     // Long child interaction (scrubbing) counts as touching:
+     // expanded must not auto-collapse mid-scrub. Throttled so
+     // move events don't recompose per frame.
+     if(childHandled){val now=System.currentTimeMillis()
+      if(now-lastTouch>1000)lastTouch=now}
      if(lockedAxis==0&&(abs(dx)>slop||abs(dy)>slop))
       lockedAxis=if(abs(dy)>=abs(dx))1 else 2
-     if(!fired&&!longFired){
+     if(!fired&&!longFired&&!childHandled){
       when{
        lockedAxis==1&&dy>vSwipePx->{fired=true;downH()}
        lockedAxis==1&&dy<-vSwipePx->{fired=true;upH()}
        lockedAxis==2&&abs(dx)>hSwipePx->{fired=true;sideH(if(dx<0)-1 else 1)}}}
      if(!ch.pressed){
-      if(!fired&&!longFired&&lockedAxis==0&&
+      if(!fired&&!longFired&&!childHandled&&lockedAxis==0&&
+       ev.type==PointerEventType.Release&&
        ch.uptimeMillis-startTime<320)tapH()
       break}}
     pressed=false}}},
@@ -333,7 +362,13 @@ import kotlin.math.sin
     val placeable=measurable.measure(Constraints.fixed(sw,sh))
     layout(sw,sh){placeable.place(0,0)}}
    .graphicsLayer{scaleX=pressScale;scaleY=pressScale
-    shape=RoundedCornerShape(radiusState.value);clip=true}
+    // Press squish pinned to the top edge: centre origin moved
+    // the shell off the camera hole while touching it.
+    transformOrigin=TransformOrigin(0.5f,0f)
+    // Radius never exceeds half the CURRENT height: on collapse
+    // the radius spring raced to 18.5dp while height was still
+    // ~150dp, squaring the corners mid-morph.
+    shape=RoundedCornerShape(minOf(radiusState.value,hState.value/2));clip=true}
    // Apple: island shell is OPAQUE black in every presentation
    // (expanded included -- 0.92 showed widgets through = cheap).
    // Only Search is a glass card: translucent, thinner when real
@@ -353,36 +388,56 @@ import kotlin.math.sin
   // below and in-app (Kyant backdrop) -- never on the island.
   if(displayed is IslandState.Search)
    shell=shell.liquidGlass(time=glassTime,radiusDp=targetRadius.value,
-    radiusProvider={radiusState.value.value},
+    radiusProvider={minOf(radiusState.value.value,hState.value.value/2f)},
     pressProvider={pressAmount.value},intensity=1.0f,
     shape=fallbackShape)
-  // Offset by half the bubble+gap so the PRIMARY shell stays
-  // centred on the camera hole; the minimal bubble detaches to
-  // its right (centring the whole row shifted slots off the
-  // hole). Offset springs with the shell, read in layout phase.
-  Row(Modifier.offset{IntOffset(secOffsetState.value.roundToPx(),0)},
+  // Offset tracks secRoom so the PRIMARY shell stays centred
+  // on the camera hole at every frame (row = shell+gap+bubble
+  // container; offset 4+secRoom/2 cancels the container's pull
+  // exactly), bubble detaching to its right. Layout-phase read.
+  Row(Modifier.offset{IntOffset((4.dp+secRoomState.value/2).roundToPx(),0)},
    verticalAlignment=Alignment.CenterVertically,
    horizontalArrangement=Arrangement.spacedBy(8.dp)){
   Box(shell,contentAlignment=Alignment.Center){
    previous?.let{(old,oldExpanded,oldMinimal)->
-    MorphLayer(morph,false,old,oldExpanded,oldMinimal){
+    val (pw,ph)=sizeFor(old,oldExpanded,oldMinimal)
+    MorphLayer(morph,false,old,oldExpanded,oldMinimal,
+     minOf(pw,maxWDp.dp),ph){
      Content(old,oldExpanded,false,oldMinimal,holeGuardDp)}}
-   MorphLayer(morph,true,displayed,shownExpanded,shownMinimal){
+   MorphLayer(morph,true,displayed,shownExpanded,shownMinimal,tw,th){
     Content(displayed,shownExpanded,true,shownMinimal,holeGuardDp)}}
   // Apple minimal: detached circular bubble beside the shell --
   // the shrunk primary activity, or the secondary activity.
   // Tap restores a minimal primary to compact; tap on a
   // secondary bubble switches focus to it (Apple).
-  bubbleState?.let{sec->
-   // Minimal bubble: flat opaque black like the primary shell,
-   // no glass rim/boundary (Apple detached bubble is plain black).
-   Box(Modifier.height(37.dp)
-    .width(if(sec is IslandState.Timer)62.dp else 37.dp)
-    .clip(RoundedCornerShape(50)).background(Color.Black)
-    .clickable(interactionSource=remember{MutableInteractionSource()},
-     indication=null){if(shownMinimal)IslandStore.minimal.value=false
-      else IslandStore.focusNext()},
-    contentAlignment=Alignment.Center){MinimalGlyph(sec)}}}}}
+  // The bubble springs in/out WITH secRoom (scale+alpha from the
+  // same spring, container width = secRoom): before, it appeared
+  // at full size instantly while room/offset sprang from zero,
+  // jerking the primary shell off the camera hole and back.
+  // Container is always present (width 0 with no bubble) so the
+  // primary stays centred on the hole every frame of
+  // enter/exit/expand. Flat opaque black, no glass boundary.
+  Box(Modifier.layout{measurable,_->
+     val bw=secRoomState.value.roundToPx().coerceAtLeast(0)
+     val bh=pillH.roundToPx()
+     val placeable=measurable.measure(Constraints(
+      maxWidth=Constraints.Infinity,minHeight=bh,maxHeight=bh))
+     layout(bw,bh){placeable.place(0,0)}},
+   contentAlignment=Alignment.CenterStart){
+   bubbleState?.let{sec->
+    Box(Modifier.height(pillH)
+     .width(((if(sec is IslandState.Timer)62f else 37f)*calibScale).dp)
+     .graphicsLayer{
+      val f=if(secRoomTarget.value>0f)
+       (secRoomState.value/secRoomTarget).coerceIn(0f,1f) else 0f
+      scaleX=0.6f+0.4f*f;scaleY=0.6f+0.4f*f;alpha=f
+      transformOrigin=TransformOrigin(0f,0.5f)}
+     .clip(RoundedCornerShape(50)).background(Color.Black)
+     .clickable(interactionSource=remember{MutableInteractionSource()},
+      indication=null,enabled=!big){if(shownMinimal)IslandStore.minimal.value=false
+       else IslandStore.focusNext()},
+     contentAlignment=Alignment.Center){MinimalGlyph(sec)}}}}}}
+private class CoordsHolder{var c:LayoutCoordinates?=null}
 private class MorphBlurCache{var step=-1;var effect:BlurEffect?=null}
 /** Apple icon/text blur morph, cheap edition. The v0.9 removal was
  * Modifier.blur with the radius read in composition: every morph
@@ -399,7 +454,7 @@ private class MorphBlurCache{var step=-1;var effect:BlurEffect?=null}
  * glyph edges fade out instead of smearing clamped edge pixels. */
 @Composable private fun MorphLayer(morph:Animatable<Float,AnimationVector1D>,
  incoming:Boolean,state:IslandState,expanded:Boolean,minimal:Boolean,
- content:@Composable ()->Unit){
+ w:Dp,h:Dp,content:@Composable ()->Unit){
  // Plain holder, not snapshot state: written from the layer phase,
  // must never invalidate composition.
  val blurCache=remember{MorphBlurCache()}
@@ -411,7 +466,7 @@ private class MorphBlurCache{var step=-1;var effect:BlurEffect?=null}
   alpha=if(incoming){val t=((p-0.15f)/0.6f).coerceIn(0f,1f);t*t*(3f-2f*t)}
    else (1f-p/0.55f).coerceIn(0f,1f)
   val sc=if(incoming)0.96f+0.04f*p else 1f-0.04f*p
-  scaleX=sc;scaleY=sc
+  scaleX=sc;scaleY=sc;transformOrigin=TransformOrigin(0.5f,0f)
   translationY=if(incoming)(1f-p)*4.dp.toPx() else -p*3.dp.toPx()
   val blurDp=6f*if(incoming)(1f-p)*(1f-p) else p*p
   val step=(blurDp/0.5f).toInt()
@@ -425,7 +480,13 @@ private class MorphBlurCache{var step=-1;var effect:BlurEffect?=null}
   state is IslandState.Assistant||(state as? IslandState.Call)?.incoming==true
  val padH=when{minimal->0.dp;bigLayer->18.dp;else->14.dp}
  val padV=when{minimal->0.dp;state is IslandState.Peek&&!expanded->6.dp;bigLayer->12.dp;else->4.dp}
- Box(m.padding(horizontal=padH,vertical=padV),contentAlignment=Alignment.Center){content()}}
+ // Content measured ONCE at its final size, top-anchored and
+ // clipped by the springing shell (Apple: content resolves,
+ // shell reveals it). Measuring at the animated shell size
+ // reflowed text, slots and controls every morph frame.
+ Box(m,contentAlignment=Alignment.TopCenter){
+  Box(Modifier.requiredSize(w,h).padding(horizontal=padH,vertical=padV),
+   contentAlignment=Alignment.Center){content()}}}
 /** Leading/trailing slots either side of the camera hole: the centre
  * spacer is holeGuardDp wide and always empty, so no content can
  * render under the lens. Slot content is width-constrained to its
@@ -744,6 +805,7 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
    Box(Modifier.weight(1f)){
     if(query.isEmpty())Text("Search or Ask",color=Color.White.copy(alpha=0.5f),fontSize=20.sp)
     BasicTextField(value=query,onValueChange={query=it},singleLine=true,
+     enabled=interactive,
      textStyle=TextStyle(color=Color.White,fontSize=20.sp),
      cursorBrush=SolidColor(Color(0xFF64D2FF)),
      keyboardOptions=KeyboardOptions(imeAction=ImeAction.Search),
