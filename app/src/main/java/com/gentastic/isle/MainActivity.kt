@@ -245,7 +245,15 @@ class MainActivity:ComponentActivity(){
         awaitPointerEventScope{
          while(true){
           val down=awaitFirstDown();val startX=down.position.x
-          pressed=true;blobPos.stop()
+          // awaitPointerEventScope is @RestrictsSuspension: only its
+          // own members may suspend inside it, so Animatable's
+          // stop()/snapTo() cannot be called directly here. Route
+          // them through barScope (Main dispatcher, same as pointer
+          // events): the queued stop/snap runs when this loop next
+          // suspends on awaitPointerEvent, before the next frame,
+          // and launch order preserves stop -> snaps -> release
+          // animateTo sequencing.
+          pressed=true;barScope.launch{blobPos.stop()}
           var dragging=false
           while(true){
            val change=awaitPointerEvent().changes
@@ -266,7 +274,7 @@ class MainActivity:ComponentActivity(){
             change.consume()
             val pos=(x/itemWPx-0.5f).coerceIn(0f,2f)
             dragIndex=kotlin.math.round(pos).toInt()
-            blobPos.snapTo(pos)}}}}})}}}}}}}
+            barScope.launch{blobPos.snapTo(pos)}}}}}})}}}}}}}
 
  @Composable private fun AppIcon(size:androidx.compose.ui.unit.Dp){
   Image(painterResource(R.drawable.ic_launcher_foreground),"Isle",
