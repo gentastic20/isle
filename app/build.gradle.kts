@@ -32,4 +32,6 @@ dependencies{
  implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
  implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.8.7")
  implementation("androidx.savedstate:savedstate-ktx:1.2.1")
- implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")}
+ implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+ testImplementation("junit:junit:4.13.2")
+ testImplementation("org.json:json:20240303")}

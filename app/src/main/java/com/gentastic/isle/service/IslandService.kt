@@ -44,6 +44,8 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
  private var torchCb:CameraManager.TorchCallback?=null
  private var lastRinger=-1
  private var blurListener:Consumer<Boolean>?=null
+ private var mirrorJobRef:kotlinx.coroutines.Job?=null
+ private var overlayParams:WindowManager.LayoutParams?=null
  // Apple transient glyphs: lock/unlock (Face ID), silent/DND, low battery.
  private val systemEvents=object:BroadcastReceiver(){
   override fun onReceive(c:Context,i:Intent){
@@ -82,9 +84,12 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
   * (platform wall), so the FGS notification carries the primary Live
   * Activity -- Samsung shows it in Now Bar / lock screen / AOD. */
  private fun mirrorJob(){
+  // Cancelled in onDestroy -- an unscoped collect kept posting
+  // mirror notifications (and leaking the service) after destroy.
+  mirrorJobRef?.cancel()
   val scope=kotlinx.coroutines.CoroutineScope(
    kotlinx.coroutines.Dispatchers.Main)
-  scope.launch{IslandStore.primary.collect{prim->postMirror(prim)}}}
+  mirrorJobRef=scope.launch{IslandStore.primary.collect{prim->postMirror(prim)}}}
  /** Post (or cancel) the lockscreen mirror for [prim]. Called on
   * every primary change AND directly on lock/unlock/start, so an
   * unchanged primary still re-posts after unlock -- collect alone
@@ -198,6 +203,16 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
   return minOf(w,maxW) to h}
  private fun showOverlay(){
   val wm=getSystemService(WindowManager::class.java)
+  // Re-attach path (permission granted late / detached under
+  // keyguard): reuse the existing ComposeView + params instead of
+  // creating a fresh composition every time and leaking the old.
+  val existing=view;val existingParams=overlayParams
+  if(existing!=null&&existingParams!=null){
+   if(existing.parent==null&&
+    android.provider.Settings.canDrawOverlays(this))
+    try{wm.addView(existing,existingParams);attached=true}
+    catch(e:Exception){attached=false}
+   return}
   val density=resources.displayMetrics.density
   val screenWDp=resources.displayMetrics.widthPixels/density
   val maxW=minOf(368f,screenWDp-24f)
@@ -212,6 +227,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
    PixelFormat.TRANSLUCENT).apply{gravity=Gravity.TOP or Gravity.CENTER_HORIZONTAL;x=0;y=0
     if(Build.VERSION.SDK_INT>=28)layoutInDisplayCutoutMode=
      WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES}
+  overlayParams=params
   view=ComposeView(this).apply{
    setViewTreeLifecycleOwner(this@IslandService)
    setViewTreeViewModelStoreOwner(this@IslandService)
@@ -318,7 +334,8 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
   if(!Prefs(this).enabled){stopSelf();return START_NOT_STICKY}
   ensureOverlay();media?.refresh();postMirror(IslandStore.primary.value)
   return START_STICKY}
- override fun onDestroy(){attached=false
+ override fun onDestroy(){attached=false;mirrorJobRef?.cancel()
+  viewModelStore.clear()
   view?.let{try{getSystemService(WindowManager::class.java).removeView(it)}catch(e:Exception){}}
   media?.stop();media=null
   torchCb?.let{try{getSystemService(CameraManager::class.java)

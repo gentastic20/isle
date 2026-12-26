@@ -55,9 +55,22 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
+      # Tag must match the app's versionName, or the in-app updater
+      # would offer a release whose APK verifyApk then rejects as
+      # "not newer" (the v0.6.0 wrong-asset failure).
+      - name: Verify tag matches versionName
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          VN=$(grep -o 'versionName="[^"]*"' app/build.gradle.kts | cut -d'"' -f2)
+          echo "tag=$GITHUB_REF_NAME versionName=$VN"
+          [ "$GITHUB_REF_NAME" = "v$VN" ] || { echo "::error::Tag $GITHUB_REF_NAME != v$VN"; exit 1; }
+      - name: Unit tests (updater version/asset logic)
+        run: gradle testDebugUnitTest --stacktrace
       - name: Build debug + R8 release APKs
         run: |
           gradle assembleDebug assembleRelease --stacktrace
+          AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt"
+          "$AAPT" dump badging app/build/outputs/apk/release/app-release.apk | head -1
           ls -lh app/build/outputs/apk/debug/*.apk app/build/outputs/apk/release/*.apk
       - uses: actions/upload-artifact@v4
         with:

@@ -4,7 +4,9 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
+import android.os.Build
 import android.widget.Toast
+import java.io.File
 
 /**
  * Receives the PackageInstaller session result. The system sends
@@ -17,8 +19,10 @@ class InstallReceiver : BroadcastReceiver() {
         val message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
         when (status) {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
-                @Suppress("DEPRECATION")
-                val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
+                val confirm = if (Build.VERSION.SDK_INT >= 33)
+                    intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
+                else @Suppress("DEPRECATION")
+                    intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
                 if (confirm != null) {
                     confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     try {
@@ -33,6 +37,10 @@ class InstallReceiver : BroadcastReceiver() {
                 }
             }
             PackageInstaller.STATUS_SUCCESS -> {
+                // Update landed; drop cached APKs so a stale download can
+                // never be offered again.
+                try { File(ctx.cacheDir, "updates").listFiles()
+                    ?.forEach { it.delete() } } catch (_: Exception) {}
                 Updater.installStatus.value = "Update installed."
                 Toast.makeText(ctx, "Isle updated", Toast.LENGTH_LONG).show()
             }
