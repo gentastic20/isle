@@ -7,7 +7,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RectangleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -21,6 +20,7 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
@@ -423,7 +423,7 @@ fun Modifier.scrollEdgeBlur(
             // Progressive mask: full strength at the screen edge,
             // easing to nothing where the band meets the page.
             val mask = Brush.verticalGradient(
-                if (top) listOf(
+                *(if (top) listOf(
                     0f to Color.Black.copy(alpha = i),
                     0.55f to Color.Black.copy(alpha = i * 0.55f),
                     1f to Color.Transparent,
@@ -431,17 +431,17 @@ fun Modifier.scrollEdgeBlur(
                     0f to Color.Transparent,
                     0.45f to Color.Black.copy(alpha = i * 0.55f),
                     1f to Color.Black.copy(alpha = i),
-                )
+                )).toTypedArray()
             )
             drawRect(brush = mask, blendMode = BlendMode.DstIn)
             val tint = Brush.verticalGradient(
-                if (top) listOf(
+                *(if (top) listOf(
                     0f to Color.Black.copy(alpha = 0.30f * i),
                     1f to Color.Transparent,
                 ) else listOf(
                     0f to Color.Transparent,
                     1f to Color.Black.copy(alpha = 0.30f * i),
-                )
+                )).toTypedArray()
             )
             drawRect(brush = tint)
         }
