@@ -49,10 +49,13 @@ import kotlin.math.sin
  * without the cheap monospace font. */
 private val Tabular=TextStyle(fontFeatureSettings="tnum")
 /** iOS behaviour: tap = open app, touch-and-hold = expand, swipe
- * down compact = expand / idle = Search, swipe up expanded =
- * collapse / compact media+timer = minimal / banner = dismiss,
- * swipe across = switch activities. The service owns a fixed
- * window per presentation tier; the shell springs inside it. */
+ * down or from the centre outward = expand / idle = Search,
+ * swipe up or from a side inward = collapse (expanded ->
+ * compact -> minimal, banner dismiss), swipe across the whole
+ * island = switch activities. Hit area is the shell + 48x44dp
+ * transparent pad, bigger than the visual pill like iPhone's.
+ * The service owns a fixed window per presentation tier; the
+ * shell springs inside it. */
 @Composable fun IslandPill(state:IslandState,idleMode:String="dynamic",holeWDp:Float=18f,
  holeHDp:Float=18f,calibScaleX:Float=1f,calibScaleY:Float=1f,maxWDp:Float=371f,calibShape:String="circle",glassBlur:Boolean=true,
  anchorDp:Float=0f,centerYDp:Float=18f,screenWDp:Float=0f){
@@ -332,8 +335,14 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
  // window, top edge pinned to the camera. Per-frame window
  // resizes were IPC jitter + heat.
  Box(Modifier.layout{measurable,_->
-   val bw=(wState.value+16.dp+secRoomState.value).roundToPx()
-   val bh=(hState.value+28.dp).roundToPx()
+   // Touch target bigger than the visual shell (Gen S24:
+   // "Touch target not good"): +48dp width / +44dp height of
+   // transparent pad around the pill, so compact hits at
+   // 212x81dp and idle at 172x81dp instead of 180x65 / 140x65.
+   // IslandService window pad must match exactly or the shell
+   // shifts off the camera.
+   val bw=(wState.value+48.dp+secRoomState.value).roundToPx()
+   val bh=(hState.value+44.dp).roundToPx()
    val placeable=measurable.measure(Constraints.fixed(bw,bh))
    layout(bw,bh){placeable.place(0,0)}}
   .onGloballyPositioned{rootCoords.c=it}
@@ -342,10 +351,22 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
   // Handlers read current state via the flows/composition values
   // captured fresh each recomposition through rememberUpdatedState.
   .pointerInput(Unit){
-   // Apple-feel thresholds: vertical swipe 18dp, horizontal 30dp,
-   // tap slop 12dp, long-press 320ms. Direction lock: the first
-   // axis past the slop wins for the whole touch, so a diagonal
-   // drag can't fire expand then switch (or vice versa).
+   // iPhone gesture grammar, classified by WHERE the finger
+   // lands relative to the shell centre, not just direction
+   // (Gen S24: "Touch target not good, gestures need work. See
+   // how iPhone Dynamic Island touch gestures work"):
+   //  * tap (release <300ms, drift <16dp) = open the app
+   //  * touch-and-hold 320ms = expand (toggle; idle = Search)
+   //  * swipe DOWN, or from the CENTRE outward = expand
+   //  * swipe UP, or from a SIDE inward = collapse
+   //    (expanded -> compact -> minimal, banner dismiss)
+   //  * swipe ACROSS the whole island (side to opposite side),
+   //    or flick a side outward = switch activities
+   // Direction lock: the first axis past the 8dp slop wins for
+   // the whole touch, so a diagonal drag can't fire expand
+   // then switch (or vice versa). Thresholds are lower than
+   // v0.12.1 (18/30dp + 12dp slop ate real gestures) and a tap
+   // tolerates 16dp of finger roll.
    // Interaction-glitch fixes, all load-bearing:
    //  * positions are ROOT coordinates: the root box is centre-
    //    anchored and resizes with the shell spring, so local
@@ -360,7 +381,11 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
    //  * one pointer id is tracked: a second finger lifting no
    //    longer ends the touch and re-fires as a fresh tap/swipe.
    //  * tap requires a real Release, not a cancellation.
-   val vSwipePx=18.dp.toPx();val hSwipePx=30.dp.toPx();val slop=12.dp.toPx()
+   val vSwipePx=14.dp.toPx();val slop=8.dp.toPx()
+   val centerZonePx=28.dp.toPx();val sideZonePx=40.dp.toPx()
+   val outPx=24.dp.toPx();val inPx=20.dp.toPx()
+   val inFirePx=44.dp.toPx();val acrossPx=64.dp.toPx()
+   val flickPx=36.dp.toPx();val tapDriftPx=16.dp.toPx()
    awaitPointerEventScope{while(true){
     val down=awaitPointerEvent().changes.firstOrNull{it.pressed}?:continue
     val pid=down.id
@@ -370,23 +395,31 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
     if(!childHandled)pressed=true
     lastTouch=System.currentTimeMillis()
     val startPos=rootPos(down);val startTime=down.uptimeMillis
+    // Shell centre in root coords: the root is centre-anchored
+    // on the camera (offset math at the Row below), so centre
+    // x is half the root width at touch-down.
+    val centerX=(rootCoords.c?.size?.width?:0)/2f
+    val startRel=startPos.x-centerX
     var fired=false;var longFired=false;var longCancelled=false
     var lockedAxis=0 // 1=vertical 2=horizontal
+    var maxDrift=0f
     val longAt=System.currentTimeMillis()+320
     while(true){
      val ev=withTimeoutOrNull(
       if(fired||longFired||longCancelled||childHandled)Long.MAX_VALUE
       else (longAt-System.currentTimeMillis()).coerceAtLeast(1)){
       awaitPointerEvent() }
-     if(ev==null){ // held still inside slop -> long press;
-      // moved past slop -> long cancelled, slow swipe still fires
-      if(!fired&&!childHandled&&lockedAxis==0){longFired=true;longH()}
+     if(ev==null){ // held still (16dp roll tolerated) -> long
+      // press; moved further -> long cancelled, swipe still fires
+      if(!fired&&!childHandled&&maxDrift<tapDriftPx){
+       longFired=true;longH()}
       else longCancelled=true
       continue}
      val ch=ev.changes.firstOrNull{it.id==pid}?:break
      if(ch.isConsumed&&!childHandled){childHandled=true;pressed=false}
      val pos=rootPos(ch)
      val dx=pos.x-startPos.x;val dy=pos.y-startPos.y
+     maxDrift=maxOf(maxDrift,abs(dx),abs(dy))
      // Long child interaction (scrubbing) counts as touching:
      // expanded must not auto-collapse mid-scrub. Throttled so
      // move events don't recompose per frame.
@@ -398,11 +431,41 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
       when{
        lockedAxis==1&&dy>vSwipePx->{fired=true;downH()}
        lockedAxis==1&&dy<-vSwipePx->{fired=true;upH()}
-       lockedAxis==2&&abs(dx)>hSwipePx->{fired=true;sideH(if(dx<0)-1 else 1)}}}
+       lockedAxis==2->{
+        val posRel=startRel+dx
+        val inward=startRel!=0f&&(dx>0)!=(startRel>0)
+        when{
+         // Across FIRST: a fast traverse can jump past the
+         // side-in distance in one event; landing on the
+         // opposite side is a switch, never a collapse.
+         abs(startRel)>sideZonePx&&inward&&abs(dx)>acrossPx&&
+          (posRel>0)!=(startRel>0)&&abs(posRel)>inPx->
+           {fired=true;sideH(if(dx<0)-1 else 1)}
+         // Centre outward = expand.
+         abs(startRel)<=centerZonePx&&abs(dx)>outPx->
+          {fired=true;downH()}
+         // Side inward = collapse once clearly heading in
+         // (44dp) while still on the starting side; a shorter
+         // side-in collapses on release below, so a traverse
+         // that crosses the centre can still become a switch.
+         abs(startRel)>sideZonePx&&inward&&abs(dx)>inFirePx&&
+          (posRel>0)==(startRel>0)->
+          {fired=true;upH()}
+         // Flick a side outward = switch activities.
+         abs(startRel)>sideZonePx&&!inward&&abs(dx)>flickPx->
+          {fired=true;sideH(if(dx<0)-1 else 1)}}}}}
      if(!ch.pressed){
-      if(!fired&&!longFired&&!childHandled&&lockedAxis==0&&
-       ev.type==PointerEventType.Release&&
-       ch.uptimeMillis-startTime<320)tapH()
+      if(!fired&&!longFired&&!childHandled&&
+       ev.type==PointerEventType.Release){
+       val inward=startRel!=0f&&(dx>0)!=(startRel>0)
+       when{
+        // Side-in released before traverse distance: collapse.
+        lockedAxis==2&&abs(startRel)>sideZonePx&&inward&&
+         abs(dx)>inPx->upH()
+        // Tap = open app: quick release, small drift. Finger
+        // roll up to 16dp counts; the old axis-lock requirement
+        // ate taps that drifted past the 12dp slop.
+        ch.uptimeMillis-startTime<300&&maxDrift<tapDriftPx->tapH()}}
       break}}
     pressed=false}}},
   contentAlignment=Alignment.Center){
@@ -442,9 +505,10 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
     shape=fallbackShape)
   // Offset tracks secRoom so the PRIMARY shell stays centred
   // on the camera hole at every frame (row = shell+gap+bubble
-  // container; offset 4+secRoom/2 cancels the container's pull
-  // exactly), bubble detaching to its right. Layout-phase read.
-  Row(Modifier.offset{IntOffset((4.dp+secRoomState.value/2).roundToPx(),0)},
+  // container; offset 20+secRoom/2 cancels the container's pull
+  // and the 48dp touch pad's margin exactly), bubble detaching
+  // to its right. Layout-phase read.
+  Row(Modifier.offset{IntOffset((20.dp+secRoomState.value/2).roundToPx(),0)},
    verticalAlignment=Alignment.CenterVertically,
    horizontalArrangement=Arrangement.spacedBy(8.dp)){
   Box(shell,contentAlignment=Alignment.Center){

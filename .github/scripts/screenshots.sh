@@ -126,6 +126,11 @@ swipe 540 300 540 110 250; shot 19-island-collapse-midmorph
 sleep 2
 swipe 540 110 540 20 250; sleep 2; shot 20-island-minimal-split
 swipe 540 110 540 110 120; sleep 2; shot 21-island-minimal-restored
+# Gen S24 regression: Samsung timer expanded was empty black
+# (generic Live fallback, no countdown/controls). Unknown-end
+# timer must show label + status + Open Clock, never empty.
+start_demo 0 timer-unknown; sleep 3
+swipe 540 110 540 110 700; sleep 2; shot 22-island-timer-unknown-expanded
 start_demo 0 idle;       sleep 2
 
 adb shell dumpsys activity services "$PKG" | grep -i islandservice || true
@@ -137,7 +142,8 @@ for f in 01-tab-island 02-tab-updates 03-tab-about 04-island-media \
          13-island-live 14-island-timer-expanded \
          15-island-search-swipedown 16-onboarding 17-island-assistant \
          18-island-expand-midmorph 19-island-collapse-midmorph \
-         20-island-minimal-split 21-island-minimal-restored; do
+         20-island-minimal-split 21-island-minimal-restored \
+         22-island-timer-unknown-expanded; do
   sz=$(stat -c%s "screenshots/$f.png" 2>/dev/null || echo 0)
   echo "$f.png $sz bytes"
   [ "$sz" -gt 20000 ] || { echo "MISSING/BLANK screenshot: $f.png"; exit 1; }

@@ -396,11 +396,14 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     val secRoom=if(bubbleKind!=null&&!big)
      ((if(bubbleKind is IslandState.Timer)140f else 90f)*scaleX-16f)
       .coerceAtLeast(0f) else 0f
-    // Window = shell + 16dp width / 28dp height touch pad (+ bubble
-    // room). Anything outside falls through to the app below
+    // Window = shell + 48dp width / 44dp height touch pad (+ bubble
+    // room): hit area bigger than the visual pill like iPhone's
+    // (Gen S24: "Touch target not good"). Must match IslandPill's
+    // root layout pad exactly or the shell shifts off the camera.
+    // Anything outside falls through to the app below
     // (FLAG_NOT_TOUCH_MODAL).
-    val targetW=((presetW+16f+secRoom)*density).roundToInt()
-    val targetH=((presetH+28f)*density).roundToInt()
+    val targetW=((presetW+48f+secRoom)*density).roundToInt()
+    val targetH=((presetH+44f)*density).roundToInt()
     val isSearch=s is IslandState.Search
     // Tier change only -- same-tier data updates (media position,
     // timer tick) never touch the window. Grow IMMEDIATELY to the
@@ -425,12 +428,12 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
       params.setBlurBehindRadius(0);params.dimAmount=0f}
      params.x=(anchor*density).roundToInt()
      // Shell centre must sit ON the camera centre: window top pad
-     // is 14dp, shell half-height 18.5dp, so y=centerY-32.5dp.
-     // S24 centreY~17 => y~-15.5dp. The old maxOf(0f,...) clamp
-     // pinned y=0 for the ENTIRE +-12dp slider range (Y slider
-     // dead, pill permanently ~15dp below the lens). Negative y
-     // is legal: FLAG_LAYOUT_NO_LIMITS is set on this window.
-     params.y=((centerY-14f-18.5f*scaleY)*density).roundToInt()
+     // is 22dp (44dp touch pad / 2), shell half-height 18.5dp, so
+     // y=centerY-40.5dp. S24 centreY~17 => y~-23.5dp. The old
+     // maxOf(0f,...) clamp pinned y=0 for the ENTIRE +-12dp slider
+     // range (Y slider dead, pill permanently ~15dp below the
+     // lens). Negative y is legal: FLAG_LAYOUT_NO_LIMITS is set.
+     params.y=((centerY-22f-18.5f*scaleY)*density).roundToInt()
      params.width=maxOf(params.width,targetW)
      params.height=maxOf(params.height,targetH)
      try{wm.updateViewLayout(view,params)}catch(e:Exception){}

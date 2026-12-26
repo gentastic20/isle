@@ -197,39 +197,42 @@ class IsleNotificationListener:NotificationListenerService(){
     val paused=resume!=null
     // shortCrit first: Samsung's chip countdown is authoritative,
     // title/text may hold a wall-clock "ends at 1:22" instead.
-    val ends=timerEndMs(n,shortCrit,"$title $text $sub")
-    if(ends<=System.currentTimeMillis()){
-     // Never silently drop a timer: end unknown (Samsung keeps the
-     // countdown in RemoteViews only) -> Live activity at TIMER
-     // priority (80, beats Media) with the chip text, tap opens
-     // Clock. At Live's default 40 this was invisible behind music.
-     sources["live:${sbn.packageName}"]=sbn.key
-     sources.remove("timer");IslandStore.removeActivity("timer")
-     IslandStore.setActivity(IslandState.Live(
-      title=if(title.isBlank()||timeLike.matches(title))"Timer" else title,
-      text=shortCrit.ifBlank{text.ifBlank{"Timer running"}},
-      pkg=sbn.packageName,progress=-1,openIntent=n.contentIntent,
-      paused=paused,
-      key="live:${sbn.packageName}",priority=80))}
-    else{
-     // Real countdown supersedes any earlier fallback for this pkg.
-     if(sources["live:${sbn.packageName}"]==sbn.key){
-      sources.remove("live:${sbn.packageName}")
-      IslandStore.removeActivity("live:${sbn.packageName}")}
-     val prev=IslandStore.activity("timer") as? IslandState.Timer
-     // Re-posts recompute ends from mm:ss text; keep the original
-     // end when it agrees within 2.5s so the countdown never jumps.
-     val stable=if(prev!=null&&!prev.paused&&!paused&&
-      sources["timer"]==sbn.key&&
-      kotlin.math.abs(prev.endsAtMs-ends)<2500)prev.endsAtMs else ends
-     sources["timer"]=sbn.key
-     IslandStore.setActivity(IslandState.Timer(stable,
-      if(title.isBlank()||timeLike.matches(title))"Timer" else title,
-      sbn.packageName,resume?:act(-1,"pause"),
-      act(Notification.Action.SEMANTIC_ACTION_DELETE,
-       "cancel","stop","delete","dismiss"),
-      n.contentIntent,paused,
-      if(paused)(ends-System.currentTimeMillis()).coerceAtLeast(0) else 0))}}
+    val (ends,exact)=timerEndMs(n,shortCrit,"$title $text $sub")
+    // A timer is ALWAYS a Timer, even when Samsung hides the end
+    // in RemoteViews and every extra is bare (Gen S24: expanded
+    // island was a generic Live card -- app icon, "Timer",
+    // "Timer running", huge empty black, no countdown, no
+    // controls, because the fallback discarded the actions).
+    // endsAtMs=0 = end unknowable: compact/expanded still render
+    // the clock glyph, label and Pause/Cancel/Open Clock, and a
+    // later post that reveals the end upgrades in place.
+    if(sources["live:${sbn.packageName}"]==sbn.key){
+     sources.remove("live:${sbn.packageName}")
+     IslandStore.removeActivity("live:${sbn.packageName}")}
+    val prev=IslandStore.activity("timer") as? IslandState.Timer
+    val sameSource=sources["timer"]==sbn.key
+    // Re-posts/rescans recompute ends from mm:ss text frozen at
+    // post time; that text-derived end drifts later every scan,
+    // so it may never push a known end later for the same
+    // notification (countdown would reset instead of ticking).
+    // Exact sources (chronometer base / epoch extra) may move it
+    // -- that is a real extension. Unknown never erases known.
+    val stable=when{
+     ends<=0L->if(sameSource)prev?.endsAtMs?:0L else 0L
+     prev!=null&&!prev.paused&&!paused&&sameSource&&
+      prev.endsAtMs>System.currentTimeMillis()&&
+      (kotlin.math.abs(prev.endsAtMs-ends)<2500||
+       (!exact&&ends>prev.endsAtMs))->prev.endsAtMs
+     else->ends}
+    sources["timer"]=sbn.key
+    IslandStore.setActivity(IslandState.Timer(stable,
+     if(title.isBlank()||timeLike.matches(title))"Timer" else title,
+     sbn.packageName,resume?:act(-1,"pause"),
+     act(Notification.Action.SEMANTIC_ACTION_DELETE,
+      "cancel","stop","delete","dismiss"),
+     n.contentIntent,paused,
+     if(paused)(stable-System.currentTimeMillis()).coerceAtLeast(0)
+     else 0))}
    n.category==Notification.CATEGORY_TRANSPORT->Unit // media session owns it
    sbn.isOngoing||n.flags and Notification.FLAG_FOREGROUND_SERVICE!=0->{
     // Live Activity or nothing -- ongoing never peeks.
@@ -293,25 +296,65 @@ class IsleNotificationListener:NotificationListenerService(){
   val ai=packageManager.getApplicationInfo(pkg,0)
   packageManager.getApplicationLabel(ai).toString()}catch(e:Exception){""}
 
- /** Chronometer base is Notification.when (counting down to it when
-  * EXTRA_CHRONOMETER_COUNT_DOWN); Samsung/Google clock also put mm:ss
-  * in text. Never fabricate a time. */
- private fun timerEndMs(n:Notification,title:String,text:String):Long{
+ /** Timer end + whether it is EXACT (chronometer/epoch) or
+  * text-derived (mm:ss frozen at post time). Samsung Clock posts
+  * bare extras -- title "Timer", no text, no shortCriticalText --
+  * and keeps the countdown in its custom RemoteViews, so scavenge
+  * in order: Notification.when (epoch target, or elapsed-realtime
+  * chronometer base), Long extras (epoch, or elapsed base under a
+  * chronometer/end/target key), RemoteViews chronometer base via
+  * reflection, then mm:ss in ANY string extra or RemoteViews text.
+  * Never fabricate: no signal -> 0, UI renders label+controls. */
+ private fun timerEndMs(n:Notification,title:String,text:String):Pair<Long,Boolean>{
   val now=System.currentTimeMillis()
-  if(n.`when`>now&&n.`when`-now<24*3600_000L)return n.`when`
-  // Chronometer base in elapsed-realtime domain (countdown target).
   val elapsed=android.os.SystemClock.elapsedRealtime()
-  if(n.`when`>elapsed&&n.`when`-elapsed<24*3600_000L)
-   return now+(n.`when`-elapsed)
-  // Any Long extra that looks like a future end time.
+  fun epoch(v:Long)=v>now&&v-now<24*3600_000L
+  fun base(v:Long)=v>elapsed&&v-elapsed<24*3600_000L&&v<now
+  if(epoch(n.`when`))return n.`when` to true
+  if(base(n.`when`))return (now+(n.`when`-elapsed)) to true
   try{for(k in n.extras.keySet()){val v=n.extras.get(k)
-   if(v is Long&&v>now&&v-now<24*3600_000L)return v}}catch(e:Exception){}
-  val m=Regex("""(?:(\d+):)?(\d{1,2}):(\d{2})""").find("$title $text")
-  if(m!=null){val h=m.groupValues[1].toLongOrNull()?:0
-   val mm=m.groupValues[2].toLong();val ss=m.groupValues[3].toLong()
+   if(v is Long){
+    if(epoch(v))return v to true
+    if(base(v)&&listOf("chronometer","base","end","target","trigger")
+      .any{k.contains(it,true)})
+     return (now+(v-elapsed)) to true}}}catch(e:Exception){}
+  // RemoteViews scavenger: chronometer base (exact) + texts.
+  val rvTexts=mutableListOf<String>()
+  for(rv in listOf(n.contentView,n.bigContentView,n.headsUpContentView)){
+   if(rv==null)continue
+   try{
+    val f=rv.javaClass.getDeclaredField("mActions");f.isAccessible=true
+    val actions=f.get(rv) as? List<*>?:continue
+    for(a in actions){if(a==null)continue
+     var cls:Class<*>?=a.javaClass
+     while(cls!=null&&cls!=Any::class.java){
+      for(field in cls.declaredFields){
+       try{field.isAccessible=true;val v=field.get(a)
+        if(v is CharSequence&&v.isNotBlank())rvTexts.add(v.toString())
+        if(v is Long&&a.javaClass.simpleName.contains("Chronometer",true)&&
+         base(v))return (now+(v-elapsed)) to true
+       }catch(e:Exception){}}
+      cls=cls.superclass}}
+   }catch(e:Exception){}}
+  val strings=mutableListOf("$title $text")
+  try{for(k in n.extras.keySet()){
+   (n.extras.get(k) as? CharSequence)?.let{strings.add(it.toString())}}}
+  catch(e:Exception){}
+  strings.addAll(rvTexts)
+  val m=Regex("""(?:(\d+):)?(\d{1,2}):(\d{2})""")
+  for(str in strings){
+   val hit=m.find(str)?:continue
+   // Wall-clock "ends at 1:46 PM" is not a countdown.
+   val around=str.substring(maxOf(0,hit.range.first-4),
+    minOf(str.length,hit.range.last+4))
+   if(around.contains("AM",true)||around.contains("PM",true)||
+    around.contains("at ",true))continue
+   val h=hit.groupValues[1].toLongOrNull()?:0
+   val mm=hit.groupValues[2].toLong();val ss=hit.groupValues[3].toLong()
+   if(mm>59||ss>59)continue
    val total=(h*3600+mm*60+ss)*1000
-   if(total in 1000..24*3600_000L)return now+total}
-  return 0L}
+   if(total in 1000..24*3600_000L)return (now+total) to false}
+  return 0L to false}
 
  override fun onNotificationRemoved(sbn:StatusBarNotification){
   peekSeen.remove(sbn.key) // a re-post after removal is a new peek

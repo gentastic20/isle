@@ -93,6 +93,8 @@ class MainActivity:ComponentActivity(){
    "search"->IslandState.Search
    "peek"->IslandState.Peek("Isle","Island demo peek — tap to expand",packageName,actions=emptyList())
    "timer"->IslandState.Timer(System.currentTimeMillis()+15*60_000L)
+   // Samsung bare-extras timer: end unknowable, label+controls only.
+   "timer-unknown"->IslandState.Timer(0L)
    "idle"->IslandState.Idle
    "call"->IslandState.Call("Santhi",packageName,true)
    "live"->IslandState.Live("12 min","MG Road · 3.2 km",packageName,42)
