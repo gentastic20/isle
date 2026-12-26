@@ -22,8 +22,32 @@ jobs:
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
-      # Stable sideload signature across CI runs (fresh runners otherwise
-      # mint a new debug key each time and update-installs fail).
+      # Stable signing key from repo secrets (preferred): set
+      # ISLE_KEYSTORE_B64 (base64 of a .jks), ISLE_KEYSTORE_PASSWORD,
+      # ISLE_KEY_ALIAS, ISLE_KEY_PASSWORD. Survives cache eviction.
+      # NOTE: switching to it changes the signature once — users
+      # uninstall/reinstall a single time, then updates are stable.
+      - name: Decode stable signing keystore (if secret set)
+        env:
+          ISLE_KEYSTORE_B64: ${{ secrets.ISLE_KEYSTORE_B64 }}
+          ISLE_KEYSTORE_PASSWORD: ${{ secrets.ISLE_KEYSTORE_PASSWORD }}
+          ISLE_KEY_ALIAS: ${{ secrets.ISLE_KEY_ALIAS }}
+          ISLE_KEY_PASSWORD: ${{ secrets.ISLE_KEY_PASSWORD }}
+        run: |
+          if [ -n "$ISLE_KEYSTORE_B64" ]; then
+            echo "$ISLE_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/isle.jks"
+            {
+              echo "ISLE_KEYSTORE_FILE=$RUNNER_TEMP/isle.jks"
+              echo "ISLE_KEYSTORE_PASSWORD=$ISLE_KEYSTORE_PASSWORD"
+              echo "ISLE_KEY_ALIAS=${ISLE_KEY_ALIAS:-isle}"
+              echo "ISLE_KEY_PASSWORD=${ISLE_KEY_PASSWORD:-$ISLE_KEYSTORE_PASSWORD}"
+            } >> "$GITHUB_ENV"
+            echo "Stable keystore decoded."
+          else
+            echo "No ISLE_KEYSTORE_B64 secret; falling back to cached debug key."
+          fi
+      # Fallback: cached debug key (fresh runners otherwise mint a new
+      # debug key each time and update-installs fail).
       - uses: actions/cache@v4
         with:
           path: ~/.android/debug.keystore

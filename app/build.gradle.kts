@@ -1,11 +1,25 @@
 plugins{id("com.android.application");id("org.jetbrains.kotlin.android");id("org.jetbrains.kotlin.plugin.compose")}
 android{namespace="com.gentastic.isle";compileSdk=35
- defaultConfig{applicationId="com.gentastic.isle";minSdk=31;targetSdk=35;versionCode=7;versionName="0.6.0"}
- // Sideload signing: R8 release signed with the (CI-cached) debug key so the
- // APK is installable, small, and update-over-previous works run to run.
- // A real release keystore in repo secrets replaces this before Play Store.
+ defaultConfig{applicationId="com.gentastic.isle";minSdk=31;targetSdk=35;versionCode=8;versionName="0.6.1"}
+ // Sideload signing, in priority order:
+ //  1. Stable release keystore from CI secrets (ISLE_KEYSTORE_FILE etc.,
+ //     decoded by build.yml from ISLE_KEYSTORE_B64) — survives cache
+ //     eviction, so update-over-previous never breaks.
+ //  2. CI-cached debug key (fallback until the secret is set; cache
+ //     eviction would rotate the key and break in-app updates).
+ // Never commit a keystore: this repo is public and a committed private
+ // key lets anyone sign "updates" as Isle.
+ signingConfigs{create("releaseStable"){
+  val ks=System.getenv("ISLE_KEYSTORE_FILE")
+  if(!ks.isNullOrBlank()){storeFile=file(ks)
+   storePassword=System.getenv("ISLE_KEYSTORE_PASSWORD")
+   keyAlias=System.getenv("ISLE_KEY_ALIAS")?:"isle"
+   keyPassword=System.getenv("ISLE_KEY_PASSWORD")
+    ?:System.getenv("ISLE_KEYSTORE_PASSWORD")}}}
  buildTypes{release{isMinifyEnabled=true;isShrinkResources=true
-  signingConfig=signingConfigs.getByName("debug")
+  signingConfig=if(!System.getenv("ISLE_KEYSTORE_FILE").isNullOrBlank())
+   signingConfigs.getByName("releaseStable")
+  else signingConfigs.getByName("debug")
   proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))}}
  buildFeatures{compose=true;buildConfig=true}
  compileOptions{sourceCompatibility=JavaVersion.VERSION_17;targetCompatibility=JavaVersion.VERSION_17}

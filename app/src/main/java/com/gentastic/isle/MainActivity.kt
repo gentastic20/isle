@@ -226,8 +226,9 @@ class MainActivity:ComponentActivity(){
      scope.launch{val f=withContext(Dispatchers.IO){
        Updater.download(this@MainActivity,release!!){p->scope.launch{progress=p}}}
       progress=null;downloaded=f
-      if(f==null)Updater.installStatus.value=
-       "Download failed or APK did not verify — try again."}},
+      // Updater.download sets installStatus to the specific reason.
+      if(f==null&&Updater.installStatus.value==null)
+       Updater.installStatus.value="Download failed — try again."}},
      enabled=progress==null){Text("Download ${release!!.tag}")}
    if(newer&&release!!.apkUrl==null)
     Text("Release has no APK attached yet.",color=Color.White.copy(alpha=0.75f))

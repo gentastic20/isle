@@ -81,7 +81,8 @@ object Updater {
 
     /** Blocking download to cache; onProgress 0f..1f (-1 = unknown size). */
     fun download(ctx: Context, info: ReleaseInfo, onProgress: (Float) -> Unit): File? { try {
-        val url = info.apkUrl ?: return null
+        val url = info.apkUrl ?: run {
+            installStatus.value = "Release ${info.tag} has no APK attached."; return null }
         val dir = File(ctx.cacheDir, "updates").apply { mkdirs() }
         val out = File(dir, info.apkName ?: "isle-${info.version}.apk")
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {
@@ -89,7 +90,9 @@ object Updater {
             setRequestProperty("User-Agent", "Isle-Updater")
             instanceFollowRedirects = true
         }
-        if (conn.responseCode !in 200..299) return null
+        if (conn.responseCode !in 200..299) {
+            installStatus.value = "Download failed: GitHub returned HTTP " +
+                "${conn.responseCode} for ${info.apkName ?: info.tag}."; return null }
         val total = conn.contentLengthLong
         conn.inputStream.use { input ->
             out.outputStream().use { output ->
@@ -104,10 +107,20 @@ object Updater {
         // Verify before offering Install: exact GitHub asset size when known,
         // then package/version/signature checks. A truncated or wrong file
         // (e.g. an HTML error page) must never reach the installer.
-        val sizeOk = info.apkSize <= 0 || out.length() == info.apkSize
-        return if (sizeOk && verifyApk(ctx, out) == null) out
-        else { out.delete(); null }
-    } catch (e: Exception) { return null } }
+        if (info.apkSize > 0 && out.length() != info.apkSize) {
+            installStatus.value = "Download incomplete: got ${out.length()} of " +
+                "${info.apkSize} bytes — try again."
+            out.delete(); return null }
+        val problem = verifyApk(ctx, out)
+        if (problem != null) {
+            // Surface the exact reason (wrong version/package/corrupt)
+            // instead of a generic "failed to verify".
+            installStatus.value = problem; out.delete(); return null }
+        installStatus.value = "Downloaded ${info.tag} — tap Install update."
+        return out
+    } catch (e: Exception) {
+        installStatus.value = "Download failed: ${e.message ?: e.javaClass.simpleName}"
+        return null } }
 
     fun canInstall(ctx: Context): Boolean =
         android.os.Build.VERSION.SDK_INT < 26 || ctx.packageManager.canRequestPackageInstalls()
@@ -154,9 +167,16 @@ object Updater {
                     .joinToString("") { b -> "%02x".format(b) }
             }.toSet()
         val newCerts = digests(archive); val oldCerts = digests(installed)
-        if (newCerts.isEmpty() || oldCerts.isEmpty() || newCerts != oldCerts)
-            return "APK is signed with a different key than installed Isle. " +
-                "Uninstall Isle once, then install this APK manually."
+        if (newCerts.isEmpty() || oldCerts.isEmpty() || newCerts != oldCerts) {
+            // Warning only, not a hard block: the system installer is the
+            // authority on signature conflicts and will refuse (with its
+            // own dialog) if the keys really differ. Blocking here hid
+            // the real error behind a generic verify failure and stopped
+            // updates whenever CI's cached debug key rotated.
+            installStatus.value = "Warning: update is signed with a different " +
+                "key than installed Isle — the installer may refuse it; if " +
+                "so, uninstall Isle once and install manually."
+        }
         return null
     }
 
