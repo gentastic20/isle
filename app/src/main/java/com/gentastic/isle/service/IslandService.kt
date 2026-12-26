@@ -23,7 +23,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
  private var view:ComposeView?=null
  private val battery=object:BroadcastReceiver(){override fun onReceive(c:Context,i:Intent){
   val plugged=i.getIntExtra(BatteryManager.EXTRA_PLUGGED,0)
-  if(plugged!=0)IslandStore.state.value=IslandState.Alert("Charging")}}
+  if(plugged!=0)IslandStore.state.value=IslandState.Alert("⚡ Charging", i.getIntExtra(BatteryManager.EXTRA_LEVEL,-1).toString()+"%")}}
  override fun onCreate(){super.onCreate();savedStateController.performRestore(null)
   lifecycleRegistry.currentState=Lifecycle.State.CREATED
   val ch=NotificationChannel("isle","Isle",NotificationManager.IMPORTANCE_LOW)
@@ -43,7 +43,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
   val params=WindowManager.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT,
    WindowManager.LayoutParams.WRAP_CONTENT,WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-   PixelFormat.TRANSLUCENT).apply{gravity=Gravity.TOP or Gravity.CENTER_HORIZONTAL;y=12}
+   PixelFormat.TRANSLUCENT).apply{gravity=Gravity.TOP or Gravity.CENTER_HORIZONTAL;y=8}
   view=ComposeView(this).apply{
    setViewTreeLifecycleOwner(this@IslandService);setViewTreeViewModelStoreOwner(this@IslandService)
    setViewTreeSavedStateRegistryOwner(this@IslandService)

@@ -19,6 +19,6 @@ class MediaRepo(private val ctx: Context) {
         IslandStore.state.value = IslandState.Media(
             md?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: "",
             md?.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: "",
-            c.playbackState?.state == PlaybackState.STATE_PLAYING)
+            c.playbackState?.state == PlaybackState.STATE_PLAYING, md?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) ?: md?.getBitmap(MediaMetadata.METADATA_KEY_ART))
     }
 }
