@@ -92,11 +92,7 @@ class MediaRepo(private val ctx: Context) {
     }
 
     fun refresh() {
-        if (!Prefs(ctx).media) {
-            if (IslandStore.state.value is IslandState.Media)
-                IslandStore.state.value = IslandState.Idle
-            return
-        }
+        if (!Prefs(ctx).media) { IslandStore.removeActivity("media"); return }
         val mgr = ctx.getSystemService(MediaSessionManager::class.java)
         if (mgr == null) { MediaControls.clear(); return }
         val sessions = try {
@@ -116,15 +112,12 @@ class MediaRepo(private val ctx: Context) {
         // higher-priority state currently owns the island.
         MediaControls.register(c)
 
-        val cur = IslandStore.state.value
         if (c == null) {
-            if (cur is IslandState.Media) IslandStore.state.value = IslandState.Idle
-            artKey = null; artCache = null
+            IslandStore.removeActivity("media"); artKey = null; artCache = null
             return
         }
-        // Higher-priority states keep the island; media resumes after them
-        // via the next callback / state change.
-        if (cur !is IslandState.Idle && cur !is IslandState.Media) return
+        // Queue handles priority: media is an activity, call/timer/transient
+        // preempt it and it returns automatically (Apple minimal/compact).
 
         val md = c.metadata
         val title = md?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: ""
@@ -145,7 +138,7 @@ class MediaRepo(private val ctx: Context) {
             durationMs = (md?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L)
                 .coerceAtLeast(0),
         )
-        if (next != cur) IslandStore.state.value = next
+        IslandStore.setActivity(next)
     }
 
     private fun downscale(src: Bitmap): Bitmap {

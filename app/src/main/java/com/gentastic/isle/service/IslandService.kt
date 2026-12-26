@@ -17,8 +17,9 @@ import androidx.lifecycle.*
 import androidx.savedstate.*
 import com.gentastic.isle.data.*
 import com.gentastic.isle.ui.IslandPill
-import com.gentastic.isle.ui.WaterDrop
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import android.media.AudioManager
 import kotlin.math.roundToInt
 
 /** Overlay window sized to island preset + touch padding (was full-width
@@ -38,17 +39,67 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
  private var wasPlugged:Boolean?=null
  private var media:MediaRepo?=null
  private var torchCb:CameraManager.TorchCallback?=null
+ private var lastRinger=-1
+ // Apple transient glyphs: lock/unlock (Face ID), silent/DND, low battery.
+ private val systemEvents=object:BroadcastReceiver(){
+  override fun onReceive(c:Context,i:Intent){
+   fun flash(a:IslandState.Alert,ms:Long=2200){
+    if(IslandStore.state.value is IslandState.Call||
+     IslandStore.state.value is IslandState.Search)return
+    IslandStore.showTransient(a)
+    Handler(Looper.getMainLooper()).postDelayed(
+     {IslandStore.dismissTransient(a)},ms)}
+   when(i.action){
+    Intent.ACTION_SCREEN_OFF->flash(IslandState.Alert("Locked","","🔒"),1600)
+    Intent.ACTION_USER_PRESENT->flash(IslandState.Alert("Unlocked","","🔓"),1600)
+    Intent.ACTION_BATTERY_LOW->flash(IslandState.Alert("Low battery","","🪫"),4000)
+    AudioManager.RINGER_MODE_CHANGED_ACTION->{
+     val mode=getSystemService(AudioManager::class.java).ringerMode
+     if(lastRinger!=-1&&mode!=lastRinger)flash(when(mode){
+      AudioManager.RINGER_MODE_SILENT->IslandState.Alert("Silent","","🔕")
+      AudioManager.RINGER_MODE_VIBRATE->IslandState.Alert("Vibrate","","📳")
+      else->IslandState.Alert("Ring","","🔔")})
+     lastRinger=mode}
+    NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED->{
+     val f=getSystemService(NotificationManager::class.java)
+      .currentInterruptionFilter
+     if(f!=NotificationManager.INTERRUPTION_FILTER_ALL)
+      flash(IslandState.Alert("Do Not Disturb","","🌙"))}}}}
+ /** Lockscreen / Now Bar mirror: overlay is invisible under keyguard
+  * (platform wall), so the FGS notification carries the primary Live
+  * Activity -- Samsung shows it in Now Bar / lock screen / AOD. */
+ private fun mirrorJob(){
+  val scope=kotlinx.coroutines.CoroutineScope(
+   kotlinx.coroutines.Dispatchers.Main)
+  scope.launch{IslandStore.state.collect{s->
+   val (title,text,cat)=when(s){
+    is IslandState.Media->Triple(s.title.ifBlank{"Now playing"},
+     s.artist,Notification.CATEGORY_TRANSPORT)
+    is IslandState.Timer->Triple("Timer",
+     "Ends "+java.text.SimpleDateFormat("h:mm a",java.util.Locale.US)
+      .format(java.util.Date(s.endsAtMs)),Notification.CATEGORY_ALARM)
+    is IslandState.Call->Triple(s.name,if(s.incoming)"Incoming call"
+     else "Ongoing call",Notification.CATEGORY_CALL)
+    is IslandState.Live->Triple(s.title,s.text,Notification.CATEGORY_STATUS)
+    else->Triple("Isle","Dynamic island",Notification.CATEGORY_SERVICE)}
+   val n=NotificationCompat.Builder(this@IslandService,"isle")
+    .setContentTitle(title).setContentText(text).setCategory(cat)
+    .setSmallIcon(android.R.drawable.ic_dialog_info)
+    .setOngoing(s !is IslandState.Idle).setOnlyAlertOnce(true)
+    .setVisibility(NotificationCompat.VISIBILITY_PUBLIC).build()
+   try{getSystemService(NotificationManager::class.java).notify(1,n)}
+   catch(e:Exception){}}}}
  private val battery=object:BroadcastReceiver(){override fun onReceive(c:Context,i:Intent){
   val plugged=i.getIntExtra(BatteryManager.EXTRA_PLUGGED,0)!=0
   val prev=wasPlugged;wasPlugged=plugged
   val cur=IslandStore.state.value
-  if(prev==false&&plugged){val alert=IslandState.Alert("⚡ Charging",
-    (i.getIntExtra(BatteryManager.EXTRA_LEVEL,0)*100/maxOf(1,i.getIntExtra(BatteryManager.EXTRA_SCALE,100))).toString()+"%")
-   IslandStore.state.value=alert
+  if(prev==false&&plugged){val alert=IslandState.Alert("Charging",
+(i.getIntExtra(BatteryManager.EXTRA_LEVEL,0)*100/maxOf(1,i.getIntExtra(BatteryManager.EXTRA_SCALE,100))).toString()+"%","⚡")
+   IslandStore.showTransient(alert)
    Handler(Looper.getMainLooper()).postDelayed(
-    {if(IslandStore.state.value==alert)IslandStore.state.value=IslandState.Idle},4000)}
+    {IslandStore.dismissTransient(alert)},4000)}
   else if(prev==true&&!plugged&&cur is IslandState.Alert&&cur.label.contains("Charging"))
-   IslandStore.state.value=IslandState.Idle}}
+   IslandStore.dismissTransient(cur)}}
  override fun onCreate(){super.onCreate();savedStateController.performRestore(null)
   lifecycleRegistry.currentState=Lifecycle.State.CREATED
   val ch=NotificationChannel("isle","Isle",NotificationManager.IMPORTANCE_LOW)
@@ -58,14 +109,21 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
   if(Build.VERSION.SDK_INT>=34)startForeground(1,notif,ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
   else startForeground(1,notif)
   registerReceiver(battery,IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+  registerReceiver(systemEvents,IntentFilter().apply{
+   addAction(Intent.ACTION_SCREEN_OFF);addAction(Intent.ACTION_USER_PRESENT)
+   addAction(AudioManager.RINGER_MODE_CHANGED_ACTION)
+   addAction(NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED)
+   addAction(Intent.ACTION_BATTERY_LOW)})
+  mirrorJob()
   val cam=getSystemService(CameraManager::class.java)
   torchCb=object:CameraManager.TorchCallback(){
    override fun onTorchModeChanged(id:String,enabled:Boolean){
     TorchState.on=enabled
     val cur=IslandStore.state.value
-    if(enabled&&cur !is IslandState.Search)IslandStore.state.value=IslandState.Alert("Flashlight on")
+    if(enabled&&cur !is IslandState.Search&&cur !is IslandState.Call)
+     IslandStore.showTransient(IslandState.Alert("Flashlight on","","🔦"))
     else if(!enabled&&cur is IslandState.Alert&&cur.label.contains("Flashlight"))
-     IslandStore.state.value=IslandState.Idle}}
+     IslandStore.dismissTransient(cur)}}
   cam.registerTorchCallback(torchCb!!,Handler(Looper.getMainLooper()))
   media=MediaRepo(this).also{it.start()}
   CutoutStore.info.value=CutoutProbe.probe(this);showOverlay()
@@ -75,15 +133,15 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
  private fun presetDp(s:IslandState,expanded:Boolean,minimal:Boolean,prefs:Prefs,
   holeW:Float,holeH:Float,scale:Float,maxW:Float):Pair<Float,Float>{
   val (w,h)=when(s){
-   is IslandState.Idle->if(prefs.idleMode=="dynamic")124f to 36f
-    else{val d=(minOf(holeW,holeH)*scale).coerceIn(19f,26f)
-     (d*2.9f).coerceIn(56f,76f) to (d+8f).coerceIn(27f,34f)}
+   is IslandState.Idle->if(prefs.idleMode=="dynamic")124f to 37f
+    else{val d=(minOf(holeW,holeH)*scale).coerceIn(16f,26f);(d+44f) to 37f}
    is IslandState.Search->368f to 384f
-   is IslandState.Media->when{expanded->368f to 168f;minimal->64f to 37f;else->156f to 37f}
-   is IslandState.Timer->when{expanded->368f to 128f;minimal->56f to 37f;else->144f to 37f}
-   is IslandState.Call->368f to 120f
+   is IslandState.Media->when{expanded->368f to 168f;minimal->45f to 37f;else->136f to 37f}
+   is IslandState.Timer->when{expanded->368f to 140f;minimal->45f to 37f;else->136f to 37f}
+   is IslandState.Live->if(expanded)368f to 110f else 150f to 37f
+   is IslandState.Call->if(s.incoming)368f to 96f else 160f to 37f
    is IslandState.Assistant->368f to 140f
-   is IslandState.Peek->if(expanded)368f to 132f else 320f to 56f
+   is IslandState.Peek->368f to if(expanded)132f else 84f
    is IslandState.Alert->320f to 56f}
   return minOf(w,maxW) to h}
  private fun showOverlay(){
@@ -109,7 +167,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
    setOnTouchListener{_,ev->
     if(ev.action==MotionEvent.ACTION_OUTSIDE&&
      IslandStore.state.value is IslandState.Search){
-     IslandStore.state.value=IslandState.Idle;true}else false}
+     IslandStore.dismissTransient();true}else false}
    setContent{
     val s by IslandStore.state.collectAsState()
     val expanded by IslandStore.expanded.collectAsState()
@@ -128,17 +186,19 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     val holeW=cut?.widthDp?:18f;val holeH=cut?.heightDp?:18f
     val scale=prefs.calibScale(key)
     val (pw,ph)=presetDp(s,expanded,minimal,prefs,holeW,holeH,scale,maxW)
-    val hug=s is IslandState.Idle||(s is IslandState.Media&&!expanded)||
-     (s is IslandState.Timer&&!expanded)
+    val hug=s is IslandState.Idle||((s is IslandState.Media||
+     s is IslandState.Timer||s is IslandState.Live)&&!expanded)||
+     (s is IslandState.Call&&!s.incoming)
     // Window = visual island + 12dp touch pad ONLY. Anything outside
     // falls through to the app below (FLAG_NOT_TOUCH_MODAL); the old
     // 80x64dp minimum + 170dp idle pill ate taps near the top of apps.
     // Shrink delayed so the morph isn't clipped.
     LaunchedEffect(s,expanded,minimal,anchor,centerY){
-     val targetW=((pw+12f)*density).roundToInt()
-     val targetH=((ph+12f)*density).roundToInt()
+     val secRoom=if(IslandStore.secondary.value!=null&&ph<60f)45f else 0f
+     val targetW=((pw+16f+secRoom)*density).roundToInt()
+     val targetH=((ph+28f)*density).roundToInt()
      val targetX=if(hug)(anchor*density).roundToInt() else 0
-     val targetY=if(hug)maxOf(0f,centerY-(ph+12f)/2f)
+     val targetY=if(hug)maxOf(0f,centerY-(ph+28f)/2f)
       else maxOf(4f,centerY-24f)
      val growing=targetW>params.width||targetH>params.height
      if(!growing)delay(380)
@@ -149,8 +209,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
      else params.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
      try{wm.updateViewLayout(view,params)}catch(e:Exception){}}
     Box(Modifier.fillMaxSize(),contentAlignment=Alignment.TopCenter){
-     WaterDrop(s,0f,prefs.opening){
-      IslandPill(s,prefs.idleMode,holeW,holeH,scale,maxW,prefs.calibShape)}}
+     IslandPill(s,prefs.idleMode,holeW,holeH,scale,maxW,prefs.calibShape)}
     LaunchedEffect(s){if(s is IslandState.Idle)media?.refresh()}}}
   if(android.provider.Settings.canDrawOverlays(this))
    try{wm.addView(view,params);attached=true}catch(e:Exception){attached=false}}
@@ -166,6 +225,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
   media?.stop();media=null
   torchCb?.let{try{getSystemService(CameraManager::class.java)
    .unregisterTorchCallback(it)}catch(e:Exception){}}
-  try{unregisterReceiver(battery)}catch(e:Exception){};lifecycleRegistry.currentState=Lifecycle.State.DESTROYED
+  try{unregisterReceiver(battery)}catch(e:Exception){}
+  try{unregisterReceiver(systemEvents)}catch(e:Exception){};lifecycleRegistry.currentState=Lifecycle.State.DESTROYED
   super.onDestroy()}
  override fun onBind(i:Intent?)=null}

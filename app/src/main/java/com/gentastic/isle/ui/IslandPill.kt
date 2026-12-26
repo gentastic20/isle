@@ -4,7 +4,6 @@ import android.graphics.Bitmap
 import android.provider.AlarmClock
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
@@ -25,6 +24,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -67,7 +68,8 @@ import kotlin.math.roundToInt
    IslandStore.minimal.value=false}}
  LaunchedEffect(state::class,expanded,minimal){
   val targetExpanded=expanded&&(state is IslandState.Media||
-   state is IslandState.Peek||state is IslandState.Timer)
+   state is IslandState.Peek||state is IslandState.Timer||
+   state is IslandState.Live)
   val targetMinimal=minimal&&!targetExpanded&&
    (state is IslandState.Media||state is IslandState.Timer)
   if(displayed::class==state::class&&shownExpanded==targetExpanded&&
@@ -95,27 +97,32 @@ import kotlin.math.roundToInt
    minimal->Unit
    displayed is IslandState.Media&&!(displayed as IslandState.Media).playing->
     {delay(15000);IslandStore.minimal.value=true}
-   displayed is IslandState.Timer->{delay(30000);IslandStore.minimal.value=true}
+   displayed is IslandState.Timer->Unit // Apple keeps countdown trailing
    else->Unit}}
  val expandable=displayed is IslandState.Media||displayed is IslandState.Peek||
-  displayed is IslandState.Timer
+  displayed is IslandState.Timer||displayed is IslandState.Live||displayed is IslandState.Call
  val (tw0,th)=when(displayed){
   // Idle must be VISIBLE (v0.5 fit-camera pill merged invisibly into
   // the hole and read as "doesn't work"): camera mode is a glass
   // capsule hugging the hole, dynamic mode the full pill.
-  is IslandState.Idle->if(idleMode=="dynamic")124.dp to 36.dp
-   else{val d=(minOf(holeWDp,holeHDp)*calibScale).coerceIn(19f,26f)
-    (d*2.9f).coerceIn(56f,76f).dp to (d+8f).coerceIn(27f,34f).dp}
+  // Apple geometry scaled to a punch-hole: compact = hole + two ~52dp
+  // slots, 37dp tall; expanded 371x84-160 radius 44; banner = expanded
+  // width at 84. Idle camera-fit is pure black hugging the hole.
+  is IslandState.Idle->if(idleMode=="dynamic")124.dp to 37.dp
+   else{val d=(minOf(holeWDp,holeHDp)*calibScale).coerceIn(16f,26f)
+    (d+44f).dp to 37.dp}
   is IslandState.Search->368.dp to 384.dp
-  is IslandState.Media->when{shownExpanded->368.dp to 168.dp;shownMinimal->64.dp to 37.dp;else->156.dp to 37.dp}
-  is IslandState.Timer->when{shownExpanded->368.dp to 128.dp;shownMinimal->56.dp to 37.dp;else->144.dp to 37.dp}
-  is IslandState.Call->368.dp to 120.dp
+  is IslandState.Media->when{shownExpanded->368.dp to 168.dp;shownMinimal->45.dp to 37.dp;else->136.dp to 37.dp}
+  is IslandState.Timer->when{shownExpanded->368.dp to 140.dp;shownMinimal->45.dp to 37.dp;else->136.dp to 37.dp}
+  is IslandState.Live->if(shownExpanded)368.dp to 110.dp else 150.dp to 37.dp
+  is IslandState.Call->if(displayed.incoming)368.dp to 96.dp else 160.dp to 37.dp
   is IslandState.Assistant->368.dp to 140.dp
-  is IslandState.Peek->if(shownExpanded)368.dp to 132.dp else 320.dp to 56.dp
+  is IslandState.Peek->368.dp to if(shownExpanded)132.dp else 84.dp
   is IslandState.Alert->320.dp to 56.dp}
  val tw=minOf(tw0,maxWDp.dp)
- val big=displayed is IslandState.Search||shownExpanded||displayed is IslandState.Call||
-  displayed is IslandState.Assistant
+ val big=displayed is IslandState.Search||shownExpanded||
+  (displayed is IslandState.Call&&displayed.incoming)||
+  displayed is IslandState.Assistant||displayed is IslandState.Peek
  val spec=remember{spring<Dp>(dampingRatio=0.72f,stiffness=520f)}
  val bigSpec=remember{spring<Dp>(dampingRatio=0.85f,stiffness=380f)}
  val w by animateDpAsState(tw,if(big)bigSpec else spec,label="w")
@@ -129,51 +136,103 @@ import kotlin.math.roundToInt
  var pressed by remember{mutableStateOf(false)}
  val pressScale by animateFloatAsState(if(pressed)0.96f else 1f,
   spring(dampingRatio=0.6f,stiffness=600f),label="press")
+ val ctx0=LocalContext.current
+ val density0=LocalDensity.current
+ fun openApp(){val d=displayed
+  val intent=when(d){is IslandState.Peek->d.openIntent
+   is IslandState.Live->d.openIntent;is IslandState.Timer->d.openIntent;else->null}
+  val pkg=when(d){is IslandState.Media->d.pkg;is IslandState.Peek->d.pkg
+   is IslandState.Live->d.pkg;is IslandState.Timer->d.pkg
+   is IslandState.Call->d.pkg;else->""}
+  try{if(intent!=null)intent.send()
+   else if(pkg.isNotBlank())SearchActions.launchApp(ctx0,pkg)}catch(e:Exception){}
+  if(d is IslandState.Peek)IslandStore.dismissTransient(d)
+  IslandStore.expanded.value=false}
  fun collapseOrDismiss(){when{
   expanded->IslandStore.expanded.value=false
   displayed is IslandState.Search||displayed is IslandState.Peek||
-   displayed is IslandState.Alert->IslandStore.state.value=IslandState.Idle}}
+   displayed is IslandState.Alert->IslandStore.dismissTransient()}}
+ // Apple gestures (iPhone User Guide): tap activity = open its app;
+ // touch-and-hold = expand; swipe expanded up = collapse; swipe across
+ // = switch activities. Isle additions Gen asked for: swipe DOWN on
+ // island = Spotlight/Search (from idle) or expand; long-press idle =
+ // Search; swipe up on banner = dismiss. One unified pointer loop --
+ // separate detectTap+detectDrag competed and swipes died (v0.6).
  fun onTap(){haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove);when{
   minimal->IslandStore.minimal.value=false
-  displayed is IslandState.Search->IslandStore.state.value=IslandState.Idle
+  displayed is IslandState.Search->Unit // tapping card must not dismiss typing
+  displayed is IslandState.Alert->IslandStore.dismissTransient()
+  displayed is IslandState.Idle->Unit // Apple: idle tap does nothing
+  expanded->Unit // controls inside handle taps
+  else->openApp()}}
+ fun onLongPress(){haptics.performHapticFeedback(HapticFeedbackType.LongPress);when{
+  displayed is IslandState.Search->IslandStore.dismissTransient()
   expandable->IslandStore.expanded.value=!expanded
-  displayed is IslandState.Alert->IslandStore.state.value=IslandState.Idle
-  displayed is IslandState.Idle->IslandStore.state.value=IslandState.Search
+  displayed is IslandState.Idle->IslandStore.showTransient(IslandState.Search)
   else->Unit}}
- fun onLongPress(){haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-  IslandStore.expanded.value=false
-  IslandStore.state.value=if(displayed is IslandState.Search)IslandState.Idle else IslandState.Search}
- var dragX by remember{mutableFloatStateOf(0f)}
- var dragY by remember{mutableFloatStateOf(0f)}
- Box(Modifier.width(w+12.dp).height(h+12.dp)
-  .pointerInput(displayed::class,expanded,minimal){detectTapGestures(
-   onPress={pressed=true;lastTouch=System.currentTimeMillis();tryAwaitRelease();pressed=false},
-   onTap={onTap()},onLongPress={onLongPress()})}
-  .pointerInput(displayed::class,expanded,minimal){detectDragGestures(
-   onDragStart={dragX=0f;dragY=0f;lastTouch=System.currentTimeMillis()},
-   onDrag={change,amount->change.consume();dragX+=amount.x;dragY+=amount.y},
-   onDragEnd={val ax=abs(dragX);val ay=abs(dragY);when{
-    ay>ax&&dragY<-48f->collapseOrDismiss()
-    ay>ax&&dragY>48f->if(expandable)IslandStore.expanded.value=true
-     else if(displayed is IslandState.Idle)IslandStore.state.value=IslandState.Search
-    ax>64f&&displayed is IslandState.Media->{
-     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-     if(dragX<0)MediaControls.next() else MediaControls.prev()}
-    ax>64f&&(displayed is IslandState.Peek||displayed is IslandState.Search)->
-     IslandStore.state.value=IslandState.Idle}})},
+ fun onSwipeDown(){haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove);when{
+  displayed is IslandState.Search->Unit
+  expandable&&!expanded->IslandStore.expanded.value=true
+  else->IslandStore.showTransient(IslandState.Search)}}
+ fun onSwipeUp(){haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+  collapseOrDismiss()}
+ fun onSwipeSide(dir:Int){haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove);when{
+  displayed is IslandState.Peek||displayed is IslandState.Search||
+   displayed is IslandState.Alert->IslandStore.dismissTransient()
+  else->IslandStore.focusNext()}}
+ Box(Modifier.width(w+16.dp).height(h+28.dp)
+  .pointerInput(displayed::class,expanded,minimal){
+   val swipePx=22.dp.toPx();val slop=10.dp.toPx()
+   awaitPointerEventScope{while(true){
+    val down=awaitPointerEvent().changes.firstOrNull{it.pressed}?:continue
+    pressed=true;lastTouch=System.currentTimeMillis()
+    val startPos=down.position;val startTime=down.uptimeMillis
+    var fired=false;var longFired=false
+    while(true){
+     val ev=withTimeoutOrNull(420){
+      awaitPointerEvent() }
+     if(ev==null){ // held still -> long press
+      if(!fired&&!longFired){longFired=true;onLongPress()}
+      val up=awaitPointerEvent()
+      if(up.changes.none{it.pressed})break else continue}
+     val ch=ev.changes.firstOrNull()?:break
+     val dx=ch.position.x-startPos.x;val dy=ch.position.y-startPos.y
+     if(!fired&&!longFired){
+      when{
+       dy>swipePx&&abs(dy)>abs(dx)->{fired=true;onSwipeDown()}
+       dy<-swipePx&&abs(dy)>abs(dx)->{fired=true;onSwipeUp()}
+       abs(dx)>swipePx*1.4f&&abs(dx)>abs(dy)->{fired=true;onSwipeSide(if(dx<0)-1 else 1)}}}
+     if(!ch.pressed){
+      if(!fired&&!longFired&&abs(dx)<slop&&abs(dy)<slop&&
+       ch.uptimeMillis-startTime<420)onTap()
+      break}}
+    pressed=false}}},
   contentAlignment=Alignment.Center){
   var shell:Modifier=Modifier.width(w).height(h)
    .graphicsLayer{scaleX=pressScale;scaleY=pressScale}
    .clip(shape)
-   .background(if(big)Brush.verticalGradient(listOf(Color(0xF21C1C1E),Color(0xE62C2C2E)))
-    else Brush.verticalGradient(listOf(Color.Black,Color.Black)))
+   // Apple: black opaque shell in every presentation. Liquid glass is
+   // the rim/refraction only -- idle/compact near-invisible, expanded
+   // and Search get the visible glass edge. (v0.6 aurora body = weird.)
+   .background(Color.Black)
   shell=shell.liquidGlass(time=glassTime,radiusDp=radius.value,
-   intensity=when{big->1f;displayed is IslandState.Idle->0.95f;else->0.8f},
+   intensity=when{displayed is IslandState.Search->0.55f;big->0.4f
+    displayed is IslandState.Peek||displayed is IslandState.Alert->0.25f
+    displayed is IslandState.Idle->0.06f;else->0.14f},
    shape=shape)
+  val secondary by IslandStore.secondary.collectAsState()
+  Row(verticalAlignment=Alignment.CenterVertically,
+   horizontalArrangement=Arrangement.spacedBy(8.dp)){
   Box(shell,contentAlignment=Alignment.Center){
    previous?.let{(old,oldExpanded,oldMinimal)->
     MorphLayer(morph,false){Content(old,oldExpanded,false,oldMinimal)}}
-   MorphLayer(morph,true){Content(displayed,shownExpanded,true,shownMinimal)}}}}
+   MorphLayer(morph,true){Content(displayed,shownExpanded,true,shownMinimal)}}
+  // Apple minimal: second activity as detached circular bubble.
+  secondary?.takeIf{!big}?.let{sec->
+   Box(Modifier.size(37.dp).clip(CircleShape).background(Color.Black)
+    .clickable(interactionSource=remember{MutableInteractionSource()},
+     indication=null){IslandStore.focusNext()},
+    contentAlignment=Alignment.Center){MinimalGlyph(sec)}}}}}
 /** Apple icon/text blur morph: incoming content starts blurred,
  * slightly small and low, sharpening as it settles; outgoing blurs
  * away. Alpha/scale/offset read morph in the draw phase; blur is
@@ -193,17 +252,11 @@ import kotlin.math.roundToInt
   scaleX=sc;scaleY=sc
   translationY=if(incoming)(1f-p)*6.dp.toPx() else -p*4.dp.toPx()}
  if(blurDp>0.4f)m=m.blur(blurDp.dp)
- Box(m.padding(horizontal=16.dp),contentAlignment=Alignment.Center){content()}}
+ Box(m.padding(horizontal=20.dp,vertical=10.dp),contentAlignment=Alignment.Center){content()}}
 @Composable private fun Content(s:IslandState,expanded:Boolean,interactive:Boolean,minimal:Boolean=false){
  val ctx=LocalContext.current
  when(s){
-  is IslandState.Idle->Row(horizontalArrangement=Arrangement.spacedBy(30.dp),
-   verticalAlignment=Alignment.CenterVertically){
-   // Sensor dots either side of the camera hole: idle reads alive.
-   Box(Modifier.size(4.dp).clip(CircleShape)
-    .background(Color.White.copy(alpha=0.55f)))
-   Box(Modifier.size(4.dp).clip(CircleShape)
-    .background(Color(0xFF64D2FF).copy(alpha=0.8f)))}
+  is IslandState.Idle->Unit // pure black, camera alone (Apple idle)
   is IslandState.Media->if(minimal)Art(s.art,24.dp)
    else if(expanded)MediaExpanded(s,interactive) else Row(
    Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,
@@ -219,24 +272,54 @@ import kotlin.math.roundToInt
      Text(s.title,color=Color.White,fontSize=15.sp,fontWeight=FontWeight.SemiBold,
       maxLines=1,overflow=TextOverflow.Ellipsis)
      if(s.text.isNotBlank())Text(s.text,color=Color.White.copy(alpha=0.6f),fontSize=13.sp,
-      maxLines=if(expanded)3 else 1,overflow=TextOverflow.Ellipsis)}}
-   if(expanded&&s.pkg.isNotBlank()){Spacer(Modifier.height(10.dp))
-    GlassButton("Open app",interactive){SearchActions.launchApp(ctx,s.pkg)
-     IslandStore.state.value=IslandState.Idle}}}
+      maxLines=if(expanded)3 else 2,overflow=TextOverflow.Ellipsis)}}
+   if(expanded&&s.actions.isNotEmpty()){Spacer(Modifier.height(10.dp))
+    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+     s.actions.forEach{(label,intent)->
+      GlassButton(label,interactive){try{intent.send()}catch(e:Exception){}
+       IslandStore.dismissTransient(s)}}}}}
+  is IslandState.Live->if(expanded)Column(Modifier.fillMaxWidth()){
+    Row(verticalAlignment=Alignment.CenterVertically){AppIcon(s.pkg)
+     Spacer(Modifier.width(10.dp));Column(Modifier.weight(1f)){
+      Text(s.title,color=Color.White,fontSize=16.sp,fontWeight=FontWeight.SemiBold,
+       maxLines=1,overflow=TextOverflow.Ellipsis)
+      if(s.text.isNotBlank())Text(s.text,color=Color.White.copy(alpha=0.6f),
+       fontSize=13.sp,maxLines=2,overflow=TextOverflow.Ellipsis)}}
+    if(s.progress>=0){Spacer(Modifier.height(10.dp))
+     Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp))
+      .background(Color.White.copy(alpha=0.22f))){
+      Box(Modifier.fillMaxWidth(s.progress/100f).height(4.dp)
+       .clip(RoundedCornerShape(2.dp)).background(Color(0xFF30D158)))}}}
+   else Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,
+    horizontalArrangement=Arrangement.SpaceBetween){AppIcon(s.pkg)
+    Text(if(s.progress>=0)"${s.progress}%" else s.text.ifBlank{s.title},
+     color=Color(0xFF30D158),fontSize=14.sp,fontWeight=FontWeight.SemiBold,
+     maxLines=1,overflow=TextOverflow.Ellipsis)}
   is IslandState.Alert->Row(Modifier.fillMaxWidth(),
    verticalAlignment=Alignment.CenterVertically,
    horizontalArrangement=Arrangement.SpaceBetween){
-   Text(s.label,color=Color.White,fontSize=15.sp,fontWeight=FontWeight.SemiBold,
-    maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.weight(1f))
+   Row(verticalAlignment=Alignment.CenterVertically,modifier=Modifier.weight(1f)){
+    if(s.icon.isNotBlank()){Text(s.icon,fontSize=17.sp);Spacer(Modifier.width(8.dp))}
+    Text(s.label,color=Color.White,fontSize=15.sp,fontWeight=FontWeight.SemiBold,
+     maxLines=1,overflow=TextOverflow.Ellipsis)}
    if(s.value.isNotBlank())Text(s.value,color=Color(0xFF30D158),fontSize=15.sp,
     fontWeight=FontWeight.SemiBold)}
-  is IslandState.Call->Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-   AppIcon(s.pkg);Spacer(Modifier.width(12.dp))
-   Column(Modifier.weight(1f)){
-    Text(s.name,color=Color.White,fontSize=17.sp,fontWeight=FontWeight.SemiBold,
-     maxLines=1,overflow=TextOverflow.Ellipsis)
-    Text("mobile · Isle",color=Color.White.copy(alpha=0.6f),fontSize=13.sp)}
-   Text("📞",fontSize=22.sp)}
+  is IslandState.Call->if(displayed.incoming)Row(Modifier.fillMaxWidth(),
+    verticalAlignment=Alignment.CenterVertically){
+    AppIcon(s.pkg);Spacer(Modifier.width(12.dp))
+    Column(Modifier.weight(1f)){
+     Text(s.name,color=Color.White,fontSize=17.sp,fontWeight=FontWeight.SemiBold,
+      maxLines=1,overflow=TextOverflow.Ellipsis)
+     Text("mobile",color=Color.White.copy(alpha=0.6f),fontSize=13.sp)}
+    CallButton("✕",Color(0xFFFF453A),interactive){
+     try{s.decline?.send()}catch(e:Exception){}}
+    Spacer(Modifier.width(14.dp))
+    CallButton("📞",Color(0xFF30D158),interactive){
+     try{s.answer?.send()}catch(e:Exception){}}}
+   else Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,
+    horizontalArrangement=Arrangement.SpaceBetween){
+    Text("📞",color=Color(0xFF30D158),fontSize=15.sp)
+    if(s.startedAtMs>0)ElapsedText(s.startedAtMs)}
   is IslandState.Assistant->Row(Modifier.fillMaxWidth(),
    verticalAlignment=Alignment.CenterVertically,
    horizontalArrangement=Arrangement.SpaceBetween){
@@ -246,6 +329,24 @@ import kotlin.math.roundToInt
     Wave(true)}
    Text("🎙",fontSize=20.sp)}
   is IslandState.Search->SearchAskCard(interactive)}}
+@Composable private fun MinimalGlyph(s:IslandState){when(s){
+ is IslandState.Media->Art(s.art,24.dp)
+ is IslandState.Timer->CountdownText(s.endsAtMs,11.sp)
+ is IslandState.Call->Text("📞",fontSize=14.sp)
+ is IslandState.Live->AppIcon(s.pkg)
+ else->Text("•",color=Color.White,fontSize=14.sp)}}
+@Composable private fun CallButton(glyph:String,bg:Color,interactive:Boolean,onClick:()->Unit){
+ val haptics=LocalHapticFeedback.current
+ Box(Modifier.size(48.dp).clip(CircleShape).background(bg)
+  .clickable(interactionSource=remember{MutableInteractionSource()},indication=null,
+   enabled=interactive){haptics.performHapticFeedback(HapticFeedbackType.LongPress);onClick()},
+  contentAlignment=Alignment.Center){Text(glyph,color=Color.White,fontSize=20.sp)}}
+@Composable private fun ElapsedText(startMs:Long){
+ var now by remember{mutableLongStateOf(System.currentTimeMillis())}
+ LaunchedEffect(startMs){while(true){delay(1000);now=System.currentTimeMillis()}}
+ val sec=((now-startMs)/1000).coerceAtLeast(0)
+ Text(String.format("%d:%02d",sec/60,sec%60),color=Color(0xFF30D158),
+  fontSize=15.sp,fontWeight=FontWeight.SemiBold,fontFamily=FontFamily.Monospace)}
 @Composable private fun MediaExpanded(s:IslandState.Media,interactive:Boolean){
  var tick by remember(s.title,s.positionMs){mutableLongStateOf(0L)}
  LaunchedEffect(s.title,s.playing,s.positionMs){tick=0L
@@ -315,10 +416,15 @@ private fun fmtMs(ms:Long):String{val sec=ms/1000
  Column(Modifier.fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally){
   Text(s.label,color=Color.White.copy(alpha=0.6f),fontSize=13.sp)
   CountdownText(s.endsAtMs,40.sp);Spacer(Modifier.height(8.dp))
-  GlassButton("Open Clock",interactive){
+  Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+   s.pauseAction?.let{pi->GlassButton("Pause",interactive){
+    try{pi.send()}catch(e:Exception){}}}
+   s.cancelAction?.let{pi->GlassButton("Cancel",interactive){
+    try{pi.send()}catch(e:Exception){};IslandStore.removeActivity("timer")}}
+   GlassButton("Open Clock",interactive){
    try{ctx.startActivity(Intent(AlarmClock.ACTION_SHOW_TIMERS)
     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))}catch(e:Exception){}
-   IslandStore.expanded.value=false}}}
+   IslandStore.expanded.value=false}}}}
 @Composable private fun Art(b:Bitmap?,size:Dp){
  val r=if(size>30.dp)12.dp else 6.dp
  if(b!=null)Image(b.asImageBitmap(),null,Modifier.size(size).clip(RoundedCornerShape(r)),
@@ -367,7 +473,7 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
  var apps by remember{mutableStateOf<List<Pair<String,String>>>(emptyList())}
  LaunchedEffect(query){if(query.isNotBlank()&&apps.isEmpty())
   apps=withContext(Dispatchers.IO){SearchActions.installedApps(ctx)}}
- fun dismiss(){IslandStore.state.value=IslandState.Idle}
+ fun dismiss(){IslandStore.dismissTransient()}
  Column(Modifier.fillMaxSize().padding(top=30.dp,bottom=14.dp)){
   Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
    Box(Modifier.weight(1f)){

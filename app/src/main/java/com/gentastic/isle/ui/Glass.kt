@@ -115,8 +115,8 @@ half4 main(float2 coord){
     backdrop(baseUv + refr * 1.25).r,
     backdrop(baseUv + refr).g,
     backdrop(baseUv + refr * 0.75).b);
-  float fresnel = 0.10 + 0.90 * bend;
-  float3 rgb = body * fresnel * 0.85 + bands * tint * 0.5;
+  float fresnel = 0.02 + 0.98 * bend * bend;
+  float3 rgb = body * fresnel * 0.45 + bands * tint * 0.28;
 
   // Moving specular: light direction orbits with time; tight highlight
   // where the rim normal faces it, faint counter-highlight opposite,
@@ -135,7 +135,7 @@ half4 main(float2 coord){
   float topness = 0.5 - 0.5 * n.y;
   rgb += float3(0.55, 0.75, 1.0) * glow * (0.10 + 0.16 * topness);
   rgb += float3(smoothstep(0.55, 0.0, coord.y / size.y) * 0.05);
-  rgb += float3(0.80, 0.90, 1.0) * 0.045;
+  rgb += float3(0.80, 0.90, 1.0) * 0.012;
   // Crisp outer edge line so even the idle pill reads as glass
   // against a black camera hole / dark wallpaper.
   rgb += float3(smoothstep(1.6 * density, 0.0, abs(d + 0.6 * density)) * 0.35);

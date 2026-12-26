@@ -50,15 +50,20 @@ class MainActivity:ComponentActivity(){
    "peek"->IslandState.Peek("Isle","Island demo peek — tap to expand",packageName)
    "timer"->IslandState.Timer(System.currentTimeMillis()+15*60_000L)
    "idle"->IslandState.Idle
+   "call"->IslandState.Call("Santhi",packageName,true)
+   "live"->IslandState.Live("12 min","MG Road · 3.2 km",packageName,42)
    else->return}
   startForegroundService(Intent(this,IslandService::class.java))
   IslandStore.expanded.value=false // each demo starts compact
-  IslandStore.state.value=state
+  fun showDemo(){when(state){is IslandState.Search,Is IslandState.Peek->
+    IslandStore.showTransient(state);is IslandState.Idle->IslandStore.dismissTransient()
+   else->IslandStore.setActivity(state)}}
+  showDemo()
   // First service start races this: MediaRepo.refresh() with no live
   // session resets Media->Idle, and our own listener turns the FGS
   // notification into a Peek. Re-assert once the service has settled
   // (the peek's 4.5s dismiss only fires if it is still the state).
-  Handler(Looper.getMainLooper()).postDelayed({IslandStore.state.value=state},1200)}
+  Handler(Looper.getMainLooper()).postDelayed({showDemo()},1200)}
  // Auto-start whenever we come to foreground with permission granted
  // (covers: grant overlay in Settings -> back to Isle). No manual
  // Start tap needed; service onStartCommand re-attaches overlay.
@@ -97,7 +102,13 @@ class MainActivity:ComponentActivity(){
       update?.takeIf{Updater.isNewer(it.version,Updater.currentVersion(this@MainActivity))}
        ?.let{r->GlassCard(Modifier.fillMaxWidth()){Column{
        Text("Update available: ${r.tag}",color=Color.White,fontWeight=FontWeight.SemiBold,fontSize=17.sp)
-       Spacer(Modifier.height(8.dp));Button({tab=1}){Text("Download & install")}}}}
+       Spacer(Modifier.height(8.dp))
+       val scope=rememberCoroutineScope();var busy by remember{mutableStateOf(false)}
+       Button({if(!busy){busy=true;scope.launch{
+        val f=withContext(Dispatchers.IO){Updater.download(this@MainActivity,r){}}
+        busy=false;if(f!=null)Updater.install(this@MainActivity,f)
+        else tab=1}}},enabled=!busy){
+        Text(if(busy)"Downloading…" else "Download & install")}}}}
       when(tab){0->SettingsTab(prefs);1->UpdatesTab(prefs,update){update=it};else->AboutTab()}}}}}}}
 
  @Composable private fun ToggleRow(label:String,initial:Boolean,onChange:(Boolean)->Unit){
