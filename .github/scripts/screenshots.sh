@@ -1,0 +1,136 @@
+#!/usr/bin/env bash
+# Emulator screenshot sequence for Isle (see screenshots.yml for the
+# geometry/gesture rationale). This lives in a real script file because
+# reactivecircus/android-emulator-runner executes its inline `script:`
+# line-by-line in separate shells: multi-line constructs are syntax
+# errors there, and a single transient adb failure (device offline,
+# screencap/pull hiccup, blank first frame) killed the whole job with
+# no diagnostics. Here every adb step retries, each shot is verified
+# (and recaptured) at capture time, and a failure dumps logcat into
+# the uploaded artifact instead of just "exit code 1".
+set -u
+PKG=com.gentastic.isle
+APK=app/build/outputs/apk/debug/app-debug.apk
+mkdir -p screenshots
+
+diag() {
+  echo "--- diagnostics (logcat tail -> screenshots/logcat.txt) ---"
+  adb logcat -d -t 800 > screenshots/logcat.txt 2>&1 || true
+  adb shell dumpsys activity processes "$PKG" >> screenshots/logcat.txt 2>&1 || true
+  ls -lh screenshots/ || true
+}
+trap 'rc=$?; [ "$rc" -ne 0 ] && diag; exit "$rc"' EXIT
+
+# retry <attempts> <cmd...>: re-run a flaky adb command, waiting for
+# the device to come back between attempts.
+retry() {
+  local attempts=$1; shift
+  local i
+  for i in $(seq 1 "$attempts"); do
+    "$@" && return 0
+    echo "retry $i/$attempts failed: $*"
+    adb wait-for-device 2>/dev/null || true
+    sleep 2
+  done
+  echo "FAILED after $attempts attempts: $*"
+  return 1
+}
+
+# start_demo <tab> [demo-state]
+start_demo() {
+  local args=(am start -n "$PKG/.MainActivity"
+    --activity-clear-top --activity-single-top --ei tab "$1")
+  [ $# -ge 2 ] && args+=(--es demo "$2")
+  retry 3 adb shell "${args[@]}"
+}
+
+# shot <name>: capture + pull, verified >20KB (non-blank) at capture
+# time; recapture up to 3x so one blank/flaky frame doesn't fail CI.
+shot() {
+  local name=$1 i sz
+  for i in 1 2 3; do
+    if adb shell screencap -p "/sdcard/$name.png" \
+       && adb pull "/sdcard/$name.png" "screenshots/$name.png"; then
+      sz=$(stat -c%s "screenshots/$name.png" 2>/dev/null || echo 0)
+      echo "$name.png $sz bytes (attempt $i)"
+      [ "$sz" -gt 20000 ] && return 0
+    else
+      echo "screencap/pull failed for $name (attempt $i)"
+    fi
+    adb wait-for-device 2>/dev/null || true
+    sleep 2
+  done
+  echo "MISSING/BLANK screenshot: $name.png"
+  return 1
+}
+
+swipe() { retry 3 adb shell input swipe "$@"; }
+key()   { retry 3 adb shell input keyevent "$1"; }
+
+set -e
+retry 3 adb wait-for-device
+# wait-for-device only means adbd is up; wait for full boot before
+# installing/starting anything (install during early boot is a
+# classic source of intermittent adb failures).
+booted=""
+for i in $(seq 1 90); do
+  if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then
+    booted=1; break
+  fi
+  sleep 2
+done
+[ -n "$booted" ] || { echo "emulator never finished booting"; exit 1; }
+adb shell wm size || true
+adb shell wm density || true
+adb shell wm dismiss-keyguard || true
+retry 3 adb install -r -g "$APK"
+adb shell appops set "$PKG" SYSTEM_ALERT_WINDOW allow || true
+adb shell appops get "$PKG" SYSTEM_ALERT_WINDOW || true
+adb shell cmd notification allow_listener "$PKG/$PKG.service.IsleNotificationListener" || true
+adb shell settings put secure enabled_notification_listeners "$PKG/$PKG.service.IsleNotificationListener" || true
+adb shell settings get secure enabled_notification_listeners || true
+adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS || true
+
+start_demo 0;            sleep 4; shot 01-tab-island
+start_demo 1;            sleep 2; shot 02-tab-updates
+start_demo 2;            sleep 2; shot 03-tab-about
+start_demo 0 media;      sleep 5; shot 04-island-media
+swipe 540 110 540 110 700; sleep 2; shot 05-island-media-expanded
+start_demo 0 idle;       sleep 3
+swipe 540 110 540 110 700; sleep 2; key 111; sleep 1
+shot 06-island-search-longpress
+start_demo 0 peek;       sleep 3; shot 07-island-peek
+swipe 540 110 540 110 700; sleep 2; shot 08-island-peek-expanded
+start_demo 0 timer;      sleep 3; shot 09-island-timer
+start_demo 0 search;     sleep 3; key 111; sleep 1; shot 10-island-search
+start_demo 0 idle;       sleep 3; key 3;   sleep 2; shot 11-island-idle-home
+start_demo 0 call;       sleep 3; shot 12-island-call
+start_demo 0 live;       sleep 3; shot 13-island-live
+start_demo 0 timer;      sleep 3
+swipe 540 110 540 110 700; sleep 2; shot 14-island-timer-expanded
+start_demo 0 idle;       sleep 3
+swipe 540 110 540 260 300; sleep 2; key 111; sleep 1
+shot 15-island-search-swipedown
+start_demo 0 onboarding; sleep 3; shot 16-onboarding
+start_demo 0 idle;       sleep 2
+
+adb shell dumpsys activity services "$PKG" | grep -i islandservice || true
+ls -lh screenshots/
+for f in 01-tab-island 02-tab-updates 03-tab-about 04-island-media \
+         05-island-media-expanded 06-island-search-longpress \
+         07-island-peek 08-island-peek-expanded 09-island-timer \
+         10-island-search 11-island-idle-home 12-island-call \
+         13-island-live 14-island-timer-expanded \
+         15-island-search-swipedown 16-onboarding; do
+  sz=$(stat -c%s "screenshots/$f.png" 2>/dev/null || echo 0)
+  echo "$f.png $sz bytes"
+  [ "$sz" -gt 20000 ] || { echo "MISSING/BLANK screenshot: $f.png"; exit 1; }
+done
+# Process must still be alive at the end (a crash mid-sequence is a
+# real failure, not flake -- diag trap dumps logcat for it).
+if ! retry 3 adb shell pidof "$PKG"; then
+  echo "Isle process is dead at end of screenshot sequence"
+  exit 1
+fi
+adb shell dumpsys package "$PKG" | grep -E 'versionName|versionCode' | head -2 || true
+echo "All 16 screenshots captured and verified."
