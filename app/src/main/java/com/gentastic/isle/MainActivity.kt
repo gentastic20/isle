@@ -189,7 +189,9 @@ class MainActivity:ComponentActivity(){
     Button({progress=0f
      scope.launch{val f=withContext(Dispatchers.IO){
        Updater.download(this@MainActivity,release!!){p->scope.launch{progress=p}}}
-      progress=null;downloaded=f}},
+      progress=null;downloaded=f
+      if(f==null)Updater.installStatus.value=
+       "Download failed or APK did not verify — try again."}},
      enabled=progress==null){Text("Download ${release!!.tag}")}
    if(newer&&release!!.apkUrl==null)
     Text("Release has no APK attached yet.",color=Color.White.copy(alpha=0.75f))
@@ -200,6 +202,8 @@ class MainActivity:ComponentActivity(){
      Button({Updater.requestInstallPermission(this@MainActivity)}){
       Text("Allow Isle to install updates")}
     Button({Updater.install(this@MainActivity,f)}){Text("Install update")}}
+   Updater.installStatus.collectAsState().value?.let{msg->
+    Text(msg,color=Color.White.copy(alpha=0.85f),fontSize=14.sp)}
    ToggleRow("Auto-check on launch",prefs.autoUpdate){prefs.autoUpdate=it}
    Button({check()},enabled=!checking){
     Text(if(checking)"Checking…" else "Check for updates")}

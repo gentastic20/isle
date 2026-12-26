@@ -31,9 +31,8 @@
   <service android:name=".assistant.IsleRecognitionService" android:exported="true">
    <intent-filter><action android:name="android.speech.RecognitionService"/></intent-filter>
   </service>
-  <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.files"
-   android:exported="false" android:grantUriPermissions="true">
-   <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths"/>
-  </provider>
+  <receiver android:name=".update.InstallReceiver" android:exported="false">
+   <intent-filter><action android:name="com.gentastic.isle.INSTALL_RESULT"/></intent-filter>
+  </receiver>
  </application>
 </manifest>
