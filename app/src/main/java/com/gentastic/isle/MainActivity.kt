@@ -178,23 +178,26 @@ class MainActivity:ComponentActivity(){
      BoxWithConstraints(Modifier.fillMaxSize().layerBackdrop(backdrop)
       .clipToBounds(),contentAlignment=Alignment.TopStart){
       val pageW=maxWidth;val pageWPx=constraints.maxWidth.toFloat()
-      // requiredWidth: the row must lay out 3 pages wide inside
-      // a 1-page container (plain width would coerce to fit).
-      // TopStart is load-bearing: a centred 3-page row in a
-      // 1-page box starts one page left, shifting every tab.
-      Row(Modifier.align(Alignment.TopStart)
-       .requiredWidth(pageW*3).fillMaxHeight()
-       .offset{IntOffset(
-        -kotlin.math.round(blobPos.value*pageWPx).toInt(),0)}){
+      // Each page is placed independently at (index - pill) pages:
+      // a 3-page Row inside this 1-page box was placed one page
+      // left of where its offset said (CI screenshots: Island tab
+      // showed Updates, About showed blank), whatever alignment
+      // it was given. Per-page offsets have no such ambiguity.
+      Box(Modifier.align(Alignment.TopStart).offset{IntOffset(
+       kotlin.math.round((0f-blobPos.value)*pageWPx).toInt(),0)}){
        PageColumn(pageW,pageScrolls[0]){
         IosLargeTitle("Island")
         update?.takeIf{Updater.isNewer(it.version,
          Updater.currentVersion(this@MainActivity))}
          ?.let{r->UpdateBanner(r){tab=1}}
-        SettingsTab(prefs,active=tab==0)}
+        SettingsTab(prefs,active=tab==0)}}
+      Box(Modifier.align(Alignment.TopStart).offset{IntOffset(
+       kotlin.math.round((1f-blobPos.value)*pageWPx).toInt(),0)}){
        PageColumn(pageW,pageScrolls[1]){
         IosLargeTitle("Updates")
-        UpdatesTab(prefs,update,active=tab==1){update=it}}
+        UpdatesTab(prefs,update,active=tab==1){update=it}}}
+      Box(Modifier.align(Alignment.TopStart).offset{IntOffset(
+       kotlin.math.round((2f-blobPos.value)*pageWPx).toInt(),0)}){
        PageColumn(pageW,pageScrolls[2]){
         IosLargeTitle("About")
         AboutTab()}}}
