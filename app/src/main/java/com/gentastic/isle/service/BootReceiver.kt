@@ -5,12 +5,12 @@ import android.content.Intent
 import android.provider.Settings
 import com.gentastic.isle.data.Prefs
 /** Auto-start after reboot / app update (island was dead until the
- * Start button was tapped again). FGS-from-boot may be restricted on
- * some OEM builds -- wrapped; the notification-listener connect hook
- * is the reliable second path. */
+ * Start button was tapped again). Plain startService from a boot
+ * receiver may be background-restricted on some builds -- wrapped;
+ * the notification-listener connect hook (system rebinds it after
+ * boot) is the reliable second path. No FGS, no notification. */
 class BootReceiver:BroadcastReceiver(){
  override fun onReceive(c:Context,i:Intent){
   val p=Prefs(c)
   if(p.enabled&&Settings.canDrawOverlays(c))
-   try{c.startForegroundService(Intent(c,IslandService::class.java))}
-   catch(e:Exception){}}}
+   IslandService.start(c)}}

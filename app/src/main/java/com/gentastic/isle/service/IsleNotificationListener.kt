@@ -51,6 +51,15 @@ class IsleNotificationListener:NotificationListenerService(){
  // Rescan what's actually live every 20s; handle(initial=true)
  // never peeks, and identical activities are no-ops in the store.
  private val rescan=object:Runnable{override fun run(){
+  // No FGS notification anymore (Gen), so this rescan is also
+  // the watchdog: if an OEM killer took the plain started
+  // service while the listener (system-bound) survived, revive
+  // the island within 20s. startIfNeeded no-ops while running,
+  // and a user-disabled island is never revived.
+  val p=Prefs(this@IsleNotificationListener)
+  if(p.enabled&&android.provider.Settings.canDrawOverlays(
+   this@IsleNotificationListener))
+   IslandService.startIfNeeded(this@IsleNotificationListener)
   scanActive();handler.postDelayed(this,20_000)}}
  private fun scanActive(){
   val act=try{activeNotifications}catch(e:Exception){null}?:return
@@ -70,8 +79,7 @@ class IsleNotificationListener:NotificationListenerService(){
   handler.removeCallbacks(rescan);handler.postDelayed(rescan,20_000)
   val p=Prefs(this)
   if(p.enabled&&android.provider.Settings.canDrawOverlays(this))
-   try{startForegroundService(android.content.Intent(this,IslandService::class.java))}
-   catch(e:Exception){}}
+   IslandService.start(this)}
  override fun onListenerDisconnected(){
   handler.removeCallbacks(rescan)
   // Listener died: activities sourced from notifications are stale.

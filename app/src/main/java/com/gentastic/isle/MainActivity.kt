@@ -100,15 +100,14 @@ class MainActivity:ComponentActivity(){
    "assistant"->IslandState.Assistant("speaking","what's the weather like",
     "It's 24 degrees and clear in Durgapur, cooling to 17 tonight.",0.6f)
    else->return}
-  startForegroundService(Intent(this,IslandService::class.java))
+  IslandService.start(this)
   IslandStore.expanded.value=false // each demo starts compact
   fun showDemo(){when(state){is IslandState.Search,is IslandState.Peek,is IslandState.Assistant->
     IslandStore.showTransient(state);is IslandState.Idle->IslandStore.dismissTransient()
    else->IslandStore.setActivity(state)}}
   showDemo()
   // First service start races this: MediaRepo.refresh() with no live
-  // session resets Media->Idle, and our own listener turns the FGS
-  // notification into a Peek. Re-assert once the service has settled
+  // session resets Media->Idle. Re-assert once the service has settled
   // (the peek's 4.5s dismiss only fires if it is still the state).
   Handler(Looper.getMainLooper()).postDelayed({showDemo()},1200)}
  // Auto-start whenever we come to foreground with permission granted
@@ -117,7 +116,7 @@ class MainActivity:ComponentActivity(){
  override fun onResume(){super.onResume()
   val prefs=Prefs(this)
   if(prefs.enabled&&Settings.canDrawOverlays(this))
-   try{startForegroundService(Intent(this,IslandService::class.java))}catch(e:Exception){}}
+   IslandService.start(this)}
  override fun onCreate(b:Bundle?){super.onCreate(b);val prefs=Prefs(this)
   // First launch: ask for every required permission up front, in one
   // guided flow. Upgraders who already granted everything skip it.
@@ -291,7 +290,7 @@ class MainActivity:ComponentActivity(){
   val battOk=remember(tick){batteryOk()}
   fun finish(){prefs.onboarded=true
    if(prefs.enabled&&Settings.canDrawOverlays(this@MainActivity))
-    try{startForegroundService(Intent(this@MainActivity,IslandService::class.java))}catch(e:Exception){}
+    IslandService.start(this@MainActivity)
    done()}
   fun grantOverlay(){startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
    Uri.parse("package:$packageName")))}
@@ -364,7 +363,7 @@ class MainActivity:ComponentActivity(){
    footer="The island is flat opaque black like Apple's Dynamic Island — no rim, no boundary. Liquid glass lives in-app and on Search, no screen capture, ever."){
    IosToggleRow(IosIconKind.Island,Color(0xFF000000),"Island",null,prefs.enabled){prefs.enabled=it
     if(it&&Settings.canDrawOverlays(this@MainActivity))
-     try{startForegroundService(Intent(this@MainActivity,IslandService::class.java))}catch(e:Exception){}
+     IslandService.start(this@MainActivity)
     else if(!it)stopService(Intent(this@MainActivity,IslandService::class.java))}
    IosDivider()
    IosToggleRow(IosIconKind.Music,Ios.Pink,"Media",null,prefs.media){prefs.media=it}
@@ -429,7 +428,7 @@ class MainActivity:ComponentActivity(){
      startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))}}
    IosDivider(inset=16.dp)
    // Real restart: ACTION_RESTART makes the service tear down and
-   // rebuild the overlay (plain startForegroundService on the
+   // rebuild the overlay (plain startService on the
    // running service was a no-op -- Gen: "doesn't work"). Label
    // flips as feedback; the island also flashes a confirmation.
    var restartLabel by remember{mutableStateOf("Restart Island")}
@@ -440,8 +439,7 @@ class MainActivity:ComponentActivity(){
       Uri.parse("package:$packageName")))}
     else{
      prefs.enabled=true
-     try{startForegroundService(Intent(this@MainActivity,
-       IslandService::class.java).setAction(IslandService.ACTION_RESTART))
+     try{IslandService.start(this@MainActivity,IslandService.ACTION_RESTART)
       restartLabel="Restarted ✓"
       Handler(Looper.getMainLooper()).postDelayed(
        {restartLabel="Restart Island"},2000)}

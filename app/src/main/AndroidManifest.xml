@@ -1,7 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
  <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
- <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
- <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
  <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
  <!-- Android 16 Live Updates: lets the lockscreen island notification
       be promoted (status-bar chip + Samsung Now Bar). Non-runtime. -->
@@ -20,9 +18,11 @@
    <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
    <intent-filter><action android:name="android.intent.action.ASSIST"/><category android:name="android.intent.category.DEFAULT"/></intent-filter>
   </activity>
-  <service android:name=".service.IslandService" android:exported="false" android:foregroundServiceType="specialUse">
-   <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Dynamic island overlay"/>
-  </service>
+  <!-- Plain started service, NOT a foreground service: Gen wants
+       no persistent notification, and an FGS notification cannot
+       be hidden. Kept alive by the system-bound notification
+       listener + overlay window; listener rescan revives it. -->
+  <service android:name=".service.IslandService" android:exported="false"/>
   <service android:name=".service.IsleNotificationListener" android:exported="false"
    android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
    <intent-filter><action android:name="android.service.notification.NotificationListenerService"/></intent-filter>

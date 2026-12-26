@@ -1,7 +1,6 @@
 package com.gentastic.isle.service
 import android.app.*
 import android.content.*
-import android.content.pm.ServiceInfo
 import android.graphics.PixelFormat
 import android.hardware.camera2.*
 import android.os.*
@@ -34,7 +33,23 @@ import kotlin.math.roundToInt
  * Search-or-Ask text field gets the keyboard; outside touch
  * dismisses it. */
 class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegistryOwner{
- companion object{const val ACTION_RESTART="com.gentastic.isle.RESTART"}
+ companion object{const val ACTION_RESTART="com.gentastic.isle.RESTART"
+  // NO foreground service, NO persistent notification (Gen:
+  // "Notification showing not needed. Get rid of that."). An FGS
+  // notification cannot be hidden -- Android mandates it -- so
+  // the island is a plain started service instead. It stays
+  // alive because the system-bound notification listener holds
+  // the process at bound-foreground importance, the overlay
+  // window is attached, and START_STICKY + the listener's 20s
+  // rescan revive it if an OEM killer ever takes it. The ONLY
+  // notification Isle ever posts now is the lock-only Live
+  // Update (id 2), cancelled on unlock.
+  @Volatile var running=false
+  fun start(c:Context,action:String?=null){
+   try{c.startService(Intent(c,IslandService::class.java)
+    .apply{if(action!=null)setAction(action)})}
+   catch(e:Exception){}}
+  fun startIfNeeded(c:Context){if(!running)start(c)}}
  private val lifecycleRegistry=LifecycleRegistry(this)
  override val lifecycle get()=lifecycleRegistry
  override val viewModelStore=ViewModelStore()
@@ -106,43 +121,26 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     {IslandStore.dismissTransient(alert)},4000)}
   else if(prev==true&&!plugged&&cur is IslandState.Alert&&cur.label.contains("Charging"))
    IslandStore.dismissTransient(cur)}}
- override fun onCreate(){super.onCreate();savedStateController.performRestore(null)
+ override fun onCreate(){super.onCreate();running=true
+  savedStateController.performRestore(null)
   lifecycleRegistry.currentState=Lifecycle.State.CREATED
-  // Two notifications max, ever: the silent FGS one Android
-  // requires (id 1, MIN, secret) and -- only while locked with a
-  // live activity running -- the promoted lockscreen Live Update
-  // (id 2, LOW, silent, cancelled on unlock). The old mirror was
-  // DEFAULT importance and reposted on every activity change,
-  // lock and unlock, unlocked included: Gen's shade filled with
-  // Isle duplicates. This one is lock-only and signature-deduped.
-  // cancelAll + deleting the old channels clears stale entries
-  // from older builds; fresh channel ids because an existing
-  // channel's importance cannot be changed programmatically, and
-  // promotion forbids IMPORTANCE_MIN.
+  // ONE notification max, ever, and only while locked with a
+  // live activity running: the promoted lockscreen Live Update
+  // (id 2, LOW, silent, cancelled on unlock). Unlocked, Isle
+  // posts NOTHING -- no persistent "Isle is running" entry, no
+  // status-bar icon. cancelAll + deleting the old channels
+  // (incl. the old FGS "isle-service") clears stale entries
+  // from older builds on upgrade.
   val nm=getSystemService(NotificationManager::class.java)
   try{nm.cancelAll()}catch(e:Exception){}
   try{nm.deleteNotificationChannel("isle")}catch(e:Exception){}
   try{nm.deleteNotificationChannel("isle-live")}catch(e:Exception){}
-  nm.createNotificationChannel(NotificationChannel("isle-service",
-   "Isle",NotificationManager.IMPORTANCE_MIN).apply{
-   description="Keeps the island running";setShowBadge(false)
-   setSound(null,null);enableVibration(false)
-   lockscreenVisibility=Notification.VISIBILITY_SECRET})
+  try{nm.deleteNotificationChannel("isle-service")}catch(e:Exception){}
   nm.createNotificationChannel(NotificationChannel("isle-lock-live",
    "Lockscreen island",NotificationManager.IMPORTANCE_LOW).apply{
    description="Timer, media and live activities on the lockscreen"
    setShowBadge(false);setSound(null,null);enableVibration(false)
    lockscreenVisibility=Notification.VISIBILITY_PUBLIC})
-  val notif=NotificationCompat.Builder(this,"isle-service")
-   .setContentTitle("Isle").setContentText("Dynamic island is on")
-   .setSmallIcon(R.drawable.ic_isle_pill)
-   .setOngoing(true).setSilent(true).setOnlyAlertOnce(true)
-   .setPriority(NotificationCompat.PRIORITY_MIN)
-   .setCategory(NotificationCompat.CATEGORY_SERVICE)
-   .setVisibility(NotificationCompat.VISIBILITY_SECRET)
-   .setShowWhen(false).setLocalOnly(true).build()
-  if(Build.VERSION.SDK_INT>=34)startForeground(1,notif,ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-  else startForeground(1,notif)
   registerReceiver(battery,IntentFilter(Intent.ACTION_BATTERY_CHANGED))
   registerReceiver(systemEvents,IntentFilter().apply{
    addAction(Intent.ACTION_SCREEN_OFF);addAction(Intent.ACTION_SCREEN_ON)
@@ -441,9 +439,9 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
   * already-running service, so onStartCommand hit ensureOverlay(),
   * saw the view attached, and did nothing visible -- a wedged
   * overlay (stale params/composition/state) stayed wedged and
-  * Gen rightly reported "doesn't work". The FGS itself stays up
-  * (no notification flicker, no FGS-restart restrictions); the
-  * confirmation alert proves the new overlay is alive. */
+  * Gen rightly reported "doesn't work". The service itself
+  * stays up; the confirmation alert proves the new overlay
+  * is alive. */
  private fun restartOverlay(){
   IslandStore.dismissTransient()
   IslandStore.expanded.value=false;IslandStore.minimal.value=false
@@ -465,7 +463,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
   if(i?.action==ACTION_RESTART)restartOverlay()
   else{ensureOverlay();media?.refresh()}
   return START_STICKY}
- override fun onDestroy(){attached=false;cancelLockLive()
+ override fun onDestroy(){running=false;attached=false;cancelLockLive()
   viewModelStore.clear()
   view?.let{try{getSystemService(WindowManager::class.java).removeView(it)}catch(e:Exception){}}
   media?.stop();media=null

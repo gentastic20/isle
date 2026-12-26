@@ -13,9 +13,7 @@ class IsleSessionService:VoiceInteractionSessionService(){
   object:VoiceInteractionSession(this){
   override fun onShow(args:Bundle?,showFlags:Int){
    // Overlay must be running to draw the pill.
-   try{startForegroundService(android.content.Intent(
-    this@IsleSessionService,com.gentastic.isle.service.IslandService::class.java))}
-   catch(e:Exception){}
+   com.gentastic.isle.service.IslandService.start(this@IsleSessionService)
    AssistantEngine.start(this@IsleSessionService)}
   override fun onHide(){AssistantEngine.stop()}}}
 /** Required by the voice-interaction declaration. Isle itself never
