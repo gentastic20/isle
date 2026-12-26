@@ -165,7 +165,10 @@ import kotlin.math.sin
  val radiusState=animateDpAsState(targetRadius,spec,label="r")
  // Static target shape for the API<33 glass fallback only; the
  // real clip follows radiusState in the layer phase below.
- val shape=RoundedCornerShape(targetRadius)
+ // NOT named `shape`: a local val would shadow
+ // GraphicsLayerScope.shape, turning the graphicsLayer lambda's
+ // `shape=...` clip assignment into a val reassignment error.
+ val fallbackShape=RoundedCornerShape(targetRadius)
  // Realtime liquid glass in EVERY state (idle included) -- Gen:
  // "no actual realtime liquid glass yet" when it only ran on big
  // cards. Clock throttled to 30fps, read in draw phase only.
@@ -330,7 +333,7 @@ import kotlin.math.sin
      (displayed as? IslandState.Call)?.incoming==true->0.55f
     displayed is IslandState.Peek||displayed is IslandState.Alert->0.55f
     displayed is IslandState.Idle->0.35f;else->0.45f},
-   shape=shape)
+   shape=fallbackShape)
   // Offset by half the bubble+gap so the PRIMARY shell stays centred
   // on the camera hole; the minimal bubble detaches to its right
   // (centring the whole row shifted slots off the hole by 22.5dp).
