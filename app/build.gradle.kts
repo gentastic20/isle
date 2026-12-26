@@ -1,5 +1,5 @@
 plugins{id("com.android.application");id("org.jetbrains.kotlin.android");id("org.jetbrains.kotlin.plugin.compose")}
-android{namespace="com.gentastic.isle";compileSdk=35
+android{namespace="com.gentastic.isle";compileSdk=36
  defaultConfig{applicationId="com.gentastic.isle";minSdk=31;targetSdk=35;versionCode=23;versionName="0.12.0"}
  // Sideload signing, in priority order:
  //  1. Stable release keystore from CI secrets (ISLE_KEYSTORE_FILE etc.,
@@ -25,7 +25,7 @@ android{namespace="com.gentastic.isle";compileSdk=35
  compileOptions{sourceCompatibility=JavaVersion.VERSION_17;targetCompatibility=JavaVersion.VERSION_17}
  kotlinOptions{jvmTarget="17"}}
 dependencies{
- val bom=platform("androidx.compose:compose-bom:2024.12.01")
+ val bom=platform("androidx.compose:compose-bom:2026.02.00")
  implementation(bom);implementation("androidx.compose.ui:ui");implementation("androidx.compose.ui:ui-graphics")
  implementation("androidx.compose.material3:material3");implementation("androidx.activity:activity-compose:1.9.3")
  implementation("androidx.core:core-ktx:1.15.0");implementation("androidx.lifecycle:lifecycle-service:2.8.7")
@@ -36,6 +36,11 @@ dependencies{
  // Kyant0 Backdrop: real liquid glass (vibrancy->blur->lens refraction)
  // over our OWN recorded backdrop -- the BitChord recipe. In-app tab
  // bar + Search card. Cannot sample other apps (no library can).
- implementation("io.github.kyant0:backdrop:2.0.2")
+ // Pinned 1.0.6, NOT 2.x: backdrop 2.0.2 AAR metadata demands
+ // minCompileSdk 37.2 (+Kotlin 2.4/Compose 1.13 transitives), which
+ // failed checkDebugAarMetadata on compileSdk 35. 1.0.6 is the same
+ // drawBackdrop/lens(depthEffect) API with minCompileSdk 36, matching
+ // compileSdk 36 / Kotlin 2.3.10 / Compose BOM 2026.02.00 (ui 1.10.3).
+ implementation("io.github.kyant0:backdrop:1.0.6")
  testImplementation("junit:junit:4.13.2")
  testImplementation("org.json:json:20240303")}

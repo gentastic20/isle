@@ -21,7 +21,7 @@ jobs:
       - name: Install Android SDK packages
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0"
       # Stable signing key from repo secrets (preferred): set
       # ISLE_KEYSTORE_B64 (base64 of a .jks), ISLE_KEYSTORE_PASSWORD,
       # ISLE_KEY_ALIAS, ISLE_KEY_PASSWORD. Survives cache eviction.
@@ -54,7 +54,7 @@ jobs:
           key: isle-debug-keystore-v1
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: "8.9"
+          gradle-version: "8.14.3"
       # Tag must match the app's versionName, or the in-app updater
       # would offer a release whose APK verifyApk then rejects as
       # "not newer" (the v0.6.0 wrong-asset failure).
@@ -69,7 +69,7 @@ jobs:
       - name: Build debug + R8 release APKs
         run: |
           gradle assembleDebug assembleRelease --stacktrace
-          AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt"
+          AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt"
           "$AAPT" dump badging app/build/outputs/apk/release/app-release.apk | head -1
           ls -lh app/build/outputs/apk/debug/*.apk app/build/outputs/apk/release/*.apk
       - uses: actions/upload-artifact@v4
