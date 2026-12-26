@@ -26,9 +26,17 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
  private val savedStateController=SavedStateRegistryController.create(this)
  override val savedStateRegistry get()=savedStateController.savedStateRegistry
  private var view:ComposeView?=null
+ private var wasPlugged:Boolean?=null
  private val battery=object:BroadcastReceiver(){override fun onReceive(c:Context,i:Intent){
-  val plugged=i.getIntExtra(BatteryManager.EXTRA_PLUGGED,0)
-  if(plugged!=0)IslandStore.state.value=IslandState.Alert("⚡ Charging", i.getIntExtra(BatteryManager.EXTRA_LEVEL,-1).toString()+"%")}}
+  // BATTERY_CHANGED fires constantly: alert only on the plug-in edge, and
+  // ignore the sticky first broadcast so start-up doesn't spam "Charging".
+  val plugged=i.getIntExtra(BatteryManager.EXTRA_PLUGGED,0)!=0
+  val prev=wasPlugged; wasPlugged=plugged
+  val cur=IslandStore.state.value
+  if(prev==false&&plugged)IslandStore.state.value=
+   IslandState.Alert("⚡ Charging", i.getIntExtra(BatteryManager.EXTRA_LEVEL,-1).toString()+"%")
+  else if(prev==true&&!plugged&&cur is IslandState.Alert&&cur.label.contains("Charging"))
+   IslandStore.state.value=IslandState.Idle}}
  override fun onCreate(){super.onCreate();savedStateController.performRestore(null)
   lifecycleRegistry.currentState=Lifecycle.State.CREATED
   val ch=NotificationChannel("isle","Isle",NotificationManager.IMPORTANCE_LOW)
@@ -41,7 +49,10 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
   val cam=getSystemService(CameraManager::class.java)
   cam.registerTorchCallback(object:CameraManager.TorchCallback(){
    override fun onTorchModeChanged(id:String,enabled:Boolean){
-    IslandStore.state.value=if(enabled)IslandState.Alert("Flashlight on") else IslandState.Idle}},Handler(Looper.getMainLooper()))
+    val cur=IslandStore.state.value
+    if(enabled)IslandStore.state.value=IslandState.Alert("Flashlight on")
+    else if(cur is IslandState.Alert&&cur.label.contains("Flashlight"))
+     IslandStore.state.value=IslandState.Idle}},Handler(Looper.getMainLooper()))
   CutoutStore.info.value=CutoutProbe.probe(this); showOverlay(); lifecycleRegistry.currentState=Lifecycle.State.STARTED}
  override fun onConfigurationChanged(c:android.content.res.Configuration){super.onConfigurationChanged(c);CutoutStore.info.value=CutoutProbe.probe(this)}
  private fun showOverlay(){

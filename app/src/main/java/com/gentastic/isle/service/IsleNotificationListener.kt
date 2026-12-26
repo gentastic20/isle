@@ -1,21 +1,36 @@
 package com.gentastic.isle.service
 import android.app.Notification
+import android.os.Handler
+import android.os.Looper
 import android.service.notification.*
 import com.gentastic.isle.data.*
 class IsleNotificationListener:NotificationListenerService(){
+ private val handler=Handler(Looper.getMainLooper())
+ private var dismiss:Runnable?=null
  override fun onNotificationPosted(sbn:StatusBarNotification){
   val n=sbn.notification; val e=n.extras
   val title=e.getString(Notification.EXTRA_TITLE)?:""; val text=e.getCharSequence(Notification.EXTRA_TEXT)?.toString()?:""
   val isTimer=sbn.packageName.contains("clock",true)||title.contains("timer",true)
-  IslandStore.state.value=when{
-   n.category==Notification.CATEGORY_CALL->IslandState.Call(title.ifBlank{"Call"},sbn.packageName)
+  dismiss?.let{handler.removeCallbacks(it)}; dismiss=null
+  when{
+   n.category==Notification.CATEGORY_CALL->
+    IslandStore.state.value=IslandState.Call(title.ifBlank{"Call"},sbn.packageName)
    isTimer&&sbn.isOngoing->{
      // No EXTRA_CHRONOMETER_BASE in the SDK: chronometer base is Notification.when,
      // counting down to it when EXTRA_CHRONOMETER_COUNT_DOWN is set.
      val ends=when{
        n.`when`>System.currentTimeMillis()->n.`when`
        else->System.currentTimeMillis()+15*60*1000}
-     IslandState.Timer(ends)}
-   else->IslandState.Peek(title,text,sbn.packageName)}}
+     IslandStore.state.value=IslandState.Timer(ends)}
+   else->{
+     val peek=IslandState.Peek(title,text,sbn.packageName)
+     IslandStore.state.value=peek
+     // Transient peeks shrink back like Apple's; ongoing/live ones stay.
+     if(!sbn.isOngoing){
+      val r=Runnable{if(IslandStore.state.value==peek)IslandStore.state.value=IslandState.Idle}
+      dismiss=r; handler.postDelayed(r,4500)}}}}
  override fun onNotificationRemoved(sbn:StatusBarNotification){
-  if(IslandStore.state.value !is IslandState.Media)IslandStore.state.value=IslandState.Idle}}
+  // Only clear peek/call/timer; never stomp media or an alert.
+  val s=IslandStore.state.value
+  if(s is IslandState.Peek||s is IslandState.Call||s is IslandState.Timer)
+   IslandStore.state.value=IslandState.Idle}}

@@ -5,7 +5,8 @@ A liquid-glass dynamic island for Android — media, calls, charging, flashlight
 > Screenshots / screen recordings: coming with v0.1 test build on Galaxy S24.
 
 ## Features (MVP)
-- Overlay glass pill, spring morphs, centred on punch-hole
+- Overlay pill centred on punch-hole: under-damped spring size morphs,
+  icon+text blur crossfade between states, tap media/peeks to expand
 - Notification peeks + call state via NotificationListenerService
 - Charging / flashlight alerts
 - Settings page + About page with donate
