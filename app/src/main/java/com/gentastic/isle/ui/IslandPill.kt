@@ -79,12 +79,22 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
  LaunchedEffect(state){if(displayed::class==state::class){displayed=state
   if(state is IslandState.Media&&state.playing&&IslandStore.minimal.value)
    IslandStore.minimal.value=false}}
- LaunchedEffect(state::class,expanded,minimal){
-  val targetExpanded=expanded&&(state is IslandState.Media||
-   state is IslandState.Peek||state is IslandState.Timer||
-   state is IslandState.Live||state is IslandState.Call)
-  val targetMinimal=minimal&&!targetExpanded&&
-   (state is IslandState.Media||state is IslandState.Timer)
+ // Key the morph by the TARGET presentation, never the raw
+ // expanded/minimal flags: the effect itself normalises those
+ // flags (expanded=true on a non-expandable state -> false),
+ // and keying by the raw flags made that write cancel the
+ // effect mid-morph -- during delay(70)/animateTo -- stranding
+ // morph at ~0 with previous!=null. Incoming content then sat
+ // at alpha 0 forever inside a shell already sprung to the new
+ // size: Gen's empty wide black pill on any task on/off/touch.
+ // Normalising a flag whose target is already false does not
+ // change the target, so it no longer relaunches/cancels.
+ val targetExpanded=expanded&&(state is IslandState.Media||
+  state is IslandState.Peek||state is IslandState.Timer||
+  state is IslandState.Live||state is IslandState.Call)
+ val targetMinimal=minimal&&!targetExpanded&&
+  (state is IslandState.Media||state is IslandState.Timer)
+ LaunchedEffect(state::class,targetExpanded,targetMinimal){
   if(displayed::class==state::class&&shownExpanded==targetExpanded&&
    shownMinimal==targetMinimal){
    // Same presentation: refresh data only. Never snap morph here --
@@ -92,7 +102,13 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
    // mid-morph, and snapping would kill the running blur crossfade.
    displayed=state
    if(state is IslandState.Media&&state.playing&&minimal)
-    IslandStore.minimal.value=false}
+    IslandStore.minimal.value=false
+   // Safety net: a previous layer must never strand (see keying
+   // note above). If one is somehow still up in the same
+   // presentation, finish its morph instead of leaving the
+   // incoming layer invisible inside the resized shell.
+   if(previous!=null){morph.animateTo(1f,
+    spring(dampingRatio=0.92f,stiffness=240f));previous=null}}
   else{previous=Triple(displayed,shownExpanded,shownMinimal)
    displayed=state;shownExpanded=targetExpanded;shownMinimal=targetMinimal
    if(expanded&&!targetExpanded)IslandStore.expanded.value=false
@@ -110,14 +126,14 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
    val wasSettled=morph.value>=0.99f
    morph.snapTo((1f-morph.value).coerceIn(0f,1f))
    // iOS order of events: the SHELL spring leads. The black
-   // capsule starts stretching first (~70ms head start), only
-   // then does content cross-blur -- outgoing blurring/fading
-   // away, incoming resolving from scale 0.90 + blur + fade.
-   // Content spring is deliberately slower/softer than the
-   // shell spring (195/0.85) so the shape is already most of
-   // the way there before text/icons sharpen. Reversals skip
-   // the delay so interruption stays 1:1 with the finger.
-   if(wasSettled)delay(70)
+   // capsule starts stretching first, only then does content
+   // cross-blur -- outgoing blurring/fading away, incoming
+   // resolving from scale 0.90 + blur + fade. Head start is
+   // short (30ms): at 70ms + the incoming delay window, an
+   // idle->activity morph sat as an empty wide black capsule
+   // with nothing in it (Gen's glitch screenshot). Reversals
+   // skip the delay so interruption stays 1:1 with the finger.
+   if(wasSettled)delay(30)
    morph.animateTo(1f,spring(dampingRatio=0.92f,stiffness=240f))
    previous=null}}
  // Apple timing, Gen's rule: when the island is done -- music
@@ -652,13 +668,17 @@ private class MorphBlurCache{var step=-1;var effect:BlurEffect?=null}
   // Apple resolves content before the shell settles: outgoing is
   // gone by p=0.55, incoming smoothsteps in 0.15..0.75 -- no 50/50
   // double-exposure ghost at mid-morph.
-  // Incoming waits (delay window), then fades in smoothstep
-  // while unblurring and growing 0.90 -> 1.00 -- iOS content
-  // resolves INTO the already-moving shell, never ahead of it.
-  // Outgoing blurs, shrinks toward 0.90 and is gone by p=0.45,
-  // so there is no 50/50 double-exposure ghost at mid-morph.
-  val a=if(incoming){val t=((p-0.18f)/0.67f).coerceIn(0f,1f);t*t*(3f-2f*t)}
-   else{val t=(p/0.45f).coerceIn(0f,1f);1f-t*t*(3f-2f*t)}
+  // Incoming waits briefly, then fades in smoothstep while
+  // unblurring and growing 0.90 -> 1.00 -- iOS content resolves
+  // INTO the already-moving shell, never ahead of it. The two
+  // alpha curves OVERLAP (incoming 0.05..0.65, outgoing gone by
+  // 0.60): the old 0.18-delay / gone-by-0.45 pairing dipped
+  // both layers near zero at mid-morph, so every change flashed
+  // an empty wide black shell (Gen: "any change... touching it,
+  // it glitches like this; always has been"). Apple never lets
+  // the island go visually empty mid-transition.
+  val a=if(incoming){val t=((p-0.05f)/0.60f).coerceIn(0f,1f);t*t*(3f-2f*t)}
+   else{val t=(p/0.60f).coerceIn(0f,1f);1f-t*t*(3f-2f*t)}
   alpha=a
   val e=p*p*(3f-2f*p)
   val sc=if(incoming)0.90f+0.10f*e else 1f-0.10f*e
