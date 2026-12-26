@@ -14,6 +14,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationCompat
 import androidx.lifecycle.*
 import androidx.savedstate.*
+import com.gentastic.isle.LockPillActivity
 import com.gentastic.isle.MainActivity
 import com.gentastic.isle.R
 import com.gentastic.isle.data.*
@@ -63,15 +64,21 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
  private var lastRinger=-1
  private var blurListener:Consumer<Boolean>?=null
  private var overlayParams:WindowManager.LayoutParams?=null
- // Lockscreen presence: TYPE_APPLICATION_OVERLAY windows are hidden
- // under the keyguard by the platform -- no third-party app can draw
- // the pill over the lockscreen (only SystemUI can, which is how
- // Apple does it). The legitimate equivalent is ONE promoted Live
- // Update notification (Android 16): status-bar chip at the top +
- // Samsung Now Bar pill on lockscreen/AOD. Posted ONLY while locked
- // and ONLY for a real live activity (timer/media/live), cancelled
- // on unlock -- the old always-on mirror filled Gen's shade with
- // duplicates, this cannot: unlocked, it does not exist.
+ // Lockscreen presence, two surfaces:
+ // 1. The pill itself: TYPE_APPLICATION_OVERLAY windows layer
+ //    UNDER the keyguard, so the overlay can never show locked
+ //    (Gen S24: media Now Bar at the bottom, nothing at the top).
+ //    LockPillActivity is a transparent showWhenLocked activity
+ //    rendering the same IslandPill in a non-touchable top band
+ //    -- the alarm/call mechanism, keyguard untouched beneath.
+ //    Launched on screen-off / wake-while-locked; background
+ //    launch is exempt for SYSTEM_ALERT_WINDOW holders.
+ // 2. ONE promoted Live Update notification (Android 16):
+ //    status-bar chip + Samsung Now Bar controls on
+ //    lockscreen/AOD, carrying the pill activity as its
+ //    full-screen intent. Posted ONLY while locked and ONLY
+ //    for a real live activity (timer/media/live), cancelled
+ //    on unlock -- unlocked, neither surface exists.
  private var locked=false
  private var lastLockSig:String?=null
  // Apple transient glyphs: lock/unlock (Face ID), silent/DND, low battery.
@@ -85,12 +92,18 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
      {IslandStore.dismissTransient(a)},ms)}
    when(i.action){
     Intent.ACTION_SCREEN_OFF->{locked=true
+     // Launch the lock pill NOW, while the screen is dark
+     // (turnScreenOn=false, so it does not light back up):
+     // when Gen wakes the phone the pill is already sitting
+     // over the camera, no launch latency on the lockscreen.
+     launchLockPill()
      postLockLive(IslandStore.primary.value)
      flash(IslandState.Alert("Locked","",""),1600)}
     // Woke to the lockscreen (SCREEN_OFF may have been missed if
-    // the service started locked): keep the Live Update up.
+    // the service started locked): pill + Live Update up.
     Intent.ACTION_SCREEN_ON->if(getSystemService(KeyguardManager::class.java)
-     .isKeyguardLocked){locked=true;postLockLive(IslandStore.primary.value)}
+     .isKeyguardLocked){locked=true;launchLockPill()
+      postLockLive(IslandStore.primary.value)}
     // Unlock: media sessions and the overlay can both go stale
     // under the keyguard -- refresh media, re-attach the overlay.
     // The lockscreen Live Update goes away: the real pill is back.
@@ -180,21 +193,36 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
   // postLockLive no-ops unlocked and dedupes identical signatures,
   // so media position ticks never repost.
   locked=getSystemService(KeyguardManager::class.java).isKeyguardLocked
+  if(locked)launchLockPill()
   lifecycleScope.launch{IslandStore.primary.collect{postLockLive(it)}}
   media=MediaRepo(this).also{it.start()}
   CutoutStore.info.value=CutoutProbe.probe(this);showOverlay()
   lifecycleRegistry.currentState=Lifecycle.State.STARTED}
  override fun onConfigurationChanged(c:android.content.res.Configuration){
   super.onConfigurationChanged(c);CutoutStore.info.value=CutoutProbe.probe(this)}
+ /** Put the transparent pill activity over the keyguard.
+  * singleInstance: re-launching just brings the existing pill
+  * forward, never stacks copies. Guarded on the overlay grant
+  * (that grant IS the background-launch exemption; without it
+  * the island is off anyway) and the master toggle. */
+ private fun launchLockPill(){
+  if(!Prefs(this).enabled||
+   !android.provider.Settings.canDrawOverlays(this))return
+  try{startActivity(Intent(this,LockPillActivity::class.java)
+   .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or
+    Intent.FLAG_ACTIVITY_NO_ANIMATION))}
+  catch(e:Exception){}}
  private fun cancelLockLive(){
   lastLockSig=null
   try{getSystemService(NotificationManager::class.java).cancel(2)}
   catch(e:Exception){}}
- /** The lockscreen island. Overlay windows cannot draw over the
-  * keyguard, so while locked the primary live activity is posted
-  * as ONE promoted Live Update (Android 16): status-bar chip +
-  * Samsung Now Bar on lockscreen/AOD, prominent lockscreen card
-  * elsewhere. Eligibility (Google): ongoing, title, standard/
+ /** The lockscreen controls. The pill itself is
+  * LockPillActivity (overlay windows cannot draw over the
+  * keyguard); while locked the primary live activity is ALSO
+  * posted as ONE promoted Live Update (Android 16): status-bar
+  * chip + Samsung Now Bar on lockscreen/AOD, prominent
+  * lockscreen card elsewhere. Eligibility (Google): ongoing,
+  * title, standard/
   * BigText style, no RemoteViews, not colorized/group-summary,
   * channel above IMPORTANCE_MIN, POST_PROMOTED_NOTIFICATIONS in
   * the manifest, promotion requested via the extras key (androidx
@@ -213,7 +241,18 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
    .setOngoing(true).setSilent(true).setOnlyAlertOnce(true)
    .setPriority(NotificationCompat.PRIORITY_LOW)
    .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-   .setShowWhen(false).setLocalOnly(true)
+   .setShowWhen(false).setColorized(false).setAutoCancel(false)
+   // Full-screen intent = the canonical keyguard route: while
+   // locked/screen-off the system launches the pill activity
+   // over the lockscreen. Second route beside the direct
+   // SYSTEM_ALERT_WINDOW-exempt launch; if full-screen-intent
+   // access was never granted it is simply ignored.
+   .setFullScreenIntent(PendingIntent.getActivity(this,8,
+    Intent(this,LockPillActivity::class.java)
+     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or
+      Intent.FLAG_ACTIVITY_NO_ANIMATION),
+    PendingIntent.FLAG_IMMUTABLE or
+     PendingIntent.FLAG_UPDATE_CURRENT),true)
   var sig:String?=null;var short=""
   fun openApp(pkg:String,fallback:PendingIntent?=null){
    val i=if(pkg.isNotBlank())
@@ -223,18 +262,30 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))}
   when(primary){
    is IslandState.Timer->{
-    val remain=if(primary.paused)primary.remainingMs
-     else primary.endsAtMs-System.currentTimeMillis()
-    if(!primary.paused&&remain<=0){cancelLockLive();return}
+    // endsAtMs=0 = end unknowable (Samsung Clock bare extras).
+    // remain then reads hugely negative and the old code
+    // cancelled the Live Update outright -- Gen's lockscreen
+    // showed Samsung's media Now Bar and no timer surface at
+    // all. Unknown end still posts: title/status/actions,
+    // short text "Timer", just no chronometer.
+    val knownEnd=primary.endsAtMs>0
+    val remain=when{
+     primary.paused->primary.remainingMs
+     knownEnd->primary.endsAtMs-System.currentTimeMillis()
+     else->0L}
+    if(!primary.paused&&knownEnd&&remain<=0){cancelLockLive();return}
     sig="timer|${primary.label}|${primary.paused}|"+
      (if(primary.paused)"${primary.remainingMs/1000}"
       else "${primary.endsAtMs}")
-    short=fmt(remain)
+    short=if(knownEnd||primary.paused)fmt(remain) else "Timer"
     b.setContentTitle(primary.label.ifBlank{"Timer"})
      .setContentText(if(primary.paused)"Paused" else "Timer running")
-     .setCategory(NotificationCompat.CATEGORY_STOPWATCH)
-    if(!primary.paused)b.setWhen(primary.endsAtMs).setShowWhen(true)
-     .setUsesChronometer(true).setChronometerCountDown(true)
+     .setCategory(NotificationCompat.CATEGORY_STATUS)
+     .setStyle(NotificationCompat.BigTextStyle()
+      .bigText(if(primary.paused)"Paused" else "Timer running"))
+    if(!primary.paused&&knownEnd)
+     b.setWhen(primary.endsAtMs).setShowWhen(true)
+      .setUsesChronometer(true).setChronometerCountDown(true)
     primary.pauseAction?.let{b.addAction(
      android.R.drawable.ic_media_pause,"Pause",it)}
     primary.cancelAction?.let{b.addAction(
@@ -267,6 +318,11 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
    else->{cancelLockLive();return}}
   if(sig==lastLockSig)return
   lastLockSig=sig
+  // A new live activity while locked (timer started from the
+  // watch, track changed): make sure the pill activity is up
+  // even if the system reaped it while the screen was off.
+  // Sig-gated, so media position ticks never relaunch it.
+  launchLockPill()
   b.addExtras(Bundle().apply{
    putBoolean("android.requestPromotedOngoing",true)
    if(short.isNotBlank())
