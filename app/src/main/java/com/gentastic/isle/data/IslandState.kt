@@ -36,11 +36,6 @@ sealed interface IslandState{
   // Paused timer fallback (end unknowable): dormant like a
   // paused Timer, retires to empty after 10s.
   val paused:Boolean=false,
-  // Timer fallback (Samsung hides the countdown in RemoteViews):
-  // renders as a Timer -- orange clock + orange countdown --
-  // never as a generic green Live pill ("Tim..." truncated,
-  // Gen S24). text holds the chip countdown when known.
-  val timer:Boolean=false,
   override val key:String="live",
   // Timer fallback (end time unknowable, e.g. Samsung RemoteViews)
   // passes 80 so it still beats Media like a real Timer would --

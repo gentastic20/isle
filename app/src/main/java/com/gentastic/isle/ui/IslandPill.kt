@@ -914,11 +914,26 @@ private fun fmtMs(ms:Long):String{val sec=ms/1000
    enabled=interactive,onClick=onClick).padding(horizontal=16.dp,vertical=8.dp)){
   Text(label,color=Color.White,fontSize=14.sp,fontWeight=FontWeight.SemiBold)}}
 @Composable private fun TimerText(s:IslandState.Timer,size:TextUnit){
+ // Unknown end (Samsung RemoteViews timer, bare extras): the
+ // compact trailing slot must never show a fabricated red
+ // "0:00" -- and before the always-Timer fix this state was a
+ // generic green Live pill truncating "Timer running" to
+ // "Tim..." in the ~52dp slot (Gen S24). Orange "Timer" fits
+ // the slot whole; a scavenged/known end shows the real
+ // orange countdown below instead.
+ if((s.paused&&s.remainingMs<=0)||(!s.paused&&s.endsAtMs<=0)){
+  Text("Timer",color=if(s.paused)Color.White.copy(alpha=0.6f)
+   else Color(0xFFFF9F0A),fontSize=size,
+   fontWeight=FontWeight.SemiBold,maxLines=1,softWrap=false);return}
  if(s.paused){val rem=s.remainingMs/1000
   Text(if(rem>=3600)String.format("%d:%02d:%02d",rem/3600,rem%3600/60,rem%60)
    else String.format("%d:%02d",rem/60,rem%60),
-   color=Color.White.copy(alpha=0.6f),fontSize=size,
-   fontWeight=FontWeight.SemiBold,style=Tabular)}
+   color=Color.White.copy(alpha=0.6f),
+   // Hour format is 7 chars: shrink, never truncate/wrap in
+   // the compact slot or the 62dp minimal bubble.
+   fontSize=if(rem>=3600)size*0.8f else size,
+   fontWeight=FontWeight.SemiBold,style=Tabular,
+   maxLines=1,softWrap=false)}
  else CountdownText(s.endsAtMs,size)}
 @Composable private fun CountdownText(endsAtMs:Long,size:TextUnit){
  var now by remember{mutableLongStateOf(System.currentTimeMillis())}
@@ -929,8 +944,10 @@ private fun fmtMs(ms:Long):String{val sec=ms/1000
  val rem=((endsAtMs-now)/1000).coerceAtLeast(0)
  Text(if(rem>=3600)String.format("%d:%02d:%02d",rem/3600,rem%3600/60,rem%60)
   else String.format("%d:%02d",rem/60,rem%60),
-  color=if(rem<=10)Color(0xFFFF453A) else Color(0xFFFF9F0A),fontSize=size,
-  fontWeight=FontWeight.SemiBold,style=Tabular)}
+  color=if(rem<=10)Color(0xFFFF453A) else Color(0xFFFF9F0A),
+  fontSize=if(rem>=3600)size*0.8f else size,
+  fontWeight=FontWeight.SemiBold,style=Tabular,
+  maxLines=1,softWrap=false)}
 @Composable private fun TimerExpanded(s:IslandState.Timer,interactive:Boolean,holeGuardDp:Float=31f){
  val ctx=LocalContext.current
  Column(Modifier.fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally){
