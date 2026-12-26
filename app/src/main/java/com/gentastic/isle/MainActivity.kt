@@ -7,8 +7,13 @@ import android.os.Looper
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -18,6 +23,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.changedToUpOrCanceled
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.SpanStyle
@@ -154,10 +163,29 @@ class MainActivity:ComponentActivity(){
       when(tab){0->SettingsTab(prefs);1->UpdatesTab(prefs,update){update=it};else->AboutTab()}}
      // Floating liquid-glass tab bar, iOS 26 / BitChord recipe:
      // vibrancy + blur 8dp + lens 24/24 depthEffect, dark tint 0.40.
+     // Selection is Apple's fluid blob: ONE glass pill that springs
+     // between tabs, stretching with its own velocity (jelly squash),
+     // squishing on press, growing while scrubbed -- and it can be
+     // dragged across the bar, snapping to the nearest tab on release
+     // exactly like iOS 26. Gen: glass was great, blob was missing.
      val barShape=RoundedCornerShape(32.dp)
      val density=androidx.compose.ui.platform.LocalDensity.current
      val blurPx=with(density){8.dp.toPx()};val lensPx=with(density){24.dp.toPx()}
-     Row(Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
+     val blobLensPx=with(density){18.dp.toPx()}
+     val blobBlurPx=with(density){2.dp.toPx()}
+     val blobPos=remember{Animatable(tab.toFloat())}
+     var dragIndex by remember{mutableStateOf<Int?>(null)}
+     var pressed by remember{mutableStateOf(false)}
+     var scrubbing by remember{mutableStateOf(false)}
+     val barScope=rememberCoroutineScope()
+     val blobSpring=spring<Float>(dampingRatio=0.78f,stiffness=330f)
+     LaunchedEffect(tab){
+      if(!scrubbing)blobPos.animateTo(tab.toFloat(),blobSpring)}
+     val grow by animateFloatAsState(if(scrubbing)1.10f else 1f,
+      spring(dampingRatio=0.65f,stiffness=350f),label="blobGrow")
+     val squish by animateFloatAsState(if(pressed&&!scrubbing)0.96f else 1f,
+      spring(dampingRatio=0.60f,stiffness=500f),label="blobSquish")
+     Box(Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
       .padding(horizontal=18.dp,vertical=10.dp).fillMaxWidth().height(62.dp)
       .then(if(android.os.Build.VERSION.SDK_INT>=33)
        Modifier.drawBackdrop(backdrop=backdrop,shape={barShape},
@@ -167,24 +195,77 @@ class MainActivity:ComponentActivity(){
         onDrawSurface={drawRect(Color(0xFF121212).copy(alpha=0.40f))})
        else Modifier.clip(barShape).background(Color(0xD11C1C1E)))
       .border(0.5.dp,Color.White.copy(alpha=0.10f),barShape)
-      .padding(5.dp),
-      verticalAlignment=Alignment.CenterVertically){
-      val items=listOf(
-       Triple("Island",IosIconKind.Island,0),
-       Triple("Updates",IosIconKind.Download,1),
-       Triple("About",IosIconKind.Heart,2))
-      items.forEach{(label,kind,i)->
-       val sel=tab==i
-       Column(Modifier.weight(1f).fillMaxHeight()
-        .clip(RoundedCornerShape(27.dp))
-        .background(if(sel)Color.White.copy(alpha=0.13f) else Color.Transparent)
-        .clickable(interactionSource=remember{MutableInteractionSource()},
-         indication=null){tab=i},
-        horizontalAlignment=Alignment.CenterHorizontally,
-        verticalArrangement=Arrangement.Center){
-        IosGlyph(kind,if(sel)Ios.Blue else Ios.Secondary,Modifier.size(25.dp))
-        Text(label,color=if(sel)Ios.Blue else Ios.Secondary,fontSize=10.sp,
-         lineHeight=12.sp,letterSpacing=0.12.sp,fontWeight=FontWeight.Medium)}}}}}}}}
+      .padding(5.dp)){
+      BoxWithConstraints(Modifier.fillMaxSize()){
+       val itemW=maxWidth/3
+       val itemWPx=constraints.maxWidth/3f
+       // The blob itself: brighter glass lens over the same backdrop,
+       // so content refracts through it as it travels. Position is a
+       // layout-phase offset and stretch a draw-phase scale, both
+       // reading the Animatable directly -- no recomposition per frame.
+       val blobShape=RoundedCornerShape(27.dp)
+       Box(Modifier.width(itemW).fillMaxHeight()
+        .offset{IntOffset(
+         kotlin.math.round(blobPos.value*itemWPx).toInt(),0)}
+        .graphicsLayer{
+         val v=kotlin.math.abs(blobPos.velocity)
+         scaleX=(1f+(v*0.00045f).coerceAtMost(0.38f))*grow*squish
+         scaleY=(1f-(v*0.00012f).coerceAtMost(0.10f))*grow*squish}
+        .then(if(android.os.Build.VERSION.SDK_INT>=33)
+         Modifier.drawBackdrop(backdrop=backdrop,shape={blobShape},
+          effects={vibrancy();blur(blobBlurPx)
+           lens(blobLensPx,blobLensPx,depthEffect=true)},
+          highlight={Highlight.Default},shadow={Shadow.Default},
+          onDrawSurface={drawRect(Color.White.copy(alpha=0.14f))})
+         else Modifier.clip(blobShape)
+          .background(Color.White.copy(alpha=0.16f))
+          .border(0.5.dp,Color.White.copy(alpha=0.20f),blobShape)))
+       Row(Modifier.fillMaxSize(),
+        verticalAlignment=Alignment.CenterVertically){
+        val items=listOf(
+         Triple("Island",IosIconKind.Island,0),
+         Triple("Updates",IosIconKind.Download,1),
+         Triple("About",IosIconKind.Heart,2))
+        items.forEach{(label,kind,i)->
+         val sel=(dragIndex?:tab)==i
+         val tint by animateColorAsState(
+          if(sel)Ios.Blue else Ios.Secondary,tween(220),label="tabTint")
+         val iconScale by animateFloatAsState(if(sel)1.12f else 1f,
+          spring(dampingRatio=0.65f,stiffness=400f),label="tabIcon")
+         Column(Modifier.weight(1f).fillMaxHeight(),
+          horizontalAlignment=Alignment.CenterHorizontally,
+          verticalArrangement=Arrangement.Center){
+          IosGlyph(kind,tint,Modifier.size(25.dp).graphicsLayer{
+           scaleX=iconScale;scaleY=iconScale})
+          Text(label,color=tint,fontSize=10.sp,
+           lineHeight=12.sp,letterSpacing=0.12.sp,
+           fontWeight=FontWeight.Medium)}}}
+       // One gesture surface for the whole bar: tap selects, drag
+       // scrubs the blob under the finger (Apple behaviour), release
+       // springs it onto the nearest tab.
+       Box(Modifier.fillMaxSize().pointerInput(itemWPx){
+        awaitPointerEventScope{
+         while(true){
+          val down=awaitFirstDown();val startX=down.position.x
+          pressed=true;blobPos.stop()
+          var dragging=false
+          while(true){
+           val change=awaitPointerEvent().changes
+            .firstOrNull{it.id==down.id}?:break
+           if(change.changedToUpOrCanceled()){
+            val target=if(dragging)(dragIndex?:tab)
+             else (startX/itemWPx).toInt().coerceIn(0,2)
+            tab=target;dragIndex=null;pressed=false;scrubbing=false
+            barScope.launch{blobPos.animateTo(target.toFloat(),blobSpring)}
+            break}
+           val x=change.position.x
+           if(!dragging&&kotlin.math.abs(x-startX)>viewConfiguration.touchSlop){
+            dragging=true;scrubbing=true}
+           if(dragging){
+            change.consume()
+            val pos=(x/itemWPx-0.5f).coerceIn(0f,2f)
+            dragIndex=kotlin.math.round(pos).toInt()
+            blobPos.snapTo(pos)}}}}})}}}}}}}
 
  @Composable private fun AppIcon(size:androidx.compose.ui.unit.Dp){
   Image(painterResource(R.drawable.ic_launcher_foreground),"Isle",
