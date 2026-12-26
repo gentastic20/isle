@@ -281,20 +281,36 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
   val idleW=if(prefs.idleMode=="dynamic")124f*scale
    else{val d=(minOf(holeW,holeH)*scale).coerceIn(12f,32f)
     d+if(prefs.calibShape=="capsule")44f else 24f}
+  // Explicit Pair(...) throughout, same as IslandPill.sizeFor:
+  // `371f to if/when{...}` does not parse (a control-structure
+  // expression cannot be the right operand of an infix call).
   val (w,h)=when(s){
-   is IslandState.Idle->idleW to 37f*scale
-   is IslandState.Search->371f to 360f
+   is IslandState.Idle->Pair(idleW,37f*scale)
+   is IslandState.Search->Pair(371f,360f)
    // Must match IslandPill geometry exactly: compact slots either
    // side of the hole, expanded content below it, minimal glyph
    // in the detached bubble. This preset IS the fixed window tier.
-   is IslandState.Media->when{expanded->371f to 196f;minimal->idleW to 37f*scale;else->164f*scale to 37f*scale}
-   is IslandState.Timer->when{expanded->371f to 156f;minimal->idleW to 37f*scale;else->164f*scale to 37f*scale}
-   is IslandState.Live->if(expanded)371f to 140f else 164f*scale to 37f*scale
-   is IslandState.Call->if(s.incoming||expanded)371f to 128f else 164f*scale to 37f*scale
-   is IslandState.Assistant->371f to if(s.response.isNotBlank())200f else 150f
-   is IslandState.Peek->371f to when{!expanded->84f
-    s.actions.isNotEmpty()->176f;s.text.isBlank()->116f;else->140f}
-   is IslandState.Alert->371f to 84f}
+   is IslandState.Media->when{
+    expanded->Pair(371f,196f)
+    minimal->Pair(idleW,37f*scale)
+    else->Pair(164f*scale,37f*scale)}
+   is IslandState.Timer->when{
+    expanded->Pair(371f,156f)
+    minimal->Pair(idleW,37f*scale)
+    else->Pair(164f*scale,37f*scale)}
+   is IslandState.Live->
+    if(expanded)Pair(371f,140f) else Pair(164f*scale,37f*scale)
+   is IslandState.Call->
+    if(s.incoming||expanded)Pair(371f,128f)
+    else Pair(164f*scale,37f*scale)
+   is IslandState.Assistant->Pair(371f,
+    if(s.response.isNotBlank())200f else 150f)
+   is IslandState.Peek->Pair(371f,when{
+    !expanded->84f
+    s.actions.isNotEmpty()->176f
+    s.text.isBlank()->116f
+    else->140f})
+   is IslandState.Alert->Pair(371f,84f)}
   return minOf(w,maxW) to h}
  private fun showOverlay(){
   val wm=getSystemService(WindowManager::class.java)

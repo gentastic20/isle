@@ -143,18 +143,33 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
  // size (see MorphLayer), so content never reflows inside the
  // springing shell -- reflowing text/controls every frame was
  // the visible interaction jitter.
- fun sizeFor(s:IslandState,exp:Boolean,min:Boolean):Pair<Dp,Dp>=when(s){
-  is IslandState.Idle->idleW to pillH
-  is IslandState.Search->371.dp to 360.dp
-  is IslandState.Media->when{exp->371.dp to 196.dp;min->idleW to pillH;else->compactW to pillH}
-  is IslandState.Timer->when{exp->371.dp to 156.dp;min->idleW to pillH;else->compactW to pillH}
-  is IslandState.Live->if(exp)371.dp to 140.dp else compactW to pillH
-  is IslandState.Call->if(s.incoming||exp)371.dp to 128.dp else compactW to pillH
-  is IslandState.Assistant->371.dp to if(s.response.isNotBlank())200.dp else 150.dp
-  is IslandState.Peek->371.dp to when{!exp->84.dp
-   s.actions.isNotEmpty()->176.dp
-   s.text.isBlank()->116.dp;else->140.dp}
-  is IslandState.Alert->371.dp to 84.dp}
+ // Explicit Pair(...) throughout: `371.dp to if/when{...}` does
+ // not parse (a control-structure expression cannot be the right
+ // operand of an infix call), which broke CI.
+ fun sizeFor(s:IslandState,exp:Boolean,min:Boolean):Pair<Dp,Dp>{
+  return when(s){
+   is IslandState.Idle->Pair(idleW,pillH)
+   is IslandState.Search->Pair(371.dp,360.dp)
+   is IslandState.Media->when{
+    exp->Pair(371.dp,196.dp)
+    min->Pair(idleW,pillH)
+    else->Pair(compactW,pillH)}
+   is IslandState.Timer->when{
+    exp->Pair(371.dp,156.dp)
+    min->Pair(idleW,pillH)
+    else->Pair(compactW,pillH)}
+   is IslandState.Live->
+    if(exp)Pair(371.dp,140.dp) else Pair(compactW,pillH)
+   is IslandState.Call->
+    if(s.incoming||exp)Pair(371.dp,128.dp) else Pair(compactW,pillH)
+   is IslandState.Assistant->Pair(371.dp,
+    if(s.response.isNotBlank())200.dp else 150.dp)
+   is IslandState.Peek->Pair(371.dp,when{
+    !exp->84.dp
+    s.actions.isNotEmpty()->176.dp
+    s.text.isBlank()->116.dp
+    else->140.dp})
+   is IslandState.Alert->Pair(371.dp,84.dp)}}
  val (tw0,th)=sizeFor(displayed,shownExpanded,shownMinimal)
  val tw=minOf(tw0,maxWDp.dp)
  val big=displayed is IslandState.Search||shownExpanded||

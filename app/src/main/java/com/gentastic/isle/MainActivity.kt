@@ -24,7 +24,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.changedToUpOrCanceled
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.platform.LocalContext
@@ -251,7 +250,10 @@ class MainActivity:ComponentActivity(){
           while(true){
            val change=awaitPointerEvent().changes
             .firstOrNull{it.id==down.id}?:break
-           if(change.changedToUpOrCanceled()){
+           // No changedToUpOrCanceled() in Compose UI: an up or a
+           // cancel both arrive with pressed=false (the standard
+           // waitForUp pattern), so that is the release test.
+           if(!change.pressed){
             val target=if(dragging)(dragIndex?:tab)
              else (startX/itemWPx).toInt().coerceIn(0,2)
             tab=target;dragIndex=null;pressed=false;scrubbing=false
