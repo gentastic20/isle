@@ -8,5 +8,6 @@ sealed interface IslandState{
  data class Alert(val label:String,val value:String=""):IslandState
  data class Call(val name:String,val pkg:String=""):IslandState
  data class Timer(val endsAtMs:Long,val label:String="Timer"):IslandState
- data object Assistant:IslandState}
+ data object Assistant:IslandState
+ data object Search:IslandState}
 object IslandStore{val state=MutableStateFlow<IslandState>(IslandState.Idle)}

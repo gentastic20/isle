@@ -13,7 +13,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -53,6 +54,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.gentastic.isle.data.IslandState
+import com.gentastic.isle.data.IslandStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -68,8 +70,15 @@ import kotlinx.coroutines.withContext
  * - App icons are cached in a tiny bounded map instead of re-decoding
  *   a 96px bitmap on every state change.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun IslandPill(state: IslandState) {
+fun IslandPill(
+    state: IslandState,
+    idleMode: String = "camera",
+    holeWDp: Float = 18f,
+    holeHDp: Float = 18f,
+    calibScale: Float = 1f,
+) {
     var displayed by remember { mutableStateOf(state) }
     var previous by remember { mutableStateOf<IslandState?>(null) }
     val morph = remember { Animatable(1f) }
@@ -93,18 +102,30 @@ fun IslandPill(state: IslandState) {
     val haptics = LocalHapticFeedback.current
 
     val (tw, th) = when (displayed) {
-        is IslandState.Idle -> 18.dp to 18.dp
+        // Black in general: idle fits the camera alone, or normal Dynamic Island size.
+        is IslandState.Idle -> if (idleMode == "dynamic") 170.dp to 37.dp
+            else (holeWDp * calibScale).dp.coerceAtLeast(14.dp) to
+                (holeHDp * calibScale).dp.coerceAtLeast(14.dp)
+        is IslandState.Search -> 368.dp to 300.dp
         is IslandState.Media -> if (expanded) 320.dp to 72.dp else 150.dp to 36.dp
         is IslandState.Timer -> 150.dp to 36.dp
         is IslandState.Call -> 220.dp to 56.dp
-        is IslandState.Assistant -> 220.dp to 56.dp
+        is IslandState.Assistant -> 240.dp to 64.dp
         is IslandState.Peek -> 320.dp to if (expanded) 84.dp else 56.dp
         is IslandState.Alert -> 320.dp to 56.dp
     }
     val spec = remember { spring<Dp>(dampingRatio = 0.72f, stiffness = 520f) }
     val w by animateDpAsState(tw, spec, label = "w")
     val h by animateDpAsState(th, spec, label = "h")
-    val shape = RoundedCornerShape(50)
+    val shape = if (displayed is IslandState.Search) RoundedCornerShape(44.dp)
+        else RoundedCornerShape(50)
+    val siriTime = remember { Animatable(0f) }
+    LaunchedEffect(displayed is IslandState.Assistant) {
+        if (displayed is IslandState.Assistant) {
+            siriTime.snapTo(0f)
+            siriTime.animateTo(6.28f, tween(durationMillis = 4000, easing = FastOutSlowInEasing))
+        }
+    }
     val p = morph.value
 
     Box(
@@ -112,16 +133,35 @@ fun IslandPill(state: IslandState) {
             .width(w)
             .height(h)
             .clip(shape)
-            .background(Color.Black)
-            .border(1.dp, Color.White.copy(alpha = 0.12f), shape)
-            .clickable(
+            .background(
+                if (displayed is IslandState.Search)
+                    androidx.compose.ui.graphics.Brush.verticalGradient(
+                        listOf(Color(0xE61C1C1E), Color(0xCC2C2C2E)))
+                else androidx.compose.ui.graphics.Brush.verticalGradient(
+                    listOf(Color.Black, Color.Black))
+            )
+            .then(
+                if (displayed is IslandState.Assistant) Modifier.siriRim(siriTime.value, shape)
+                else Modifier.border(1.dp, shellRimBrush(), shape)
+            )
+            .combinedClickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
-                enabled = expandable,
-            ) {
-                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                expanded = !expanded
-            },
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    when {
+                        displayed is IslandState.Search -> IslandStore.state.value = IslandState.Idle
+                        expandable -> expanded = !expanded
+                    }
+                },
+                onLongClick = {
+                    // Long-press: Search-or-Ask glass card, iOS style.
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    IslandStore.state.value =
+                        if (displayed is IslandState.Search) IslandState.Idle
+                        else IslandState.Search
+                },
+            ),
         contentAlignment = Alignment.Center,
     ) {
         previous?.let { old ->
@@ -233,9 +273,16 @@ private fun Content(s: IslandState, expanded: Boolean) {
             )
             Text("📞", fontSize = 16.sp)
         }
-        is IslandState.Assistant -> Text(
-            "Listening…", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
-        )
+        is IslandState.Assistant -> Row(
+            Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text("✦", color = Color(0xFFBF5AF2), fontSize = 18.sp)
+            Text("Listening…", color = Color.White, fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold)
+            Text("🎙", fontSize = 16.sp)
+        }
+        is IslandState.Search -> SearchAskCard()
     }
 }
 
@@ -316,5 +363,53 @@ private fun AppIcon(pkg: String) {
         Image(current.asImageBitmap(), null, Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)))
     } else {
         Box(Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)).background(Color.DarkGray))
+    }
+}
+
+/**
+ * iOS Search-or-Ask expanded: black pill header with mic, liquid-glass
+ * card below (shortcuts row, clipboard link, suggestions). Overlay
+ * cannot capture backdrop, so glass = translucent gradient + specular
+ * rim over the black shell (see Glass.kt).
+ */
+@Composable
+private fun SearchAskCard() {
+    Column(Modifier.fillMaxSize().padding(vertical = 10.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "Search or Ask", color = Color.White.copy(alpha = 0.55f),
+                fontSize = 20.sp, modifier = Modifier.weight(1f),
+            )
+            Text("🎙", fontSize = 18.sp)
+        }
+        Spacer(Modifier.height(14.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            listOf("📷" to "Camera", "🎵" to "Music", "⏰" to "Timer", "🔦" to "Torch")
+                .forEach { (icon, label) ->
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(
+                            Modifier.size(52.dp).clip(RoundedCornerShape(14.dp))
+                                .background(Color.White.copy(alpha = 0.14f))
+                                .border(1.dp, shellRimBrush(), RoundedCornerShape(14.dp)),
+                            contentAlignment = Alignment.Center,
+                        ) { Text(icon, fontSize = 24.sp) }
+                        Text(label, color = Color.White.copy(alpha = 0.8f), fontSize = 11.sp)
+                    }
+                }
+        }
+        Spacer(Modifier.height(16.dp))
+        Text("Suggestions", color = Color.White, fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(8.dp))
+        listOf("Play something", "Set a timer", "Turn on flashlight").forEach { s ->
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("✦", color = Color(0xFF64D2FF), fontSize = 14.sp)
+                Spacer(Modifier.width(10.dp))
+                Text(s, color = Color.White.copy(alpha = 0.9f), fontSize = 15.sp)
+            }
+        }
     }
 }

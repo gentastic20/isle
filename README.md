@@ -4,7 +4,11 @@ A liquid-glass dynamic island for Android — media, calls, charging, flashlight
 
 > Screenshots / screen recordings: coming with v0.1 test build on Galaxy S24.
 
-## Features (MVP)
+## Features
+- v0.3: auto-update from GitHub Releases + Updates tab, app logo,
+  Apple-like liquid-glass app design, black camera-fit idle (or normal
+  Dynamic Island size), long-press Search-or-Ask glass card, Siri-blob
+  AGSL refraction rim on assistant state
 - Overlay pill centred on punch-hole: under-damped spring size morphs,
   icon+text blur crossfade between states, tap media/peeks to expand
 - Notification peeks + call state via NotificationListenerService
@@ -20,7 +24,7 @@ Download APK from GitHub Releases (or Actions artifact), allow install, then in 
 4. Battery: set Isle to Unrestricted (Samsung sleeping apps)
 
 ## Privacy
-On-device only. Notification content never leaves your phone.
+Notification content never leaves your phone. Only network use: checking GitHub Releases for updates (can be turned off).
 
 ## Support
 UPI: `gentastic@slc` — QR in app About page.

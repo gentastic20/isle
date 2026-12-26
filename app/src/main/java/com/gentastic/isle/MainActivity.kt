@@ -7,74 +7,169 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.unit.dp
-import com.gentastic.isle.data.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.gentastic.isle.data.*
 import com.gentastic.isle.service.IslandService
+import com.gentastic.isle.ui.GlassBackdrop
+import com.gentastic.isle.ui.GlassCard
+import com.gentastic.isle.update.ReleaseInfo
+import com.gentastic.isle.update.Updater
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+
 class MainActivity:ComponentActivity(){
  override fun onCreate(b:Bundle?){super.onCreate(b);val prefs=Prefs(this)
-  // Reliable cutout from the activity window insets; service reuses via CutoutStore.
   window.decorView.setOnApplyWindowInsetsListener{v,insets->
    CutoutStore.info.value=CutoutProbe.probe(this,insets.displayCutout);v.onApplyWindowInsets(insets)}
   setContent{MaterialTheme(colorScheme=darkColorScheme()){
    var tab by remember{mutableStateOf(0)}
-   Scaffold(bottomBar={NavigationBar{
-    NavigationBarItem(tab==0,{tab=0},{Text("Settings")},label={Text("Settings")})
-    NavigationBarItem(tab==1,{tab=1},{Text("About")},label={Text("About")})}}){pad->
-    Column(Modifier.padding(pad).padding(20.dp).verticalScroll(rememberScrollState()),
-     verticalArrangement=Arrangement.spacedBy(14.dp)){
-     Text("Isle",style=MaterialTheme.typography.headlineLarge)
-     if(tab==0){
-      var enabled by remember{mutableStateOf(prefs.enabled)}
-      var media by remember{mutableStateOf(prefs.media)}
-      var peeks by remember{mutableStateOf(prefs.peeks)}
-      var assistant by remember{mutableStateOf(prefs.assistant)}
-      Row{Text("Island enabled",Modifier.weight(1f));Switch(enabled,{enabled=it;prefs.enabled=it})}
-      Row{Text("Media",Modifier.weight(1f));Switch(media,{media=it;prefs.media=it})}
-      Row{Text("Notification peeks",Modifier.weight(1f));Switch(peeks,{peeks=it;prefs.peeks=it})}
-      Row{Text("Assistant blob (opt-in)",Modifier.weight(1f));Switch(assistant,{assistant=it;prefs.assistant=it})}
-      Button({startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-        Uri.parse("package:$packageName")))}){Text("Allow display over other apps")}
-      Button({startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))}){
-        Text("Allow notification access")}
-      Button({startForegroundService(Intent(this@MainActivity,IslandService::class.java))}){
-        Text("Start island")}
-      Text("Camera calibration",style=MaterialTheme.typography.titleLarge)
-      val cut by CutoutStore.info.collectAsState()
-      val key=cut?.let{"_${it.displayId}_${it.rotation}"}?:""
-      var cx by remember(key){mutableStateOf(prefs.calibX(key))}
-      var cy by remember(key){mutableStateOf(prefs.calibY(key))}
-      var cs by remember(key){mutableStateOf(prefs.calibScale(key))}
-      Text(cut?.let{"Detected: ${it.type} hole ${it.widthDp.toInt()}x${it.heightDp.toInt()}dp at ${it.centerXDp.toInt()},${it.centerYDp.toInt()}dp"}?:"Detecting camera…")
-      Text("Align the red circle so it disappears behind the camera; white ring just visible.")
-      Box(Modifier.fillMaxWidth().height(90.dp).background(Color(0xFF111111),RoundedCornerShape(16.dp)),
-       contentAlignment=Alignment.TopCenter){
-       Box(Modifier.padding(top=(18+cy).dp).offset(x=cx.dp)
-        .size((28*cs).dp).clip(if(prefs.calibShape=="capsule")RoundedCornerShape(50) else CircleShape)
-        .background(Color.Red).border(2.dp,Color.White,
-         if(prefs.calibShape=="capsule")RoundedCornerShape(50) else CircleShape))}
-      Text("X offset ${cx.toInt()}dp");Slider(cx,{cx=it;prefs.setCalibX(it,key)},valueRange=-24f..24f,steps=47)
-      Text("Y offset ${cy.toInt()}dp");Slider(cy,{cy=it;prefs.setCalibY(it,key)},valueRange=-24f..24f,steps=47)
-      Text("Size ${(cs*100).toInt()}%");Slider(cs,{cs=it;prefs.setCalibScale(it,key)},valueRange=0.7f..1.4f)
-      Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-       Button({prefs.calibShape=if(prefs.calibShape=="circle")"capsule" else "circle"}){Text("Shape: ${prefs.calibShape}")}
-       Button({prefs.opening=when(prefs.opening){"auto"->"left";"left"->"right";"right"->"centre";else->"auto"}}){Text("Opens: ${prefs.opening}")}}
-      Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-       Button({cx=0f;cy=0f;cs=1f;prefs.resetCalibration(key)}){Text("Auto reset")}
-       Button({prefs.calibrated=true}){Text(if(prefs.calibrated)"Calibrated ✓" else "Done")}}
-      Text("Assistant: set Isle as default assistant in system settings to replace Gemini pill with the blob. Trade-off: lose Hey Google hotword.")
-     }else{
-      Text("A liquid-glass dynamic island for Android. Media, calls, timers, live notifications — pulled from Android, presented our way. On-device only.")
-      Text("Support",style=MaterialTheme.typography.titleLarge)
-      Text("If this helped, buy me a coffee. UPI: gentastic@slc")
-      Image(painterResource(R.drawable.upi_qr),"Donate UPI QR",Modifier.size(220.dp))
-      Text("Made by Gen · gentastic20")
-     }}}}}}}
+   var update by remember{mutableStateOf<ReleaseInfo?>(null)}
+   LaunchedEffect(Unit){
+    if(prefs.autoUpdate&&System.currentTimeMillis()-prefs.lastUpdateCheck>6*3600_000L){
+     prefs.lastUpdateCheck=System.currentTimeMillis()
+     val r=withContext(Dispatchers.IO){Updater.checkLatest()}
+     if(r!=null&&Updater.isNewer(r.version,Updater.currentVersion(this@MainActivity)))update=r}}
+   GlassBackdrop(Modifier.fillMaxSize()){
+    Scaffold(containerColor=Color.Transparent,bottomBar={
+     NavigationBar(containerColor=Color(0xCC141824)){
+      listOf("Island","Updates","About").forEachIndexed{i,label->
+       NavigationBarItem(tab==i,{tab=i},{Text(listOf("◉","⬇","♥")[i])},label={Text(label)})}}}){pad->
+     Column(Modifier.padding(pad).padding(20.dp).verticalScroll(rememberScrollState()),
+      verticalArrangement=Arrangement.spacedBy(16.dp)){
+      Row(verticalAlignment=Alignment.CenterVertically){
+       Image(painterResource(R.drawable.ic_launcher_foreground),"Isle logo",
+        Modifier.size(56.dp).clip(RoundedCornerShape(16.dp)))
+       Spacer(Modifier.size(14.dp))
+       Column{Text("Isle",fontSize=30.sp,fontWeight=FontWeight.Bold,color=Color.White)
+        Text("v${Updater.currentVersion(this@MainActivity)} · liquid glass island",
+         color=Color.White.copy(alpha=0.65f),fontSize=13.sp)}}
+      update?.let{r->GlassCard(Modifier.fillMaxWidth()){Column{
+       Text("Update available: ${r.tag}",color=Color.White,fontWeight=FontWeight.SemiBold,fontSize=17.sp)
+       Spacer(Modifier.height(8.dp));Button({tab=1}){Text("View in Updates")}}}}
+      when(tab){0->SettingsTab(prefs);1->UpdatesTab(prefs);else->AboutTab()}}}}}}}
+
+ @Composable private fun ToggleRow(label:String,initial:Boolean,onChange:(Boolean)->Unit){
+  var v by remember{mutableStateOf(initial)}
+  Row(verticalAlignment=Alignment.CenterVertically){
+   Text(label,Modifier.weight(1f),color=Color.White,fontSize=16.sp)
+   Switch(v,{v=it;onChange(it)})}}
+
+ @Composable private fun SettingsTab(prefs:Prefs){
+  GlassCard(Modifier.fillMaxWidth()){Column(verticalArrangement=Arrangement.spacedBy(12.dp)){
+   ToggleRow("Island enabled",prefs.enabled){prefs.enabled=it}
+   ToggleRow("Media",prefs.media){prefs.media=it}
+   ToggleRow("Notification peeks",prefs.peeks){prefs.peeks=it}
+   ToggleRow("Assistant blob (opt-in)",prefs.assistant){prefs.assistant=it}
+   ToggleRow("Auto-check updates",prefs.autoUpdate){prefs.autoUpdate=it}}}
+  GlassCard(Modifier.fillMaxWidth()){Column(verticalArrangement=Arrangement.spacedBy(10.dp)){
+   Text("Idle size",color=Color.White,fontWeight=FontWeight.SemiBold,fontSize=17.sp)
+   var mode by remember{mutableStateOf(prefs.idleMode)}
+   Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+    Button({mode="camera";prefs.idleMode=mode},enabled=mode!="camera"){Text("Fit camera")}
+    Button({mode="dynamic";prefs.idleMode=mode},enabled=mode!="dynamic"){Text("Dynamic Island")}}
+   Text(if(mode=="camera")"Black, fits your camera alone. Grows when something happens."
+    else "Normal Dynamic Island size pill, always visible.",
+    color=Color.White.copy(alpha=0.65f),fontSize=13.sp)
+   Text("Long-press the island for Search or Ask.",
+    color=Color.White.copy(alpha=0.65f),fontSize=13.sp)}}
+  GlassCard(Modifier.fillMaxWidth()){Column(verticalArrangement=Arrangement.spacedBy(10.dp)){
+   Button({startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+     Uri.parse("package:$packageName")))}){Text("Allow display over other apps")}
+   Button({startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))}){
+     Text("Allow notification access")}
+   Button({startForegroundService(Intent(this@MainActivity,IslandService::class.java))}){
+     Text("Start island")}}}
+  CalibrationCard(prefs)
+  Text("Assistant: set Isle as default assistant in system settings to replace the Gemini pill with the blob. Trade-off: lose Hey Google hotword.",
+   color=Color.White.copy(alpha=0.65f),fontSize=13.sp)}
+
+ @Composable private fun CalibrationCard(prefs:Prefs){
+  GlassCard(Modifier.fillMaxWidth()){Column(verticalArrangement=Arrangement.spacedBy(10.dp)){
+   Text("Camera calibration",color=Color.White,fontWeight=FontWeight.SemiBold,fontSize=17.sp)
+   val cut by CutoutStore.info.collectAsState()
+   val key=cut?.let{"_${it.displayId}_${it.rotation}"}?:""
+   var cx by remember(key){mutableStateOf(prefs.calibX(key))}
+   var cy by remember(key){mutableStateOf(prefs.calibY(key))}
+   var cs by remember(key){mutableStateOf(prefs.calibScale(key))}
+   Text(cut?.let{"Detected: ${it.type} hole ${it.widthDp.toInt()}x${it.heightDp.toInt()}dp at ${it.centerXDp.toInt()},${it.centerYDp.toInt()}dp"}?:"Detecting camera…",
+    color=Color.White.copy(alpha=0.8f),fontSize=13.sp)
+   Text("Align the red circle so it disappears behind the camera; white ring just visible.",
+    color=Color.White.copy(alpha=0.65f),fontSize=13.sp)
+   Box(Modifier.fillMaxWidth().height(90.dp).background(Color(0xFF111111),RoundedCornerShape(16.dp)),
+    contentAlignment=Alignment.TopCenter){
+    Box(Modifier.padding(top=(18+cy).dp).offset(x=cx.dp).size((28*cs).dp)
+     .clip(if(prefs.calibShape=="capsule")RoundedCornerShape(50) else CircleShape)
+     .background(Color.Red).border(2.dp,Color.White,
+      if(prefs.calibShape=="capsule")RoundedCornerShape(50) else CircleShape))}
+   Text("X offset ${cx.toInt()}dp",color=Color.White)
+   Slider(cx,{cx=it;prefs.setCalibX(it,key)},valueRange=-24f..24f,steps=47)
+   Text("Y offset ${cy.toInt()}dp",color=Color.White)
+   Slider(cy,{cy=it;prefs.setCalibY(it,key)},valueRange=-24f..24f,steps=47)
+   Text("Size ${(cs*100).toInt()}%",color=Color.White)
+   Slider(cs,{cs=it;prefs.setCalibScale(it,key)},valueRange=0.7f..1.4f)
+   Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+    var shape by remember{mutableStateOf(prefs.calibShape)}
+    Button({shape=if(shape=="circle")"capsule" else "circle";prefs.calibShape=shape}){Text("Shape: $shape")}
+    var opening by remember{mutableStateOf(prefs.opening)}
+    Button({opening=when(opening){"auto"->"left";"left"->"right";"right"->"centre";else->"auto"};prefs.opening=opening}){Text("Opens: $opening")}}
+   Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+    Button({cx=0f;cy=0f;cs=1f;prefs.resetCalibration(key)}){Text("Auto reset")}
+    var done by remember{mutableStateOf(prefs.calibrated)}
+    Button({done=true;prefs.calibrated=true}){Text(if(done)"Calibrated ✓" else "Done")}}}}}
+
+ @Composable private fun UpdatesTab(prefs:Prefs){
+  val scope=rememberCoroutineScope()
+  var status by remember{mutableStateOf("You're on v${Updater.currentVersion(this)}")}
+  var release by remember{mutableStateOf<ReleaseInfo?>(null)}
+  var progress by remember{mutableStateOf<Float?>(null)}
+  var downloaded by remember{mutableStateOf<File?>(null)}
+  GlassCard(Modifier.fillMaxWidth()){Column(verticalArrangement=Arrangement.spacedBy(12.dp)){
+   Text("Updates",color=Color.White,fontWeight=FontWeight.SemiBold,fontSize=18.sp)
+   Text(status,color=Color.White.copy(alpha=0.8f),fontSize=14.sp)
+   ToggleRow("Auto-check on launch",prefs.autoUpdate){prefs.autoUpdate=it}
+   Button({status="Checking GitHub Releases…";downloaded=null
+    scope.launch{val r=withContext(Dispatchers.IO){Updater.checkLatest()}
+     prefs.lastUpdateCheck=System.currentTimeMillis();release=r
+     status=when{r==null->"No release found yet (or offline). Updates ship via GitHub Releases."
+      Updater.isNewer(r.version,Updater.currentVersion(this@MainActivity))->"Update available: ${r.tag}"
+      else->"You're up to date (${r.tag} is latest)."}}}){Text("Check for updates")}
+   release?.let{r->
+    if(r.notes.isNotBlank())Text(r.notes.take(1200),
+     color=Color.White.copy(alpha=0.75f),fontSize=13.sp)
+    val newer=Updater.isNewer(r.version,Updater.currentVersion(this@MainActivity))
+    if(newer&&r.apkUrl!=null&&downloaded==null)
+     Button({progress=0f;status="Downloading ${r.apkName}…"
+      scope.launch{val f=withContext(Dispatchers.IO){
+        Updater.download(this@MainActivity,r){p->scope.launch{progress=p}}}
+       progress=null;downloaded=f
+       status=if(f!=null)"Downloaded. Tap install." else "Download failed. Try again or grab it from GitHub."}}){
+      Text("Download ${r.tag}")}
+    if(newer&&r.apkUrl==null)Text("Release has no APK attached yet.",
+     color=Color.White.copy(alpha=0.75f))}
+   progress?.let{p->if(p>=0f)LinearProgressIndicator(progress={p},Modifier.fillMaxWidth())
+    else LinearProgressIndicator(Modifier.fillMaxWidth())}
+   downloaded?.let{f->Button({Updater.install(this@MainActivity,f)}){Text("Install update")}}
+   Button({startActivity(Intent(Intent.ACTION_VIEW,
+     Uri.parse("https://github.com/gentastic20/isle/releases")))}){Text("Open GitHub Releases")}}}}
+
+ @Composable private fun AboutTab(){
+  GlassCard(Modifier.fillMaxWidth()){Column(verticalArrangement=Arrangement.spacedBy(12.dp)){
+   Text("A liquid-glass dynamic island for Android. Media, calls, timers, live notifications — pulled from Android, presented our way. On-device only; the only network use is checking GitHub for updates.",
+    color=Color.White.copy(alpha=0.9f),fontSize=15.sp)
+   Text("Support",color=Color.White,fontWeight=FontWeight.SemiBold,fontSize=17.sp)
+   Text("If this helped, buy me a coffee. UPI: gentastic@slc",color=Color.White)
+   Image(painterResource(R.drawable.upi_qr),"Donate UPI QR",Modifier.size(220.dp))
+   Text("Made by Gen · gentastic20",color=Color.White.copy(alpha=0.65f))}}}}

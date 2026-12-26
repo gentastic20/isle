@@ -75,7 +75,13 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     val anchor=(cut?.anchorOffsetFromCenterDp?:0f)+prefs.calibX(key)
     val topPad=((cut?.centerYDp?:18f)+prefs.calibY(key)-18f).coerceAtLeast(0f)
     Box(Modifier.fillMaxWidth().padding(top=topPad.dp),contentAlignment=Alignment.TopCenter){
-     WaterDrop(s,anchor,prefs.opening){IslandPill(s)}}}}
+     WaterDrop(s,anchor,prefs.opening){
+     IslandPill(s,prefs.idleMode,cut?.widthDp?:18f,cut?.heightDp?:18f,prefs.calibScale(key))}}
+    // Grow window only for Search card; small otherwise (touch/RAM).
+    LaunchedEffect(s is IslandState.Search){
+     val h=if(s is IslandState.Search)380 else 200
+     params.height=(h*density).toInt()
+     try{wm.updateViewLayout(view,params)}catch(e:Exception){}}}}
   wm.addView(view,params)}
  override fun onDestroy(){view?.let{getSystemService(WindowManager::class.java).removeView(it)}
   unregisterReceiver(battery);lifecycleRegistry.currentState=Lifecycle.State.DESTROYED;super.onDestroy()}
