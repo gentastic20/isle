@@ -1,7 +1,12 @@
 plugins{id("com.android.application");id("org.jetbrains.kotlin.android");id("org.jetbrains.kotlin.plugin.compose")}
 android{namespace="com.gentastic.isle";compileSdk=35
- defaultConfig{applicationId="com.gentastic.isle";minSdk=31;targetSdk=35;versionCode=3;versionName="0.3.0"}
- buildTypes{release{isMinifyEnabled=true;isShrinkResources=true;proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))}}
+ defaultConfig{applicationId="com.gentastic.isle";minSdk=31;targetSdk=35;versionCode=4;versionName="0.4.0"}
+ // Sideload signing: R8 release signed with the (CI-cached) debug key so the
+ // APK is installable, small, and update-over-previous works run to run.
+ // A real release keystore in repo secrets replaces this before Play Store.
+ buildTypes{release{isMinifyEnabled=true;isShrinkResources=true
+  signingConfig=signingConfigs.getByName("debug")
+  proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))}}
  buildFeatures{compose=true}
  compileOptions{sourceCompatibility=JavaVersion.VERSION_17;targetCompatibility=JavaVersion.VERSION_17}
  kotlinOptions{jvmTarget="17"}}

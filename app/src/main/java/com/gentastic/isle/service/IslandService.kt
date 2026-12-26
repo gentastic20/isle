@@ -27,14 +27,20 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
  override val savedStateRegistry get()=savedStateController.savedStateRegistry
  private var view:ComposeView?=null
  private var wasPlugged:Boolean?=null
+ private var media:MediaRepo?=null
+ private var torchCb:CameraManager.TorchCallback?=null
  private val battery=object:BroadcastReceiver(){override fun onReceive(c:Context,i:Intent){
   // BATTERY_CHANGED fires constantly: alert only on the plug-in edge, and
   // ignore the sticky first broadcast so start-up doesn't spam "Charging".
   val plugged=i.getIntExtra(BatteryManager.EXTRA_PLUGGED,0)!=0
   val prev=wasPlugged; wasPlugged=plugged
   val cur=IslandStore.state.value
-  if(prev==false&&plugged)IslandStore.state.value=
-   IslandState.Alert("⚡ Charging", i.getIntExtra(BatteryManager.EXTRA_LEVEL,-1).toString()+"%")
+  if(prev==false&&plugged){val alert=IslandState.Alert("⚡ Charging",
+    i.getIntExtra(BatteryManager.EXTRA_LEVEL,-1).toString()+"%")
+   IslandStore.state.value=alert
+   // Apple-style transient: charging flash shrinks back after ~4s.
+   Handler(Looper.getMainLooper()).postDelayed(
+    {if(IslandStore.state.value==alert)IslandStore.state.value=IslandState.Idle},4000)}
   else if(prev==true&&!plugged&&cur is IslandState.Alert&&cur.label.contains("Charging"))
    IslandStore.state.value=IslandState.Idle}}
  override fun onCreate(){super.onCreate();savedStateController.performRestore(null)
@@ -47,12 +53,16 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
   else startForeground(1,notif)
   registerReceiver(battery,IntentFilter(Intent.ACTION_BATTERY_CHANGED))
   val cam=getSystemService(CameraManager::class.java)
-  cam.registerTorchCallback(object:CameraManager.TorchCallback(){
+  torchCb=object:CameraManager.TorchCallback(){
    override fun onTorchModeChanged(id:String,enabled:Boolean){
     val cur=IslandStore.state.value
     if(enabled)IslandStore.state.value=IslandState.Alert("Flashlight on")
     else if(cur is IslandState.Alert&&cur.label.contains("Flashlight"))
-     IslandStore.state.value=IslandState.Idle}},Handler(Looper.getMainLooper()))
+     IslandStore.state.value=IslandState.Idle}}
+  cam.registerTorchCallback(torchCb!!,Handler(Looper.getMainLooper()))
+  // Live media sessions (event-driven, no polling). Previously MediaRepo
+  // existed but was never started, so the media island could never appear.
+  media=MediaRepo(this).also{it.start()}
   CutoutStore.info.value=CutoutProbe.probe(this); showOverlay(); lifecycleRegistry.currentState=Lifecycle.State.STARTED}
  override fun onConfigurationChanged(c:android.content.res.Configuration){super.onConfigurationChanged(c);CutoutStore.info.value=CutoutProbe.probe(this)}
  private fun showOverlay(){
@@ -77,6 +87,9 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     Box(Modifier.fillMaxWidth().padding(top=topPad.dp),contentAlignment=Alignment.TopCenter){
      WaterDrop(s,anchor,prefs.opening){
      IslandPill(s,prefs.idleMode,cut?.widthDp?:18f,cut?.heightDp?:18f,prefs.calibScale(key))}}
+    // Returning to Idle (peek dismissed, alert timed out): let live media
+    // reclaim the island, Apple-style, without any polling loop.
+    LaunchedEffect(s){if(s is IslandState.Idle)media?.refresh()}
     // Grow window only for Search card; small otherwise (touch/RAM).
     LaunchedEffect(s is IslandState.Search){
      val h=if(s is IslandState.Search)380 else 200
@@ -84,5 +97,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
      try{wm.updateViewLayout(view,params)}catch(e:Exception){}}}}
   wm.addView(view,params)}
  override fun onDestroy(){view?.let{getSystemService(WindowManager::class.java).removeView(it)}
+  media?.stop();media=null
+  torchCb?.let{try{getSystemService(CameraManager::class.java).unregisterTorchCallback(it)}catch(e:Exception){}}
   unregisterReceiver(battery);lifecycleRegistry.currentState=Lifecycle.State.DESTROYED;super.onDestroy()}
  override fun onBind(i:Intent?)=null}

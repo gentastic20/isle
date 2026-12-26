@@ -218,10 +218,15 @@ private fun Content(s: IslandState, expanded: Boolean) {
         is IslandState.Timer -> {
             var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
             LaunchedEffect(s.endsAtMs) {
+                // One recomposition per displayed second, aligned to the
+                // countdown boundary; stops entirely at zero.
                 while (true) {
                     now = System.currentTimeMillis()
-                    delay(500)
+                    val left = s.endsAtMs - now
+                    if (left <= 0) break
+                    delay((left % 1000).let { if (it == 0L) 1000 else it })
                 }
+                now = System.currentTimeMillis()
             }
             val rem = ((s.endsAtMs - now) / 1000).coerceAtLeast(0)
             Row(
