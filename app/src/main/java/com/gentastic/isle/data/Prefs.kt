@@ -16,8 +16,9 @@ class Prefs(c:Context){private val p=c.getSharedPreferences("isle",0)
  var opening get()=p.getString("opening","auto")?:"auto"; set(v)=p.edit().putString("opening",v).apply()
  var idleVisibility get()=p.getString("idleVisibility","invisible")?:"invisible"; set(v)=p.edit().putString("idleVisibility",v).apply()
  var calibrated get()=p.getBoolean("calibrated",false); set(v)=p.edit().putBoolean("calibrated",v).apply()
- // Idle shell: "camera" = black, fit to camera alone; "dynamic" = normal Dynamic Island size.
- var idleMode get()=p.getString("idleMode","camera")?:"camera"; set(v)=p.edit().putString("idleMode",v).apply()
+ // Idle shell: Apple Dynamic Island size by default ("dynamic",
+ // ~124x37 black capsule); "camera" = fit to camera alone (option).
+ var idleMode get()=p.getString("idleMode","dynamic")?:"dynamic"; set(v)=p.edit().putString("idleMode",v).apply()
  var glassBlur get()=p.getBoolean("glassBlur",true); set(v)=p.edit().putBoolean("glassBlur",v).apply()
  var onboarded get()=p.getBoolean("onboarded",false); set(v)=p.edit().putBoolean("onboarded",v).apply()
  var geminiKey get()=p.getString("geminiKey","")?:""; set(v)=p.edit().putString("geminiKey",v).apply()

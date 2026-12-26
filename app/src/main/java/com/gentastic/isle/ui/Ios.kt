@@ -101,7 +101,7 @@ fun IsleWordmark(fontSize: TextUnit, color: Color = Ios.Label,
 enum class IosIconKind {
     Island, Music, Bell, Sparkle, Download, Drop, Layers, Mic, Phone,
     Install, Battery, Camera, Check, Heart, Gear, Refresh, Globe,
-    Waveform, Info, Expand, Shield, Clock, Play, Pause, Next, Prev
+    Waveform, Info, Expand, Shield, Clock, Play, Pause, Next, Prev, Close, Search
 }
 
 /** SF-symbol-style line glyph, drawn on canvas (no emoji, no font). */
@@ -314,6 +314,12 @@ fun IosGlyph(kind: IosIconKind, color: Color, modifier: Modifier = Modifier) {
                 drawPath(path, color)
                 drawRoundRect(color, p(0.18f, 0.20f), Size(w * 0.16f, h * 0.60f),
                     CornerRadius(s * 0.04f, s * 0.04f))
+            }
+            IosIconKind.Close -> {
+                line(0.28f, 0.28f, 0.72f, 0.72f); line(0.72f, 0.28f, 0.28f, 0.72f)
+            }
+            IosIconKind.Search -> {
+                circle(0.42f, 0.42f, 0.26f); line(0.62f, 0.62f, 0.84f, 0.84f)
             }
         }
     }

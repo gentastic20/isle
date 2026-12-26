@@ -384,8 +384,8 @@ class MainActivity:ComponentActivity(){
     IosSegmented(listOf("Fit Camera","Dynamic Island"),
      if(mode=="camera")0 else 1){i->
      mode=if(i==0)"camera" else "dynamic";prefs.idleMode=mode}
-    Text(if(mode=="camera")"Glass capsule hugging your camera. Grows when something happens."
-     else "Normal Dynamic Island size glass pill, always visible.",
+    Text(if(mode=="camera")"Black capsule hugging your camera. Grows when something happens."
+     else "Normal Dynamic Island size, flat black, always visible.",
      color=Ios.Secondary,fontSize=13.sp,lineHeight=18.sp)}
    IosDivider(inset=16.dp)
    IosRow(IosIconKind.Drop,Ios.Teal,"Liquid Glass",value="On")

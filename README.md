@@ -1,31 +1,26 @@
 # Isle
 
-A liquid-glass dynamic island for Android — media, calls, charging, flashlight and live notifications, growing out of your camera cutout.
+A Dynamic Island for Android — media, calls, charging, flashlight and live notifications, growing out of your camera cutout.
 
 > Screenshots / screen recordings: coming with v0.1 test build on Galaxy S24.
 
 ## Features
-- v0.8.1: opt-in **true liquid glass** — with your screen-capture
-  grant (Android asks every session), Isle refracts/frosts the real
-  backdrop behind the island and Search card via MediaProjection +
-  AGSL. Only the top strip is used, on-device only, never stored or
-  sent. Off by default; fallback is the black shell + glass rim
-- v0.5: Apple auto-collapse tiers (expanded -> compact -> minimal),
-  touch pass-through outside the island, horizontal camera-fit idle,
-  updater Download/Install always visible; tap expand/collapse and
-  tier changes blur-morph icon+text (spring cross-blur), perf pass:
-  one blur layer instead of two stacked, glass clock/shader only
-  while expanded, equalizer + morph in draw phase
-- v0.3: auto-update from GitHub Releases + Updates tab, app logo,
-  Apple-like liquid-glass app design, black camera-fit idle (or normal
-  Dynamic Island size), long-press Search-or-Ask glass card, Siri-blob
-  AGSL refraction rim on assistant state
-- Overlay pill centred on punch-hole: under-damped spring size morphs,
-  icon+text blur crossfade between states, tap media/peeks to expand
-- Notification peeks + call state via NotificationListenerService
-- Charging / flashlight alerts
-- Settings page + About page with donate
-- Assistant blob opt-in stub (VoiceInteractionService) — set Isle as default assistant to replace the Gemini pill
+- Dynamic Island, exactly Apple-shaped: flat opaque black shell in
+  every presentation (idle ~124x37, compact slots either side of the
+  camera, detached minimal bubble, expanded/banner 371 wide radius
+  44), one spring for shell geometry, icon/text blur morphs,
+  tap = open app, touch-and-hold = expand, swipe up = collapse /
+  minimal, swipe across = switch activities
+- Media (expanded Now Playing with scrubber), timer, calls, live
+  activities, notification peeks, charging/flashlight/ringer alerts
+- Lockscreen: one silent promoted Live Update while locked only;
+  unlocked Isle posts no notification at all
+- Liquid glass where Apple puts it: in-app (Kyant backdrop refraction,
+  fluid tab blob, Surface Liquid Buttons) and the Search-or-Ask card.
+  No screen capture, ever
+- Assistant: set Isle as default assistant to replace the Gemini pill
+  (device commands on-device; questions via your own free Gemini key)
+- Settings + About with donate, in-app updater from GitHub Releases
 
 ## Install
 Download APK from GitHub Releases (or Actions artifact), allow install, then in Isle:
@@ -35,7 +30,7 @@ Download APK from GitHub Releases (or Actions artifact), allow install, then in 
 4. Battery: set Isle to Unrestricted (Samsung sleeping apps)
 
 ## Privacy
-Notification content never leaves your phone. Only network use: checking GitHub Releases for updates (can be turned off). True liquid glass is opt-in and uses Android's screen-capture consent; captured frames are processed on-device for refraction only, never stored or transmitted.
+Notification content never leaves your phone. Only network use: checking GitHub Releases for updates (can be turned off). No screen capture is used.
 
 ## Support
 UPI: `gentastic@slc` — QR in app About page.

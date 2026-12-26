@@ -86,7 +86,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
    when(i.action){
     Intent.ACTION_SCREEN_OFF->{locked=true
      postLockLive(IslandStore.primary.value)
-     flash(IslandState.Alert("Locked","","🔒"),1600)}
+     flash(IslandState.Alert("Locked","",""),1600)}
     // Woke to the lockscreen (SCREEN_OFF may have been missed if
     // the service started locked): keep the Live Update up.
     Intent.ACTION_SCREEN_ON->if(getSystemService(KeyguardManager::class.java)
@@ -96,26 +96,26 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     // The lockscreen Live Update goes away: the real pill is back.
     Intent.ACTION_USER_PRESENT->{locked=false;cancelLockLive()
      media?.refresh();ensureOverlay()
-     flash(IslandState.Alert("Unlocked","","🔓"),1600)}
-    Intent.ACTION_BATTERY_LOW->flash(IslandState.Alert("Low battery","","🪫"),4000)
+     flash(IslandState.Alert("Unlocked","",""),1600)}
+    Intent.ACTION_BATTERY_LOW->flash(IslandState.Alert("Low battery","",""),4000)
     AudioManager.RINGER_MODE_CHANGED_ACTION->{
      val mode=getSystemService(AudioManager::class.java).ringerMode
      if(lastRinger!=-1&&mode!=lastRinger)flash(when(mode){
-      AudioManager.RINGER_MODE_SILENT->IslandState.Alert("Silent","","🔕")
-      AudioManager.RINGER_MODE_VIBRATE->IslandState.Alert("Vibrate","","📳")
-      else->IslandState.Alert("Ring","","🔔")})
+      AudioManager.RINGER_MODE_SILENT->IslandState.Alert("Silent","","")
+      AudioManager.RINGER_MODE_VIBRATE->IslandState.Alert("Vibrate","","")
+      else->IslandState.Alert("Ring","","")})
      lastRinger=mode}
     NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED->{
      val f=getSystemService(NotificationManager::class.java)
       .currentInterruptionFilter
      if(f!=NotificationManager.INTERRUPTION_FILTER_ALL)
-      flash(IslandState.Alert("Do Not Disturb","","🌙"))}}}}
+      flash(IslandState.Alert("Do Not Disturb","",""))}}}}
  private val battery=object:BroadcastReceiver(){override fun onReceive(c:Context,i:Intent){
   val plugged=i.getIntExtra(BatteryManager.EXTRA_PLUGGED,0)!=0
   val prev=wasPlugged;wasPlugged=plugged
   val cur=IslandStore.state.value
   if(prev==false&&plugged){val alert=IslandState.Alert("Charging",
-(i.getIntExtra(BatteryManager.EXTRA_LEVEL,0)*100/maxOf(1,i.getIntExtra(BatteryManager.EXTRA_SCALE,100))).toString()+"%","⚡")
+(i.getIntExtra(BatteryManager.EXTRA_LEVEL,0)*100/maxOf(1,i.getIntExtra(BatteryManager.EXTRA_SCALE,100))).toString()+"%","")
    IslandStore.showTransient(alert)
    Handler(Looper.getMainLooper()).postDelayed(
     {IslandStore.dismissTransient(alert)},4000)}
@@ -154,7 +154,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     TorchState.on=enabled
     val cur=IslandStore.state.value
     if(enabled&&cur !is IslandState.Search&&cur !is IslandState.Call)
-     IslandStore.showTransient(IslandState.Alert("Flashlight on","","🔦"))
+     IslandStore.showTransient(IslandState.Alert("Flashlight on","",""))
     else if(!enabled&&cur is IslandState.Alert&&cur.label.contains("Flashlight"))
      IslandStore.dismissTransient(cur)}}
   cam.registerTorchCallback(torchCb!!,Handler(Looper.getMainLooper()))
@@ -275,7 +275,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
   // EVEN SIZES, matching IslandPill exactly: one compact size
   // (164x37 scaled) for every activity, minimal = exact idle
   // size (activity detaches into the bubble, secRoom below),
-  // every expanded/banner card 368 wide. Idle height was
+  // every expanded/banner card 371 wide. Idle height was
   // unscaled here while the pill scaled it -- window tier and
   // shell disagreed whenever calibration scale != 1.
   val idleW=if(prefs.idleMode=="dynamic")124f*scale
@@ -283,18 +283,18 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     d+if(prefs.calibShape=="capsule")44f else 24f}
   val (w,h)=when(s){
    is IslandState.Idle->idleW to 37f*scale
-   is IslandState.Search->368f to 360f
+   is IslandState.Search->371f to 360f
    // Must match IslandPill geometry exactly: compact slots either
    // side of the hole, expanded content below it, minimal glyph
    // in the detached bubble. This preset IS the fixed window tier.
-   is IslandState.Media->when{expanded->368f to 196f;minimal->idleW to 37f*scale;else->164f*scale to 37f*scale}
-   is IslandState.Timer->when{expanded->368f to 156f;minimal->idleW to 37f*scale;else->164f*scale to 37f*scale}
-   is IslandState.Live->if(expanded)368f to 140f else 164f*scale to 37f*scale
-   is IslandState.Call->if(s.incoming)368f to 128f else 164f*scale to 37f*scale
-   is IslandState.Assistant->368f to if(s.response.isNotBlank())236f else 150f
-   is IslandState.Peek->368f to when{!expanded->84f
+   is IslandState.Media->when{expanded->371f to 196f;minimal->idleW to 37f*scale;else->164f*scale to 37f*scale}
+   is IslandState.Timer->when{expanded->371f to 156f;minimal->idleW to 37f*scale;else->164f*scale to 37f*scale}
+   is IslandState.Live->if(expanded)371f to 140f else 164f*scale to 37f*scale
+   is IslandState.Call->if(s.incoming||expanded)371f to 128f else 164f*scale to 37f*scale
+   is IslandState.Assistant->371f to if(s.response.isNotBlank())200f else 150f
+   is IslandState.Peek->371f to when{!expanded->84f
     s.actions.isNotEmpty()->176f;s.text.isBlank()->116f;else->140f}
-   is IslandState.Alert->368f to 52f}
+   is IslandState.Alert->371f to 84f}
   return minOf(w,maxW) to h}
  private fun showOverlay(){
   val wm=getSystemService(WindowManager::class.java)
@@ -310,7 +310,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
    return}
   val density=resources.displayMetrics.density
   val screenWDp=resources.displayMetrics.widthPixels/density
-  val maxW=minOf(368f,screenWDp-24f)
+  val maxW=minOf(371f,screenWDp-24f)
   val params=WindowManager.LayoutParams(
    (48*density).roundToInt(),(48*density).roundToInt(),
    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
@@ -363,11 +363,13 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     // expanded flag on a non-expandable state can't inflate the
     // window. Secondary bubble room only beside a compact primary.
     val effExpanded=expanded&&(s is IslandState.Media||
-     s is IslandState.Peek||s is IslandState.Timer||s is IslandState.Live)
+     s is IslandState.Peek||s is IslandState.Timer||s is IslandState.Live||
+     s is IslandState.Call)
     val effMinimal=minimal&&!effExpanded&&
      (s is IslandState.Media||s is IslandState.Timer)
     val big=s is IslandState.Search||effExpanded||s is IslandState.Peek||
-     s is IslandState.Assistant||(s as? IslandState.Call)?.incoming==true
+     s is IslandState.Assistant||s is IslandState.Alert||
+     (s as? IslandState.Call)?.incoming==true||(s is IslandState.Call&&effExpanded)
     val (presetW,presetH)=presetDp(s,effExpanded,effMinimal,prefs,
      holeW,holeH,scale,maxW)
     // Bubble room beside the shell: secondary activity, or the

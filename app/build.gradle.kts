@@ -1,12 +1,13 @@
 plugins{id("com.android.application");id("org.jetbrains.kotlin.android");id("org.jetbrains.kotlin.plugin.compose")}
 android{namespace="com.gentastic.isle";compileSdk=36
  defaultConfig{applicationId="com.gentastic.isle";minSdk=31;targetSdk=35;versionCode=24;versionName="0.12.1"}
- // Sideload signing: stable release keystore from CI secrets ONLY
- // (ISLE_KEYSTORE_FILE etc., decoded by build.yml from
- // ISLE_KEYSTORE_B64; build.yml fails closed if the secret is missing
- // and pins the cert SHA-256). The old CI-cached debug-key fallback
- // rotated on cache eviction and broke updates
- // (INSTALL_FAILED_UPDATE_INCOMPATIBLE, v0.10.2 -> v0.12.0).
+ // Sideload signing: stable release keystore from CI secrets when
+ // set (ISLE_KEYSTORE_FILE etc., decoded by build.yml from
+ // ISLE_KEYSTORE_B64, cert SHA-256 pinned in CI). Without secrets
+ // CI falls back to the cached debug keystore so releases still
+ // ship; that key can rotate on cache eviction and break updates
+ // (INSTALL_FAILED_UPDATE_INCOMPATIBLE, v0.10.2 -> v0.12.0), so
+ // the secrets remain the permanent fix.
  // Never commit a keystore: this repo is public and a committed private
  // key lets anyone sign "updates" as Isle.
  signingConfigs{create("releaseStable"){

@@ -36,7 +36,6 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -46,13 +45,16 @@ import kotlinx.coroutines.*
 import kotlin.math.abs
 import kotlin.math.sin
 
+/** Apple tabular figures: digits never shift layout per second,
+ * without the cheap monospace font. */
+private val Tabular=TextStyle(fontFeatureSettings="tnum")
 /** iOS behaviour: tap = open app, touch-and-hold = expand, swipe
  * down compact = expand / idle = Search, swipe up expanded =
  * collapse / compact media+timer = minimal / banner = dismiss,
  * swipe across = switch activities. The service owns a fixed
  * window per presentation tier; the shell springs inside it. */
-@Composable fun IslandPill(state:IslandState,idleMode:String="camera",holeWDp:Float=18f,
- holeHDp:Float=18f,calibScale:Float=1f,maxWDp:Float=368f,calibShape:String="circle",glassBlur:Boolean=true,
+@Composable fun IslandPill(state:IslandState,idleMode:String="dynamic",holeWDp:Float=18f,
+ holeHDp:Float=18f,calibScale:Float=1f,maxWDp:Float=371f,calibShape:String="circle",glassBlur:Boolean=true,
  anchorDp:Float=0f,centerYDp:Float=18f,screenWDp:Float=0f){
  var displayed by remember{mutableStateOf(state)}
  // Previous presentation kept only while a morph runs, so expand /
@@ -76,7 +78,7 @@ import kotlin.math.sin
  LaunchedEffect(state::class,expanded,minimal){
   val targetExpanded=expanded&&(state is IslandState.Media||
    state is IslandState.Peek||state is IslandState.Timer||
-   state is IslandState.Live)
+   state is IslandState.Live||state is IslandState.Call)
   val targetMinimal=minimal&&!targetExpanded&&
    (state is IslandState.Media||state is IslandState.Timer)
   if(displayed::class==state::class&&shownExpanded==targetExpanded&&
@@ -143,21 +145,22 @@ import kotlin.math.sin
  // the visible interaction jitter.
  fun sizeFor(s:IslandState,exp:Boolean,min:Boolean):Pair<Dp,Dp>=when(s){
   is IslandState.Idle->idleW to pillH
-  is IslandState.Search->368.dp to 360.dp
-  is IslandState.Media->when{exp->368.dp to 196.dp;min->idleW to pillH;else->compactW to pillH}
-  is IslandState.Timer->when{exp->368.dp to 156.dp;min->idleW to pillH;else->compactW to pillH}
-  is IslandState.Live->if(exp)368.dp to 140.dp else compactW to pillH
-  is IslandState.Call->if(s.incoming)368.dp to 128.dp else compactW to pillH
-  is IslandState.Assistant->368.dp to if(s.response.isNotBlank())236.dp else 150.dp
-  is IslandState.Peek->368.dp to when{!exp->84.dp
+  is IslandState.Search->371.dp to 360.dp
+  is IslandState.Media->when{exp->371.dp to 196.dp;min->idleW to pillH;else->compactW to pillH}
+  is IslandState.Timer->when{exp->371.dp to 156.dp;min->idleW to pillH;else->compactW to pillH}
+  is IslandState.Live->if(exp)371.dp to 140.dp else compactW to pillH
+  is IslandState.Call->if(s.incoming||exp)371.dp to 128.dp else compactW to pillH
+  is IslandState.Assistant->371.dp to if(s.response.isNotBlank())200.dp else 150.dp
+  is IslandState.Peek->371.dp to when{!exp->84.dp
    s.actions.isNotEmpty()->176.dp
    s.text.isBlank()->116.dp;else->140.dp}
-  is IslandState.Alert->368.dp to 52.dp}
+  is IslandState.Alert->371.dp to 84.dp}
  val (tw0,th)=sizeFor(displayed,shownExpanded,shownMinimal)
  val tw=minOf(tw0,maxWDp.dp)
  val big=displayed is IslandState.Search||shownExpanded||
   (displayed as? IslandState.Call)?.incoming==true||
-  displayed is IslandState.Assistant||displayed is IslandState.Peek
+  displayed is IslandState.Assistant||displayed is IslandState.Peek||
+  displayed is IslandState.Alert
  // ONE spring for width/height/radius (Apple response ~0.45s,
  // damping 0.80). Switching specs when `big` flips mid-flight
  // reset velocity and read as jitter; separate springs also let
@@ -174,9 +177,7 @@ import kotlin.math.sin
  // only -- zero recomposition -- which is where the jank/RAM went.
  val wState=animateDpAsState(tw,spec,label="w")
  val hState=animateDpAsState(th,spec,label="h")
- val targetRadius=when{
-  displayed is IslandState.Peek&&!shownExpanded->34.dp
-  big->44.dp;else->th/2}
+ val targetRadius=if(big)44.dp else th/2
  val radiusState=animateDpAsState(targetRadius,spec,label="r")
  // Static target shape for the API<33 glass fallback only; the
  // real clip follows radiusState in the layer phase below.
@@ -234,7 +235,7 @@ import kotlin.math.sin
   displayed is IslandState.Alert->IslandStore.dismissTransient()
   displayed is IslandState.Assistant->com.gentastic.isle.assistant.AssistantEngine.stop()
   displayed is IslandState.Idle->Unit // Apple: idle tap does nothing
-  IslandStore.expanded.value->Unit // controls inside handle taps
+  IslandStore.expanded.value->openApp() // Apple: tap expanded opens app; controls consume their own taps
   else->openApp()}})
  val longH by rememberUpdatedState({
   haptics.performHapticFeedback(HapticFeedbackType.LongPress);when{
@@ -477,7 +478,8 @@ private class MorphBlurCache{var step=-1;var effect:BlurEffect?=null}
  // Compact/minimal: slim padding so slots clear the hole guard;
  // big cards: roomier, content starts below the top slot row.
  val bigLayer=expanded||state is IslandState.Search||state is IslandState.Peek||
-  state is IslandState.Assistant||(state as? IslandState.Call)?.incoming==true
+  state is IslandState.Assistant||state is IslandState.Alert||
+  (state as? IslandState.Call)?.incoming==true||(state is IslandState.Call&&expanded)
  val padH=when{minimal->0.dp;bigLayer->18.dp;else->14.dp}
  val padV=when{minimal->0.dp;state is IslandState.Peek&&!expanded->6.dp;bigLayer->12.dp;else->4.dp}
  // Content measured ONCE at its final size, top-anchored and
@@ -511,7 +513,7 @@ private class MorphBlurCache{var step=-1;var effect:BlurEffect?=null}
    else if(expanded)TimerExpanded(s,interactive,holeGuardDp)
    else HoleSlots(holeGuardDp,
     {IosGlyph(IosIconKind.Clock,Color(0xFFFF9F0A),Modifier.size(17.dp))},
-    {TimerText(s,13.sp)})
+    {TimerText(s,15.sp)})
   is IslandState.Peek->Column(Modifier.fillMaxWidth()){
    // Top row slots either side of the hole; title/text below it.
    HoleSlots(holeGuardDp,{AppIcon(s.pkg)},
@@ -542,7 +544,7 @@ private class MorphBlurCache{var step=-1;var effect:BlurEffect?=null}
        .clip(RoundedCornerShape(2.dp)).background(Color(0xFF30D158)))}}}
    else HoleSlots(holeGuardDp,{AppIcon(s.pkg)},
     {Text(if(s.progress in 1..100)"${s.progress}%" else s.text.ifBlank{s.title},
-     color=Color(0xFF30D158),fontSize=14.sp,fontWeight=FontWeight.SemiBold,
+     color=Color(0xFF30D158),fontSize=15.sp,style=Tabular,fontWeight=FontWeight.SemiBold,
      maxLines=1,overflow=TextOverflow.Ellipsis)})
   is IslandState.Alert->HoleSlots(holeGuardDp,
    {Row(verticalAlignment=Alignment.CenterVertically){
@@ -556,20 +558,23 @@ private class MorphBlurCache{var step=-1;var effect:BlurEffect?=null}
       maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.weight(1f,false))}},
    {if(s.value.isNotBlank())Text(s.value,color=Color(0xFF30D158),fontSize=15.sp,
      fontWeight=FontWeight.SemiBold,maxLines=1)})
-  is IslandState.Call->if(s.incoming)Column(Modifier.fillMaxWidth()){
-    // Icon left of hole, answer/decline right of hole, name below.
-    HoleSlots(holeGuardDp,{AppIcon(s.pkg)},
-     {Row(verticalAlignment=Alignment.CenterVertically){
-       CallButton("✕",Color(0xFFFF453A),interactive){
-        try{s.decline?.send()}catch(e:Exception){}}
-       Spacer(Modifier.width(14.dp))
-       CallButton("📞",Color(0xFF30D158),interactive){
-        try{s.answer?.send()}catch(e:Exception){}}}})
-    Spacer(Modifier.height(6.dp))
-    Text(s.name,color=Color.White,fontSize=17.sp,fontWeight=FontWeight.SemiBold,
-     maxLines=1,overflow=TextOverflow.Ellipsis)
-    Text("mobile",color=Color.White.copy(alpha=0.6f),fontSize=13.sp)}
-    else HoleSlots(holeGuardDp,
+  is IslandState.Call->if(s.incoming||expanded){
+   // Apple expanded call: contact left, decline/answer circles right.
+   Column(Modifier.fillMaxWidth()){
+    Spacer(Modifier.height(10.dp))
+    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+     AppIcon(s.pkg);Spacer(Modifier.width(12.dp))
+     Column(Modifier.weight(1f)){
+      Text(s.name.ifBlank{"Call"},color=Color.White,fontSize=17.sp,
+       fontWeight=FontWeight.SemiBold,maxLines=1,overflow=TextOverflow.Ellipsis)
+      if(s.incoming)Text("mobile",color=Color.White.copy(alpha=0.6f),fontSize=13.sp)
+      else if(s.startedAtMs>0)ElapsedText(s.startedAtMs)}
+     s.decline?.let{pi->CallButton(IosIconKind.Close,Color(0xFFFF453A),interactive){
+       try{pi.send()}catch(e:Exception){}};Spacer(Modifier.width(14.dp))}
+     if(s.incoming)s.answer?.let{pi->
+      CallButton(IosIconKind.Phone,Color(0xFF30D158),interactive){
+       try{pi.send()}catch(e:Exception){}}}}}}
+   else HoleSlots(holeGuardDp,
     {IosGlyph(IosIconKind.Phone,Color(0xFF30D158),Modifier.size(16.dp))},
     {if(s.startedAtMs>0)ElapsedText(s.startedAtMs)})
   is IslandState.Assistant->Column(Modifier.fillMaxWidth(),
@@ -587,7 +592,7 @@ private class MorphBlurCache{var step=-1;var effect:BlurEffect?=null}
        maxLines=1,overflow=TextOverflow.Ellipsis)
       Spacer(Modifier.height(4.dp))}
      Text(s.response,color=Color.White,fontSize=16.sp,lineHeight=21.sp,
-      maxLines=6,overflow=TextOverflow.Ellipsis)}
+      maxLines=4,overflow=TextOverflow.Ellipsis)}
     s.phase=="thinking"->{
      Text(s.transcript.ifBlank{"Thinking…"},color=Color.White,
       fontSize=17.sp,fontWeight=FontWeight.SemiBold,maxLines=2,
@@ -614,19 +619,19 @@ private class MorphBlurCache{var step=-1;var effect:BlurEffect?=null}
  is IslandState.Call->IosGlyph(IosIconKind.Phone,Color(0xFF30D158),Modifier.size(15.dp))
  is IslandState.Live->AppIcon(s.pkg)
  else->Text("•",color=Color.White,fontSize=14.sp)}}
-@Composable private fun CallButton(glyph:String,bg:Color,interactive:Boolean,onClick:()->Unit){
+@Composable private fun CallButton(kind:IosIconKind,bg:Color,interactive:Boolean,onClick:()->Unit){
  val haptics=LocalHapticFeedback.current
  Box(Modifier.size(48.dp).clip(CircleShape).background(bg)
   .clickable(interactionSource=remember{MutableInteractionSource()},indication=null,
    enabled=interactive){haptics.performHapticFeedback(HapticFeedbackType.LongPress);onClick()},
-  contentAlignment=Alignment.Center){if(glyph=="📞")IosGlyph(IosIconKind.Phone,Color.White,Modifier.size(24.dp)) else Text(glyph,color=Color.White,fontSize=20.sp)}}
+  contentAlignment=Alignment.Center){IosGlyph(kind,Color.White,Modifier.size(24.dp))}}
 @Composable private fun ElapsedText(startMs:Long){
  var now by remember{mutableLongStateOf(System.currentTimeMillis())}
  LaunchedEffect(startMs){while(true){delay(1000);now=System.currentTimeMillis()}}
  val sec=((now-startMs)/1000).coerceAtLeast(0)
  Text(String.format("%d:%02d",sec/60,sec%60),color=Color(0xFF30D158),
-  fontSize=15.sp,fontWeight=FontWeight.SemiBold)}
-/** Apple expanded Now Playing (368x196): 56dp artwork with
+  fontSize=15.sp,fontWeight=FontWeight.SemiBold,style=Tabular)}
+/** Apple expanded Now Playing (371x196): 56dp artwork with
  * title/artist beside it and the waveform trailing, scrubber with
  * elapsed/remaining under its ends, centred transport controls.
  * The 6dp top spacer drops the title line below the camera hole's
@@ -672,9 +677,9 @@ private class MorphBlurCache{var step=-1;var effect:BlurEffect?=null}
    if(frac>0f)Box(Modifier.fillMaxWidth(frac).height(5.dp)
     .clip(RoundedCornerShape(3.dp)).background(Color.White))}
   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
-   Text(fmtMs(pos),color=Color.White.copy(alpha=0.6f),fontSize=12.sp)
+   Text(fmtMs(pos),color=Color.White.copy(alpha=0.6f),fontSize=12.sp,style=Tabular)
    Text(if(dur>0)"-"+fmtMs((dur-pos).coerceAtLeast(0)) else "",
-    color=Color.White.copy(alpha=0.6f),fontSize=12.sp)}
+    color=Color.White.copy(alpha=0.6f),fontSize=12.sp,style=Tabular)}
   Spacer(Modifier.height(8.dp))
   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.Center,
    verticalAlignment=Alignment.CenterVertically){
@@ -714,7 +719,7 @@ private fun fmtMs(ms:Long):String{val sec=ms/1000
   Text(if(rem>=3600)String.format("%d:%02d:%02d",rem/3600,rem%3600/60,rem%60)
    else String.format("%d:%02d",rem/60,rem%60),
    color=Color.White.copy(alpha=0.6f),fontSize=size,
-   fontWeight=FontWeight.SemiBold,fontFamily=FontFamily.Monospace)}
+   fontWeight=FontWeight.SemiBold,style=Tabular)}
  else CountdownText(s.endsAtMs,size)}
 @Composable private fun CountdownText(endsAtMs:Long,size:TextUnit){
  var now by remember{mutableLongStateOf(System.currentTimeMillis())}
@@ -726,7 +731,7 @@ private fun fmtMs(ms:Long):String{val sec=ms/1000
  Text(if(rem>=3600)String.format("%d:%02d:%02d",rem/3600,rem%3600/60,rem%60)
   else String.format("%d:%02d",rem/60,rem%60),
   color=if(rem<=10)Color(0xFFFF453A) else Color(0xFFFF9F0A),fontSize=size,
-  fontWeight=FontWeight.SemiBold,fontFamily=FontFamily.Monospace)}
+  fontWeight=FontWeight.SemiBold,style=Tabular)}
 @Composable private fun TimerExpanded(s:IslandState.Timer,interactive:Boolean,holeGuardDp:Float=31f){
  val ctx=LocalContext.current
  Column(Modifier.fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally){
@@ -838,28 +843,28 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
    matches.isNotEmpty()->{
     Text("Apps",color=Color.White,fontSize=15.sp,fontWeight=FontWeight.SemiBold)
     Spacer(Modifier.height(6.dp))
-    matches.forEach{(label,pkg)->SuggestionRow("▦",label,interactive){
+    matches.forEach{(label,pkg)->SuggestionRow(IosIconKind.Layers,label,interactive){
      SearchActions.launchApp(ctx,pkg);dismiss()}}}
-   query.isNotBlank()->SuggestionRow("🔍","Search web for \"$query\"",interactive){
+   query.isNotBlank()->SuggestionRow(IosIconKind.Search,"Search web for \"$query\"",interactive){
     SearchActions.openLinkOrSearch(ctx,query);dismiss()}
    else->{
     if(!clipboard.isNullOrBlank()){
      Text("On Clipboard",color=Color.White,fontSize=15.sp,fontWeight=FontWeight.SemiBold)
      Spacer(Modifier.height(6.dp))
-     SuggestionRow("🔗",clipboard.take(48),interactive){
+     SuggestionRow(IosIconKind.Globe,clipboard.take(48),interactive){
       SearchActions.openLinkOrSearch(ctx,clipboard);dismiss()}
      Spacer(Modifier.height(10.dp))}
     Text("Suggestions",color=Color.White,fontSize=15.sp,fontWeight=FontWeight.SemiBold)
     Spacer(Modifier.height(6.dp))
-    SuggestionRow("✦","Play something",interactive){SearchActions.music(ctx);dismiss()}
-    SuggestionRow("✦","Set a 5 minute timer",interactive){SearchActions.timer(ctx,5);dismiss()}
-    SuggestionRow("✦","Toggle flashlight",interactive){SearchActions.torch(ctx);dismiss()}}}}}
-@Composable private fun SuggestionRow(glyph:String,label:String,interactive:Boolean,
+    SuggestionRow(IosIconKind.Sparkle,"Play something",interactive){SearchActions.music(ctx);dismiss()}
+    SuggestionRow(IosIconKind.Sparkle,"Set a 5 minute timer",interactive){SearchActions.timer(ctx,5);dismiss()}
+    SuggestionRow(IosIconKind.Sparkle,"Toggle flashlight",interactive){SearchActions.torch(ctx);dismiss()}}}}}
+@Composable private fun SuggestionRow(kind:IosIconKind,label:String,interactive:Boolean,
  onClick:()->Unit){
  Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
   .clickable(interactionSource=remember{MutableInteractionSource()},indication=null,
    enabled=interactive,onClick=onClick).padding(vertical=8.dp,horizontal=4.dp),
   verticalAlignment=Alignment.CenterVertically){
-  Text(glyph,color=Color(0xFF64D2FF),fontSize=14.sp);Spacer(Modifier.width(10.dp))
+  IosGlyph(kind,Color(0xFF64D2FF),Modifier.size(16.dp));Spacer(Modifier.width(10.dp))
   Text(label,color=Color.White.copy(alpha=0.92f),fontSize=15.sp,maxLines=1,
    overflow=TextOverflow.Ellipsis)}}
