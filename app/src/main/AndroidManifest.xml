@@ -27,15 +27,19 @@
   </activity>
   <!-- Lockscreen pill: overlay windows layer UNDER the keyguard,
        so the pill over the lockscreen is a transparent
-       showWhenLocked activity (top band, non-touchable, keyguard
-       untouched underneath). turnScreenOn stays false: locking
+       showWhenLocked activity (compact-pill band only,
+       non-touchable so keyguard clock/widgets/shade keep every
+       touch, focusable so the back gesture finishes it and
+       reveals the plain lockscreen). turnScreenOn stays false: locking
        must never light the screen. Own task, never in recents. -->
   <activity android:name=".LockPillActivity" android:exported="false"
    android:theme="@style/Theme.Isle.Lock"
    android:showWhenLocked="true" android:turnScreenOn="false"
    android:excludeFromRecents="true" android:autoRemoveFromRecents="true"
    android:launchMode="singleInstance" android:taskAffinity=""
-   android:configChanges="orientation|screenSize|keyboardHidden"/>
+   android:enableOnBackInvokedCallback="true"
+   android:windowSoftInputMode="stateAlwaysHidden|adjustNothing"
+   android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|fontScale|uiMode|keyboardHidden"/>
   <!-- Plain started service, NOT a foreground service: Gen wants
        no persistent notification, and an FGS notification cannot
        be hidden. Kept alive by the system-bound notification

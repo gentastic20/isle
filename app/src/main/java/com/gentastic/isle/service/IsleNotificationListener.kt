@@ -38,6 +38,7 @@ import com.gentastic.isle.data.*
  */
 class IsleNotificationListener:NotificationListenerService(){
  private val handler=Handler(Looper.getMainLooper())
+ private val privacy=PrivacyMonitor(this)
  private var dismiss:Runnable?=null
  /** activity key -> sbn.key that created it (source-matched removal). */
  private val sources=mutableMapOf<String,String>()
@@ -60,6 +61,9 @@ class IsleNotificationListener:NotificationListenerService(){
   if(p.enabled&&android.provider.Settings.canDrawOverlays(
    this@IsleNotificationListener))
    IslandService.startIfNeeded(this@IsleNotificationListener)
+  // Same missed-event class for media: session callback raced, or
+  // notification access was granted after MediaRepo started.
+  MediaRepo.refreshActive()
   scanActive();handler.postDelayed(this,20_000)}}
  private fun scanActive(){
   val act=try{activeNotifications}catch(e:Exception){null}?:return
@@ -72,6 +76,7 @@ class IsleNotificationListener:NotificationListenerService(){
     IslandStore.removeActivity(key)}}}
 
  override fun onListenerConnected(){
+  privacy.start()
   // Timer/call/live started before we connected (or before an app
   // update restarted us) never re-posts: scan what's already live.
   // Activities only -- peeking the whole backlog is wrong.
@@ -81,6 +86,7 @@ class IsleNotificationListener:NotificationListenerService(){
   if(p.enabled&&android.provider.Settings.canDrawOverlays(this))
    IslandService.start(this)}
  override fun onListenerDisconnected(){
+  privacy.stop()
   handler.removeCallbacks(rescan)
   // Listener died: activities sourced from notifications are stale.
   sources.clear();peekSeen.clear()
@@ -125,6 +131,22 @@ class IsleNotificationListener:NotificationListenerService(){
   // for Samsung Clock this is often the ONLY countdown anywhere in
   // the extras -- title/text can be blank custom-RemoteViews.
   val shortCrit=extra("android.shortCriticalText")
+  // Samsung / Android 16 ongoing-activity (Now Bar / Live Update)
+  // private extras: android.ongoingActivityNoti.* -- primaryInfo
+  // often holds the chip countdown ("14:56") and
+  // chronometerRemoteViewTag marks a RemoteViews chronometer.
+  // Values may be nested in a Bundle, so walk one level of bundles.
+  fun ongoingExtra(name:String):String{
+   extra(name).takeIf{it.isNotBlank()}?.let{return it}
+   try{for(k in e.keySet()){
+    val b=e.get(k) as? android.os.Bundle?:continue
+    b.getCharSequence(name)?.toString()?.trim()
+     ?.takeIf{it.isNotBlank()}?.let{return it}}}catch(ex:Exception){}
+   return ""}
+  val primaryInfo=ongoingExtra("android.ongoingActivityNoti.primaryInfo")
+   .ifBlank{ongoingExtra("android.ongoingActivityNoti.nowBarPrimaryInfo")}
+  val hasOngoingExtras=try{e.keySet().any{
+   it.contains("ongoingActivity",true)}}catch(ex:Exception){false}
 
   class Act(val label:String,val pi:android.app.PendingIntent,
    val semantic:Int,val needsInput:Boolean)
@@ -149,7 +171,7 @@ class IsleNotificationListener:NotificationListenerService(){
   val promoted=e.getBoolean("android.requestPromotedOngoing",false)||
    n.flags and Notification.FLAG_PROMOTED_ONGOING!=0
   val timeLike=Regex("""^\d{1,2}:\d{2}(:\d{2})?$""")
-  val blob="$title $text $sub $shortCrit"
+  val blob="$title $text $sub $shortCrit $primaryInfo"
   // Samsung Clock's timer notification is custom-RemoteViews/Now-Bar:
   // chronometer extras, category, ongoing flag and actions are NOT
   // guaranteed, and it may arrive as a group summary or with the
@@ -163,10 +185,12 @@ class IsleNotificationListener:NotificationListenerService(){
    blob.contains("missed",true)||blob.contains("upcoming",true)||
    act(-1,"snooze")!=null
   val isTimer=((isClock&&(sbn.isOngoing||promoted||chronometer||
+   hasOngoingExtras||
    n.category==Notification.CATEGORY_ALARM||
    act(-1,"pause","resume","cancel")!=null||
    blob.contains("timer",true)||timeLike.matches(text)||
    timeLike.matches(title)||timeLike.matches(shortCrit)||
+   timeLike.matches(primaryInfo)||
    e.containsKey(Notification.EXTRA_PROGRESS)))||
    (title.contains("timer",true)&&(chronometer||promoted)))&&
    !blob.contains("stopwatch",true)&&!alarmOnly
@@ -197,7 +221,10 @@ class IsleNotificationListener:NotificationListenerService(){
     val paused=resume!=null
     // shortCrit first: Samsung's chip countdown is authoritative,
     // title/text may hold a wall-clock "ends at 1:22" instead.
-    val (ends,exact)=timerEndMs(n,shortCrit,"$title $text $sub")
+    // Chip/primaryInfo first: when the status chip shows a time,
+    // the island must show that countdown, never a bare "Timer".
+    val (ends,exact)=timerEndMs(n,
+     listOf(shortCrit,primaryInfo,title,text,sub))
     // A timer is ALWAYS a Timer, even when Samsung hides the end
     // in RemoteViews and every extra is bare (Gen S24: expanded
     // island was a generic Live card -- app icon, "Timer",
@@ -224,16 +251,40 @@ class IsleNotificationListener:NotificationListenerService(){
       (kotlin.math.abs(prev.endsAtMs-ends)<2500||
        (!exact&&ends>prev.endsAtMs))->prev.endsAtMs
      else->ends}
+    // Paused remaining: parsed snapshot wins; if this post hides
+    // it, keep the previous paused remaining instead of dropping
+    // to a bare label. Running end likewise never regresses to
+    // unknown for the same notification (stable, above).
+    val remaining=when{
+     !paused->0L
+     ends>0L->(ends-System.currentTimeMillis()).coerceAtLeast(0)
+     sameSource&&prev?.paused==true->prev.remainingMs
+     else->0L}
     sources["timer"]=sbn.key
-    IslandStore.setActivity(IslandState.Timer(stable,
-     if(title.isBlank()||timeLike.matches(title))"Timer" else title,
+    IslandStore.setActivity(IslandState.Timer(
+     if(paused&&remaining>0)System.currentTimeMillis()+remaining
+     else stable,
+     timerLabel(title,text,primaryInfo,timeLike),
      sbn.packageName,resume?:act(-1,"pause"),
      act(Notification.Action.SEMANTIC_ACTION_DELETE,
       "cancel","stop","delete","dismiss"),
-     n.contentIntent,paused,
-     if(paused)(stable-System.currentTimeMillis()).coerceAtLeast(0)
-     else 0))}
-   n.category==Notification.CATEGORY_TRANSPORT->Unit // media session owns it
+     n.contentIntent,paused,remaining))}
+   n.category==Notification.CATEGORY_TRANSPORT->{
+    // Media session owns the state, but the notification often
+    // carries the cover art the session metadata lacks: hand the
+    // large icon to MediaRepo as its art fallback, and re-query
+    // the session (its callback may have raced this post).
+    val bmp=(try{e.getParcelable(Notification.EXTRA_LARGE_ICON)
+     as? android.graphics.Bitmap}catch(ex:Exception){null})
+     ?:try{n.getLargeIcon()?.loadDrawable(this)?.let{d->
+      val b=android.graphics.Bitmap.createBitmap(
+       d.intrinsicWidth.coerceIn(1,512),d.intrinsicHeight.coerceIn(1,512),
+       android.graphics.Bitmap.Config.ARGB_8888)
+      val cv=android.graphics.Canvas(b)
+      d.setBounds(0,0,b.width,b.height);d.draw(cv);b}}
+     catch(ex:Exception){null}
+    MediaRepo.noteNotificationArt(sbn.packageName,title,bmp)
+    MediaRepo.refreshActive()}
    sbn.isOngoing||n.flags and Notification.FLAG_FOREGROUND_SERVICE!=0->{
     // Live Activity or nothing -- ongoing never peeks.
     val prog=e.getInt(Notification.EXTRA_PROGRESS,-1)
@@ -262,9 +313,9 @@ class IsleNotificationListener:NotificationListenerService(){
       if(ranking.importance<NotificationManager.IMPORTANCE_DEFAULT)return
       if(!ranking.matchesInterruptionFilter())return}}
     catch(ex:Exception){}
-    // Never peek over a call or Search (Apple: call wins).
+    // Never peek over a call or the (deprecated) Search state.
     val cur=IslandStore.state.value
-    if(cur is IslandState.Call||cur is IslandState.Search)return
+    if(cur is IslandState.Call)return
     val sig="$title|$text"
     val now=System.currentTimeMillis()
     val seen=peekSeen[sbn.key]
@@ -296,66 +347,170 @@ class IsleNotificationListener:NotificationListenerService(){
   val ai=packageManager.getApplicationInfo(pkg,0)
   packageManager.getApplicationLabel(ai).toString()}catch(e:Exception){""}
 
- /** Timer end + whether it is EXACT (chronometer/epoch) or
-  * text-derived (mm:ss frozen at post time). Samsung Clock posts
-  * bare extras -- title "Timer", no text, no shortCriticalText --
-  * and keeps the countdown in its custom RemoteViews, so scavenge
-  * in order: Notification.when (epoch target, or elapsed-realtime
-  * chronometer base), Long extras (epoch, or elapsed base under a
-  * chronometer/end/target key), RemoteViews chronometer base via
-  * reflection, then mm:ss in ANY string extra or RemoteViews text.
+ /** Label for a timer: real title, else the non-time part of
+  * primaryInfo/text ("Pasta - 14:56" -> "Pasta"), else "Timer".
+  * The countdown itself rides endsAtMs/remainingMs, so a known
+  * chip time never renders as a bare label. */
+ private fun timerLabel(title:String,text:String,primaryInfo:String,
+  timeLike:Regex):String{
+  if(title.isNotBlank()&&!timeLike.matches(title))return title
+  for(src in listOf(primaryInfo,text)){
+   val cleaned=src.replace(Regex("[0-9]{1,3}:[0-9]{2}(:[0-9]{2})?"),"")
+    .replace(Regex("(?i)[0-9]+ *(h|hr|hours?|m|min|minutes?|s|sec|seconds?)"),"")
+    .trim(' ','-','|',':')
+   if(cleaned.length in 2..40&&
+    !cleaned.contains("timer running",true)&&
+    !cleaned.contains("remaining",true))return cleaned}
+  return "Timer"}
+
+ /** Timer end + whether it is EXACT (chronometer base / epoch
+  * extra, may move on re-post) or a snapshot (mm:ss text or
+  * remaining-ms frozen at post time, may never push a known end
+  * later -- see stable logic in handle()).
+  * Samsung Clock posts bare standard extras and keeps the
+  * countdown in private ongoing-activity extras and/or custom
+  * RemoteViews, so scavenge in order:
+  *  1. Long/Int extras, ongoing-activity keys first: epoch end,
+  *     elapsed-realtime chronometer base, epoch-seconds.
+  *  2. Notification.when (epoch target or chronometer base) and
+  *     the chronometer/show-chronometer extras via (1).
+  *  3. Remaining/duration snapshot extras.
+  *  4. RemoteViews chronometer base via reflection (content,
+  *     big, heads-up, and any RemoteViews hiding in extras --
+  *     e.g. under an ongoingActivityNoti key).
+  *  5. Countdown text: shortCriticalText / primaryInfo first,
+  *     then title/text, then any string extra, then RemoteViews
+  *     text. Colon (14:56, 1:04:56, 90:00) and unit (14m 56s)
+  *     forms; wall-clock "ends at 1:46 PM" is rejected.
   * Never fabricate: no signal -> 0, UI renders label+controls. */
- private fun timerEndMs(n:Notification,title:String,text:String):Pair<Long,Boolean>{
+ private fun timerEndMs(n:Notification,
+  priorityTexts:List<String>):Pair<Long,Boolean>{
   val now=System.currentTimeMillis()
   val elapsed=android.os.SystemClock.elapsedRealtime()
-  fun epoch(v:Long)=v>now&&v-now<24*3600_000L
-  fun base(v:Long)=v>elapsed&&v-elapsed<24*3600_000L&&v<now
+  val dayMs=24*3600_000L
+  fun epoch(v:Long)=v>now&&v-now<dayMs
+  fun elapsedBase(v:Long)=v>elapsed&&v-elapsed<dayMs
+  fun score(key:String):Int{
+   val k=key.lowercase()
+   return when{
+    "ongoingactivity" in k||"primaryinfo" in k||
+     "shortcritical" in k||"nowbar" in k->0
+    "chronometer" in k->1
+    "end" in k||"target" in k||"trigger" in k||
+     "remaining" in k||"countdown" in k->2
+    else->5}}
+  val strings=mutableListOf<Pair<Int,String>>()
+  priorityTexts.forEachIndexed{i,t->
+   if(t.isNotBlank())strings.add((-10+i) to t)}
+  val longs=mutableListOf<Triple<Int,String,Long>>()
+  val rvs=mutableListOf<android.widget.RemoteViews>()
+  fun walk(b:android.os.Bundle,prefix:String,depth:Int){
+   if(depth>3)return
+   for(k in try{b.keySet()}catch(e:Exception){emptySet()}){
+    val v=try{b.get(k)}catch(e:Exception){null}?:continue
+    val key=prefix+k
+    when(v){
+     is CharSequence->if(v.isNotBlank())
+      strings.add(score(key) to v.toString())
+     is Long->longs.add(Triple(score(key),key,v))
+     is Int->longs.add(Triple(score(key),key+"#int",v.toLong()))
+     is android.os.Bundle->walk(v,"$key.",depth+1)
+     is android.widget.RemoteViews->rvs.add(v)
+     is Array<*>->for(item in v)when(item){
+      is android.os.Bundle->walk(item,"$key.",depth+1)
+      is CharSequence->if(item.isNotBlank())
+       strings.add(score(key) to item.toString())
+      else->Unit}
+     else->Unit}}}
+  try{walk(n.extras,"",0)}catch(e:Exception){}
+  listOf(n.contentView,n.bigContentView,n.headsUpContentView)
+   .filterNotNull().forEach{rvs.add(it)}
+  val baseHints=listOf("chronometer","base","end","target",
+   "trigger","ongoingactivity")
+  for((_,key,v) in longs.sortedBy{it.first}){
+   val lk=key.lowercase()
+   if(epoch(v))return v to true
+   if(key.endsWith("#int")&&epoch(v*1000)&&
+    baseHints.any{it in lk})return (v*1000) to true
+   if(elapsedBase(v)&&baseHints.any{it in lk})
+    return (now+(v-elapsed)) to true}
   if(epoch(n.`when`))return n.`when` to true
-  if(base(n.`when`))return (now+(n.`when`-elapsed)) to true
-  try{for(k in n.extras.keySet()){val v=n.extras.get(k)
-   if(v is Long){
-    if(epoch(v))return v to true
-    if(base(v)&&listOf("chronometer","base","end","target","trigger")
-      .any{k.contains(it,true)})
-     return (now+(v-elapsed)) to true}}}catch(e:Exception){}
+  if(elapsedBase(n.`when`))return (now+(n.`when`-elapsed)) to true
+  for((_,key,v) in longs.sortedBy{it.first}){
+   val lk=key.lowercase()
+   if(listOf("remaining","duration","countdown","ongoingactivity")
+     .none{it in lk})continue
+   val ms=if(key.endsWith("#int")){
+    if(v in 1..86_400)v*1000 else continue}else v
+   if(ms in 1000..dayMs)return (now+ms) to false}
   // RemoteViews scavenger: chronometer base (exact) + texts.
-  val rvTexts=mutableListOf<String>()
-  for(rv in listOf(n.contentView,n.bigContentView,n.headsUpContentView)){
-   if(rv==null)continue
-   try{
-    val f=rv.javaClass.getDeclaredField("mActions");f.isAccessible=true
-    val actions=f.get(rv) as? List<*>?:continue
-    for(a in actions){if(a==null)continue
-     var cls:Class<*>?=a.javaClass
-     while(cls!=null&&cls!=Any::class.java){
-      for(field in cls.declaredFields){
-       try{field.isAccessible=true;val v=field.get(a)
-        if(v is CharSequence&&v.isNotBlank())rvTexts.add(v.toString())
-        if(v is Long&&a.javaClass.simpleName.contains("Chronometer",true)&&
-         base(v))return (now+(v-elapsed)) to true
-       }catch(e:Exception){}}
-      cls=cls.superclass}}
-   }catch(e:Exception){}}
-  val strings=mutableListOf("$title $text")
-  try{for(k in n.extras.keySet()){
-   (n.extras.get(k) as? CharSequence)?.let{strings.add(it.toString())}}}
-  catch(e:Exception){}
-  strings.addAll(rvTexts)
-  val m=Regex("""(?:(\d+):)?(\d{1,2}):(\d{2})""")
-  for(str in strings){
-   val hit=m.find(str)?:continue
-   // Wall-clock "ends at 1:46 PM" is not a countdown.
-   val around=str.substring(maxOf(0,hit.range.first-4),
-    minOf(str.length,hit.range.last+4))
-   if(around.contains("AM",true)||around.contains("PM",true)||
-    around.contains("at ",true))continue
-   val h=hit.groupValues[1].toLongOrNull()?:0
-   val mm=hit.groupValues[2].toLong();val ss=hit.groupValues[3].toLong()
-   if(mm>59||ss>59)continue
-   val total=(h*3600+mm*60+ss)*1000
-   if(total in 1000..24*3600_000L)return (now+total) to false}
+  for(rv in rvs.distinct()){
+   val actions=try{
+    var cls:Class<*>?=rv.javaClass;var found:List<*>?=null
+    while(cls!=null&&found==null){
+     found=try{val f=cls.getDeclaredField("mActions")
+      f.isAccessible=true;f.get(rv) as? List<*>}
+      catch(e:Exception){null}
+     cls=cls.superclass}
+    found}catch(e:Exception){null}?:continue
+   for(a in actions){
+    if(a==null)continue
+    val isChron=a.javaClass.simpleName.contains("Chronometer",true)
+    var method="";var countDown:Boolean?=null
+    val longFields=mutableListOf<Pair<String,Long>>()
+    var cls:Class<*>?=a.javaClass
+    while(cls!=null&&cls!=Any::class.java){
+     for(field in cls.declaredFields){
+      try{field.isAccessible=true;val v=field.get(a)
+       when{
+        v is CharSequence&&field.name=="methodName"->
+         method=v.toString()
+        v is CharSequence&&(field.name=="text"||
+         field.name=="value")&&v.isNotBlank()->
+         strings.add(3 to v.toString())
+        v is Long->longFields.add(field.name to v)
+        v is Boolean&&field.name.contains("countdown",true)->
+         countDown=v
+        else->Unit}
+      }catch(e:Exception){}}
+     cls=cls.superclass}
+    val baseLike=isChron||method.contains("setBase",true)||
+     method.contains("setChronometer",true)
+    if(baseLike)for((fname,v) in longFields){
+     if(fname!="base"&&fname!="value"&&!isChron)continue
+     // A count-up chronometer base in the past is elapsed time,
+     // not an end; elapsedBase() already rejects it.
+     if(countDown==false&&v<=elapsed)continue
+     if(epoch(v))return v to true
+     if(elapsedBase(v))return (now+(v-elapsed)) to true}}}
+  val colon=Regex("(?:([0-9]+):)?([0-9]{1,3}):([0-9]{2})")
+  val unit=Regex("(?i)([0-9]+) *(hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)(?![a-z])")
+  for((_,str) in strings.sortedBy{it.first}){
+   for(hit in colon.findAll(str)){
+    val around=str.substring(maxOf(0,hit.range.first-6),
+     minOf(str.length,hit.range.last+5))
+    // Wall-clock "ends at 1:46 PM" is not a countdown.
+    if(around.contains("AM",true)||around.contains("PM",true)||
+     around.contains("at ",true)||around.contains("ends",true))continue
+    val h=hit.groupValues[1].toLongOrNull()?:0
+    val mm=hit.groupValues[2].toLong()
+    val ss=hit.groupValues[3].toLong()
+    if(ss>59||(hit.groupValues[1].isNotEmpty()&&mm>59))continue
+    val total=(h*3600+mm*60+ss)*1000
+    if(total in 1000..dayMs)return (now+total) to false}
+   val parts=unit.findAll(str).toList()
+   if(parts.isNotEmpty()){
+    val longUnit=parts.any{it.groupValues[2].length>1}
+    val bare=str.trim().matches(
+     Regex("(?i)[0-9]+[hms]( +[0-9]+[hms])*"))
+    if(longUnit||parts.size>=2||bare){
+     var total=0L
+     for(part in parts){
+      val v=part.groupValues[1].toLongOrNull()?:continue
+      total+=v*when(part.groupValues[2].lowercase()[0]){
+       'h'->3600_000L;'m'->60_000L;else->1000L}}
+     if(total in 1000..dayMs)return (now+total) to false}}}
   return 0L to false}
-
  override fun onNotificationRemoved(sbn:StatusBarNotification){
   peekSeen.remove(sbn.key) // a re-post after removal is a new peek
   // Source-matched: only the creating notification removes its activity.
@@ -366,3 +521,101 @@ class IsleNotificationListener:NotificationListenerService(){
   if(t is IslandState.Peek&&t.key=="peek:${sbn.key}"){
    dismiss?.let{handler.removeCallbacks(it)}
    IslandStore.dismissTransient(t)}}}
+
+/** Privacy-indicator detection for IslandStore.privacy, hosted by
+ * the notification listener because it is the system-bound,
+ * always-alive component. Event-driven only, no polling, and no
+ * new dangerous permissions:
+ *  - AppOpsManager.startWatchingActive for camera / record-audio /
+ *    fine+coarse location ops (best-effort: some builds restrict
+ *    watching other apps' ops, hence the fallbacks below; own
+ *    package is excluded so Isle's own assistant mic stays dark).
+ *  - CameraManager availability: a camera another app holds is
+ *    unavailable. (Also fires if the sensor-privacy toggle blocks
+ *    the camera -- a false dot there is the known cost.)
+ *  - AudioManager recording callback: any active recording config
+ *    not owned by Isle (owner read reflectively, best-effort).
+ *  - GnssStatus started/stopped, only if fine-location permission
+ *    is ALREADY held -- it is not declared/requested for this.
+ * SensorPrivacyManager is deliberately unused: it reports the
+ * privacy-toggle state, not in-use, and its listener needs a
+ * privileged permission. */
+private class PrivacyMonitor(private val ctx:android.content.Context){
+ private val handler=Handler(Looper.getMainLooper())
+ private var started=false
+ private val appOpsActive=mutableSetOf<String>()
+ private val camerasUnavailable=mutableSetOf<String>()
+ private var micRecording=false
+ private var gnssActive=false
+ private fun publish(){
+  fun op(prefix:String)=appOpsActive.any{it.startsWith(prefix)}
+  IslandStore.setPrivacy(
+   camera=op(android.app.AppOpsManager.OPSTR_CAMERA)||
+    camerasUnavailable.isNotEmpty(),
+   mic=op(android.app.AppOpsManager.OPSTR_RECORD_AUDIO)||micRecording,
+   location=op(android.app.AppOpsManager.OPSTR_FINE_LOCATION)||
+    op(android.app.AppOpsManager.OPSTR_COARSE_LOCATION)||gnssActive)}
+ private val appOpsListener=
+  android.app.AppOpsManager.OnOpActiveChangedListener{op,uid,pkg,active->
+   if(pkg!=ctx.packageName){
+    val k="$op|$uid|$pkg"
+    if(active)appOpsActive.add(k) else appOpsActive.remove(k)
+    publish()}}
+ private val cameraCallback=
+  object:android.hardware.camera2.CameraManager.AvailabilityCallback(){
+   override fun onCameraAvailable(id:String){
+    camerasUnavailable.remove(id);publish()}
+   override fun onCameraUnavailable(id:String){
+    camerasUnavailable.add(id);publish()}}
+ private val recordingCallback=
+  object:android.media.AudioManager.AudioRecordingCallback(){
+   override fun onRecordingConfigChanged(
+    configs:MutableList<android.media.AudioRecordingConfiguration>){
+    micRecording=configs.any{!isOwn(it)};publish()}
+   private fun isOwn(c:android.media.AudioRecordingConfiguration):Boolean{
+    // Client package/uid are not public API on all builds.
+    try{val m=c.javaClass.getMethod("getClientPackageName")
+     if(m.invoke(c)==ctx.packageName)return true}catch(e:Exception){}
+    try{val m=c.javaClass.getMethod("getClientUid")
+     if((m.invoke(c) as? Int)==android.os.Process.myUid())return true}
+    catch(e:Exception){}
+    return false}}
+ private val gnssCallback=object:android.location.GnssStatus.Callback(){
+  override fun onStarted(){gnssActive=true;publish()}
+  override fun onStopped(){gnssActive=false;publish()}}
+ fun start(){
+  if(started)return;started=true
+  try{ctx.getSystemService(android.app.AppOpsManager::class.java)
+   ?.startWatchingActive(arrayOf(
+    android.app.AppOpsManager.OPSTR_CAMERA,
+    android.app.AppOpsManager.OPSTR_RECORD_AUDIO,
+    android.app.AppOpsManager.OPSTR_FINE_LOCATION,
+    android.app.AppOpsManager.OPSTR_COARSE_LOCATION),
+    ctx.mainExecutor,appOpsListener)}catch(e:Exception){}
+  try{ctx.getSystemService(
+   android.hardware.camera2.CameraManager::class.java)
+   ?.registerAvailabilityCallback(ctx.mainExecutor,cameraCallback)}
+  catch(e:Exception){}
+  try{ctx.getSystemService(android.media.AudioManager::class.java)
+   ?.registerAudioRecordingCallback(recordingCallback,handler)}
+  catch(e:Exception){}
+  if(ctx.checkSelfPermission(
+   "android.permission.ACCESS_FINE_LOCATION")==
+   android.content.pm.PackageManager.PERMISSION_GRANTED)
+   try{ctx.getSystemService(android.location.LocationManager::class.java)
+    ?.registerGnssStatusCallback(ctx.mainExecutor,gnssCallback)}
+   catch(e:Exception){}}
+ fun stop(){
+  if(!started)return;started=false
+  try{ctx.getSystemService(android.app.AppOpsManager::class.java)
+   ?.stopWatchingActive(appOpsListener)}catch(e:Exception){}
+  try{ctx.getSystemService(
+   android.hardware.camera2.CameraManager::class.java)
+   ?.unregisterAvailabilityCallback(cameraCallback)}catch(e:Exception){}
+  try{ctx.getSystemService(android.media.AudioManager::class.java)
+   ?.unregisterAudioRecordingCallback(recordingCallback)}catch(e:Exception){}
+  try{ctx.getSystemService(android.location.LocationManager::class.java)
+   ?.unregisterGnssStatusCallback(gnssCallback)}catch(e:Exception){}
+  appOpsActive.clear();camerasUnavailable.clear()
+  micRecording=false;gnssActive=false
+  IslandStore.setPrivacy(PrivacyState())}}

@@ -199,16 +199,16 @@ object AssistantEngine{
      "%02d".format(min)+" ${m.groupValues[3]}".trim());return}}
   if(s.contains("flashlight")||s.contains("torch")){
    val wantOn=when{s.contains("off")->false;s.contains("on")->true;else->null}
-   val now=if(wantOn==null||wantOn!=TorchState.on)SearchActions.torch(c)
+   val now=if(wantOn==null||wantOn!=TorchState.on)DeviceActions.torch(c)
     else TorchState.on
    done("Flashlight ${if(now)"on" else "off"}");return}
   if(s.startsWith("open ")||s.startsWith("launch ")){
    val name=q.substringAfter(' ').trim()
-   val app=SearchActions.installedApps(c).firstOrNull{
+   val app=DeviceActions.installedApps(c).firstOrNull{
     it.first.equals(name,true)}
-    ?:SearchActions.installedApps(c).firstOrNull{
+    ?:DeviceActions.installedApps(c).firstOrNull{
      it.first.contains(name,true)||name.contains(it.first,true)}
-   if(app!=null){SearchActions.launchApp(c,app.second)
+   if(app!=null){DeviceActions.launchApp(c,app.second)
     done("Opening ${app.first}",3600);return}
    // fall through to Gemini/search below
   }
@@ -227,7 +227,7 @@ object AssistantEngine{
      .putExtra(MediaStore.EXTRA_MEDIA_FOCUS,"vnd.android.cursor.item/*")
      .putExtra(android.app.SearchManager.QUERY,query)
      .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))}catch(e:Exception){
-     SearchActions.openLinkOrSearch(c,"play $query")}
+     DeviceActions.openLinkOrSearch(c,"play $query")}
     done("Playing $query",4200);return}
    s.contains("volume up")||s.contains("louder")->
     {adjustVolume(c,AudioManager.ADJUST_RAISE);done("Volume up");return}
@@ -236,7 +236,7 @@ object AssistantEngine{
    s=="mute"||s.contains("mute the")->
     {adjustVolume(c,AudioManager.ADJUST_MUTE);done("Muted");return}
    s.contains("take a photo")||s.contains("take a picture")||
-    s=="open camera"||s=="camera"->{SearchActions.camera(c)
+    s=="open camera"||s=="camera"->{DeviceActions.camera(c)
     done("Camera",3200);return}
    s.startsWith("navigate to ")||s.startsWith("directions to ")||
     s.startsWith("take me to ")->{
@@ -244,7 +244,7 @@ object AssistantEngine{
     try{c.startActivity(Intent(Intent.ACTION_VIEW,
      Uri.parse("geo:0,0?q="+Uri.encode(dest)))
      .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))}catch(e:Exception){
-     SearchActions.openLinkOrSearch(c,"directions to $dest")}
+     DeviceActions.openLinkOrSearch(c,"directions to $dest")}
     done("Navigating to $dest",4200);return}
    s.startsWith("call ")->{
     // No contacts permission by design: hand the name to the dialer.
@@ -263,7 +263,7 @@ object AssistantEngine{
     return}
    s.startsWith("search for ")||s.startsWith("google ")->
     {val query=q.substringAfter(' ').removePrefix("for ").trim()
-     SearchActions.openLinkOrSearch(c,query)
+     DeviceActions.openLinkOrSearch(c,query)
      done("Searching for $query",4200);return}}
   askGemini(c,id,q)}
  private fun setTimer(c:Context,secs:Int){
@@ -292,7 +292,7 @@ object AssistantEngine{
     answer(c,id,q,"Add a free Gemini API key in Isle settings and "+
      "I'll answer right here. Searching the web instead.",dismissMs=6500)
     main.postDelayed({if(id==session)
-     SearchActions.openLinkOrSearch(c,q)},900)}
+     DeviceActions.openLinkOrSearch(c,q)},900)}
    return}
   thread(name="isle-gemini"){
    val text=try{geminiRequest(key,q)}catch(e:Exception){null}

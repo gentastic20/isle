@@ -64,11 +64,21 @@ sealed interface IslandState{
   val response:String="",val level:Float=0.3f):IslandState{
   override val key:String="Assistant"
   override val priority:Int=0}
- data object Search:IslandState{
-  override val key:String="Search"
-  override val priority:Int=0}}
+}
+
+/** Privacy indicators: another app is using camera / mic /
+ * location right now. Rendered as dots beside the pill by the
+ * UI slice; detection lives in IsleNotificationListener
+ * (app-ops active watch + camera/mic/GNSS callbacks). */
+data class PrivacyState(val camera:Boolean=false,
+ val mic:Boolean=false,val location:Boolean=false)
 
 object IslandStore{
+ /** Live privacy-indicator state; see [PrivacyState]. */
+ val privacy=MutableStateFlow(PrivacyState())
+ fun setPrivacy(state:PrivacyState){privacy.value=state}
+ fun setPrivacy(camera:Boolean,mic:Boolean,location:Boolean){
+  privacy.value=PrivacyState(camera,mic,location)}
  /** What the island shows right now (transient ?: primary activity ?: Idle). */
  val state=MutableStateFlow<IslandState>(IslandState.Idle)
  /** Second activity, shown as Apple's detached minimal bubble. */

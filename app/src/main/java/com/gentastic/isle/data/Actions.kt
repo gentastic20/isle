@@ -35,8 +35,8 @@ object TorchState {
     }
 }
 
-/** Quick actions launched from the island search UI. All best-effort. */
-object SearchActions {
+/** Device quick actions used by the assistant. All best-effort. */
+object DeviceActions {
 
     fun torch(ctx: Context): Boolean = TorchState.toggle(ctx)
 
