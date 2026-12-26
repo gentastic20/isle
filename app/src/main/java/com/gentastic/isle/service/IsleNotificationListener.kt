@@ -1,5 +1,6 @@
 package com.gentastic.isle.service
 import android.app.Notification
+import android.app.NotificationManager
 import android.os.Handler
 import android.os.Looper
 import android.service.notification.*
@@ -11,97 +12,212 @@ import com.gentastic.isle.data.*
  *  - Ordinary notification = transient banner peek, previous activity returns.
  *  - contentIntent + actions are kept: tap opens app, call answer/decline,
  *    timer pause/cancel, peek action buttons.
- *  - System noise (overlay warning, screenshot, USB, ...) never peeks:
- *    that was the full-width rainbow banner in Gen's screenshots.
+ *
+ * "Not working right" fixes (Gen v0.7/v0.8):
+ *  - Silent/low-importance and DND-filtered notifications never peek
+ *    (ranking importance + interruption filter), like a heads-up would.
+ *  - Ongoing / foreground-service notifications never peek: they are a
+ *    Live Activity or nothing. Previously every sticky service notif
+ *    (VPN, sync, ...) bannered on every update.
+ *  - Update re-posts deduped by sbn.key + content signature: same
+ *    content never re-peeks, changed content updates the showing peek
+ *    in place without extending its deadline, and a key that just
+ *    peeked is suppressed for 10s (progress/download spam).
+ *  - The connect scan restores call/timer/live activities but never
+ *    peeks the backlog of old notifications.
+ *  - Removal is source-matched: removing any notification from a
+ *    package no longer kills that package's call/live/timer activity;
+ *    only removing the exact notification that created it does.
+ *  - Call elapsed survives notification updates; timer end does not
+ *    drift on re-post; paused timers (Resume action) freeze instead
+ *    of counting down to zero.
+ *  - Actions matched by semantic action as well as label (icon-only /
+ *    localised answer buttons), and reply actions needing RemoteInput
+ *    text are not offered as dead buttons.
+ *  - System noise (overlay warning, screenshot, USB, ...) never peeks.
  */
 class IsleNotificationListener:NotificationListenerService(){
  private val handler=Handler(Looper.getMainLooper())
+ private var dismiss:Runnable?=null
+ /** activity key -> sbn.key that created it (source-matched removal). */
+ private val sources=mutableMapOf<String,String>()
+ /** sbn.key -> (content signature, last peek ms), capped. */
+ private val peekSeen=LinkedHashMap<String,Pair<String,Long>>()
+
  override fun onListenerConnected(){
   // Timer/call/live started before we connected (or before an app
   // update restarted us) never re-posts: scan what's already live.
-  try{activeNotifications?.forEach{handle(it)}}catch(e:Exception){}
+  // Activities only -- peeking the whole backlog is wrong.
+  try{activeNotifications?.forEach{handle(it,initial=true)}}catch(e:Exception){}
   val p=Prefs(this)
   if(p.enabled&&android.provider.Settings.canDrawOverlays(this))
    try{startForegroundService(android.content.Intent(this,IslandService::class.java))}
    catch(e:Exception){}}
- private var dismiss:Runnable?=null
- private fun isNoise(sbn:StatusBarNotification,title:String,text:String):Boolean{
+ override fun onListenerDisconnected(){
+  // Listener died: activities sourced from notifications are stale.
+  sources.clear();peekSeen.clear()
+  IslandStore.removeActivityClass(IslandState.Call::class.java)
+  IslandStore.removeActivityClass(IslandState.Timer::class.java)
+  IslandStore.removeActivityClass(IslandState.Live::class.java)
+  val t=IslandStore.currentTransient()
+  if(t is IslandState.Peek)IslandStore.dismissTransient(t)}
+
+ private fun isNoise(sbn:StatusBarNotification,n:Notification,
+  title:String,text:String):Boolean{
   val p=sbn.packageName
   if(p=="android"||p.startsWith("com.android.systemui")||
    p=="com.samsung.android.app.smartcapture"||p.contains("screenshot",true))return true
+  if(n.category==Notification.CATEGORY_SYSTEM)return true
   val blob="$title $text"
   return listOf("displaying over other apps","Screenshot saved","USB debugging",
    "Charging connected device","Tap here to see your screenshot")
    .any{blob.contains(it,true)}}
+
  override fun onNotificationPosted(sbn:StatusBarNotification)=handle(sbn)
- private fun handle(sbn:StatusBarNotification){
+
+ private fun handle(sbn:StatusBarNotification,initial:Boolean=false){
   if(sbn.packageName==packageName)return
   val n=sbn.notification;val e=n.extras
-  val title=(e.getCharSequence(Notification.EXTRA_TITLE)?.toString()?: "").trim()
-  val text=(e.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()
-   ?:e.getCharSequence(Notification.EXTRA_TEXT)?.toString()?: "").trim()
+  fun extra(k:String)=e.getCharSequence(k)?.toString()?.trim().orEmpty()
+  var title=extra(Notification.EXTRA_TITLE)
+   .ifBlank{extra(Notification.EXTRA_CONVERSATION_TITLE)}
+   .ifBlank{extra(Notification.EXTRA_TITLE_BIG)}
+  var text=extra(Notification.EXTRA_BIG_TEXT).ifBlank{extra(Notification.EXTRA_TEXT)}
+  if(text.isBlank()){ // MessagingStyle: last message wins.
+   try{val msgs=e.getParcelableArray(Notification.EXTRA_MESSAGES)
+    val last=msgs?.lastOrNull() as? android.os.Bundle
+    text=last?.getCharSequence("text")?.toString()?.trim().orEmpty()}
+   catch(ex:Exception){}}
+  if(text.isBlank()){ // InboxStyle: last line wins.
+   try{text=e.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
+    ?.lastOrNull()?.toString()?.trim().orEmpty()}catch(ex:Exception){}}
+  val sub=extra(Notification.EXTRA_SUB_TEXT)
+  if(text.isBlank())text=sub
   if(n.flags and Notification.FLAG_GROUP_SUMMARY!=0)return
-  if(isNoise(sbn,title,text))return
+  if(isNoise(sbn,n,title,text))return
+
+  class Act(val label:String,val pi:android.app.PendingIntent,
+   val semantic:Int,val needsInput:Boolean)
   val acts=(n.actions?:emptyArray()).mapNotNull{a->
-   val label=a.title?.toString()?.trim().orEmpty()
-   if(label.isBlank()||a.actionIntent==null)null else label to a.actionIntent}
-  fun act(vararg words:String)=acts.firstOrNull{(l,_)->
-   words.any{l.contains(it,true)}}?.second
+   val pi=a.actionIntent?:return@mapNotNull null
+   Act(a.title?.toString()?.trim().orEmpty(),pi,
+    try{a.semanticAction}catch(ex:Exception){0},
+    try{!a.remoteInputs.isNullOrEmpty()}catch(ex:Exception){false})}
+  fun act(semantic:Int=-1,vararg words:String)=acts.firstOrNull{a->
+   (semantic>=0&&a.semantic==semantic)||
+   words.any{a.label.contains(it,true)}}?.pi
+  val answer=act(Notification.Action.SEMANTIC_ACTION_CALL,"answer","accept")
+  val decline=act(-1,"decline","reject","hang","end call","dismiss call")
+
   val isClock=sbn.packageName.contains("clock",true)||
    sbn.packageName.contains("timer",true)
-  val sub=(e.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()?:"").trim()
-  val countdown=e.getBoolean("android.chronometerCountDown",false)||
+  val chronometer=e.getBoolean("android.chronometerCountDown",false)||
    e.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER,false)
-  val isTimer=isClock&&(countdown||n.category==Notification.CATEGORY_ALARM||
-   act("pause")!=null||title.contains("timer",true)||text.contains("timer",true)||
-   Regex("""^\d{1,2}:\d{2}(:\d{2})?$""").matches(text)||
-   Regex("""^\d{1,2}:\d{2}(:\d{2})?$""").matches(title))||
-   title.contains("timer",true)&&countdown
+  val timeLike=Regex("""^\d{1,2}:\d{2}(:\d{2})?$""")
+  val isTimer=(isClock&&(chronometer||n.category==Notification.CATEGORY_ALARM||
+   act(-1,"pause","resume")!=null||title.contains("timer",true)||
+   text.contains("timer",true)||timeLike.matches(text)||
+   timeLike.matches(title)))||
+   (title.contains("timer",true)&&chronometer)
+  val isCall=n.category==Notification.CATEGORY_CALL||
+   (n.fullScreenIntent!=null&&(answer!=null||decline!=null))
+
   when{
-   n.category==Notification.CATEGORY_CALL->{
-    val incoming=act("answer","accept")!=null
-    IslandStore.setActivity(IslandState.Call(title.ifBlank{"Call"},sbn.packageName,
-     incoming,act("answer","accept"),act("decline","reject","hang","end"),
-     if(incoming)0 else System.currentTimeMillis()))}
+   isCall->{
+    val incoming=answer!=null
+    val prev=IslandStore.activity("call:${sbn.packageName}") as? IslandState.Call
+    // Elapsed must survive the ongoing-call notification's updates,
+    // and start when incoming flips to ongoing -- not on every post.
+    val started=when{
+     incoming->0L
+     prev!=null&&!prev.incoming&&prev.startedAtMs>0->prev.startedAtMs
+     else->System.currentTimeMillis()}
+    sources["call:${sbn.packageName}"]=sbn.key
+    IslandStore.setActivity(IslandState.Call(
+     title.ifBlank{appLabel(sbn.packageName).ifBlank{"Call"}},
+     sbn.packageName,incoming,answer,decline,started))}
    isTimer->{
+    val resume=act(-1,"resume")
+    val paused=resume!=null
     val ends=timerEndMs(n,title,"$text $sub")
-    if(ends>System.currentTimeMillis())
-     IslandStore.setActivity(IslandState.Timer(ends,
-      title.ifBlank{"Timer"},sbn.packageName,
-      act("pause"),act("cancel","stop","delete","dismiss"),n.contentIntent))}
+    if(ends>System.currentTimeMillis()){
+     val prev=IslandStore.activity("timer") as? IslandState.Timer
+     // Re-posts recompute ends from mm:ss text; keep the original
+     // end when it agrees within 2.5s so the countdown never jumps.
+     val stable=if(prev!=null&&!prev.paused&&!paused&&
+      sources["timer"]==sbn.key&&
+      kotlin.math.abs(prev.endsAtMs-ends)<2500)prev.endsAtMs else ends
+     sources["timer"]=sbn.key
+     IslandStore.setActivity(IslandState.Timer(stable,
+      if(title.isBlank()||timeLike.matches(title))"Timer" else title,
+      sbn.packageName,resume?:act(-1,"pause"),
+      act(Notification.Action.SEMANTIC_ACTION_DELETE,
+       "cancel","stop","delete","dismiss"),
+      n.contentIntent,paused,
+      if(paused)(ends-System.currentTimeMillis()).coerceAtLeast(0) else 0))}}
    n.category==Notification.CATEGORY_TRANSPORT->Unit // media session owns it
-   sbn.isOngoing&&(n.category==Notification.CATEGORY_NAVIGATION||
-    n.category==Notification.CATEGORY_PROGRESS||
-    n.category==Notification.CATEGORY_SERVICE||
-    n.category==Notification.CATEGORY_ALARM||
-    n.flags and Notification.FLAG_ONGOING_EVENT!=0&&title.isNotBlank())->{
-    // Live Activity: nav / delivery / ride / sports / recording / download.
-    // Only well-known ongoing categories, else every sticky notif lives here.
-    if(n.category in listOf(Notification.CATEGORY_NAVIGATION,
-      Notification.CATEGORY_PROGRESS,Notification.CATEGORY_ALARM)||
-     listOf("maps","navigation","delivery","ride","uber","lyft","doordash",
-      "swiggy","zomato","recorder","voice").any{sbn.packageName.contains(it,true)}){
-     val prog=e.getInt(Notification.EXTRA_PROGRESS,-1)
-     val max=e.getInt(Notification.EXTRA_PROGRESS_MAX,0)
-     IslandStore.setActivity(IslandState.Live(title=title.ifBlank{"Live"},
+   sbn.isOngoing||n.flags and Notification.FLAG_FOREGROUND_SERVICE!=0->{
+    // Live Activity or nothing -- ongoing never peeks.
+    val prog=e.getInt(Notification.EXTRA_PROGRESS,-1)
+    val max=e.getInt(Notification.EXTRA_PROGRESS_MAX,0)
+    val indeterminate=e.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE,false)
+    val liveCat=n.category in listOf(Notification.CATEGORY_NAVIGATION,
+     Notification.CATEGORY_PROGRESS,Notification.CATEGORY_ALARM)||
+     n.category=="stopwatch"||n.category=="workout"
+    val livePkg=listOf("maps","navigation","delivery","ride","uber","lyft",
+     "doordash","swiggy","zomato","recorder","voice","stopwatch")
+     .any{sbn.packageName.contains(it,true)}
+    if(liveCat||livePkg||prog>=0||indeterminate||chronometer){
+     sources["live:${sbn.packageName}"]=sbn.key
+     IslandStore.setActivity(IslandState.Live(
+      title=title.ifBlank{appLabel(sbn.packageName).ifBlank{"Live"}},
       text=text,pkg=sbn.packageName,
-      progress=if(max>0&&prog>=0)prog*100/max else -1,
+      progress=when{indeterminate->-1;max>0&&prog>=0->prog*100/max
+       prog in 0..100->prog;else->-1},
       openIntent=n.contentIntent,key="live:${sbn.packageName}"))}}
    else->{
-    if(!Prefs(this).peeks||title.isBlank()&&text.isBlank())return
+    if(initial||!Prefs(this).peeks)return
+    if(title.isBlank()&&text.isBlank())return
+    // Silent / low-importance / DND-filtered: no heads-up, no peek.
+    try{val ranking=Ranking();val map=currentRanking
+     if(map!=null&&map.getRanking(sbn.key,ranking)){
+      if(ranking.importance<NotificationManager.IMPORTANCE_DEFAULT)return
+      if(!ranking.matchesInterruptionFilter())return}}
+    catch(ex:Exception){}
     // Never peek over a call or Search (Apple: call wins).
     val cur=IslandStore.state.value
     if(cur is IslandState.Call||cur is IslandState.Search)return
-    val peek=IslandState.Peek(title=title,text=text,pkg=sbn.packageName,
-     openIntent=n.contentIntent,actions=acts.take(2),key="peek:${sbn.key}")
+    val sig="$title|$text"
+    val now=System.currentTimeMillis()
+    val seen=peekSeen[sbn.key]
+    val showing=(IslandStore.currentTransient() as? IslandState.Peek)
+     ?.takeIf{it.key=="peek:${sbn.key}"}
+    if(seen!=null&&seen.first==sig)return // identical update re-post
+    if(showing==null&&seen!=null&&now-seen.second<10_000)return // update spam
+    peekSeen[sbn.key]=sig to (if(showing!=null)seen?.second?:now else now)
+    if(peekSeen.size>64)peekSeen.remove(peekSeen.keys.first())
+    val peek=IslandState.Peek(
+     title=title.ifBlank{appLabel(sbn.packageName)},text=text,
+     pkg=sbn.packageName,openIntent=n.contentIntent,
+     // No dead buttons: reply actions needing typed input excluded.
+     actions=acts.filter{!it.needsInput&&it.label.isNotBlank()}
+      .take(2).map{it.label to it.pi},
+     key="peek:${sbn.key}")
     IslandStore.showTransient(peek)
-    dismiss?.let{handler.removeCallbacks(it)}
-    lateinit var r:Runnable
-    r=Runnable{when{
-     IslandStore.currentTransient()!=peek->Unit
-     IslandStore.expanded.value->handler.postDelayed(r,4000)
-     else->IslandStore.dismissTransient(peek)}}
-    dismiss=r;handler.postDelayed(r,5000)}}}
+    if(showing==null){ // fresh peek gets a deadline; updates keep it
+     dismiss?.let{handler.removeCallbacks(it)}
+     lateinit var r:Runnable
+     r=Runnable{when{
+      (IslandStore.currentTransient() as? IslandState.Peek)?.key!=peek.key->Unit
+      IslandStore.expanded.value->handler.postDelayed(r,4000)
+      else->IslandStore.dismissTransient(
+       IslandStore.currentTransient())}}
+     dismiss=r;handler.postDelayed(r,5000)}}}}
+
+ private fun appLabel(pkg:String):String=try{
+  val ai=packageManager.getApplicationInfo(pkg,0)
+  packageManager.getApplicationLabel(ai).toString()}catch(e:Exception){""}
+
  /** Chronometer base is Notification.when (counting down to it when
   * EXTRA_CHRONOMETER_COUNT_DOWN); Samsung/Google clock also put mm:ss
   * in text. Never fabricate a time. */
@@ -114,9 +230,14 @@ class IsleNotificationListener:NotificationListenerService(){
    val total=(h*3600+mm*60+ss)*1000
    if(total in 1000..24*3600_000L)return now+total}
   return 0L}
+
  override fun onNotificationRemoved(sbn:StatusBarNotification){
-  IslandStore.removeActivity("call:${sbn.packageName}")
-  IslandStore.removeActivity("live:${sbn.packageName}")
-  if(sbn.packageName.contains("clock",true))IslandStore.removeActivity("timer")
+  peekSeen.remove(sbn.key) // a re-post after removal is a new peek
+  // Source-matched: only the creating notification removes its activity.
+  for(key in listOf("call:${sbn.packageName}","live:${sbn.packageName}","timer")){
+   if(sources[key]==sbn.key){sources.remove(key)
+    IslandStore.removeActivity(key)}}
   val t=IslandStore.currentTransient()
-  if(t is IslandState.Peek&&t.key=="peek:${sbn.key}")IslandStore.dismissTransient(t)}}
+  if(t is IslandState.Peek&&t.key=="peek:${sbn.key}"){
+   dismiss?.let{handler.removeCallbacks(it)}
+   IslandStore.dismissTransient(t)}}}

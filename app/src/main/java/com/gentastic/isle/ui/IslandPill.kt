@@ -351,7 +351,7 @@ import kotlin.math.roundToInt
     Text("⏳",fontSize=15.sp)}
    else if(expanded)TimerExpanded(s,interactive,holeGuardDp)
    else HoleSlots(holeGuardDp,{Text("⏳",fontSize=15.sp)},
-    {CountdownText(s.endsAtMs,13.sp)})
+    {TimerText(s,13.sp)})
   is IslandState.Peek->Column(Modifier.fillMaxWidth()){
    // Top row slots either side of the hole; title/text below it.
    HoleSlots(holeGuardDp,{AppIcon(s.pkg)},
@@ -418,7 +418,7 @@ import kotlin.math.roundToInt
   is IslandState.Search->SearchAskCard(interactive)}}
 @Composable private fun MinimalGlyph(s:IslandState){when(s){
  is IslandState.Media->Art(s.art,24.dp)
- is IslandState.Timer->CountdownText(s.endsAtMs,11.sp)
+ is IslandState.Timer->TimerText(s,11.sp)
  is IslandState.Call->Text("📞",fontSize=14.sp)
  is IslandState.Live->AppIcon(s.pkg)
  else->Text("•",color=Color.White,fontSize=14.sp)}}
@@ -487,6 +487,13 @@ private fun fmtMs(ms:Long):String{val sec=ms/1000
   .clickable(interactionSource=remember{MutableInteractionSource()},indication=null,
    enabled=interactive,onClick=onClick).padding(horizontal=16.dp,vertical=8.dp)){
   Text(label,color=Color.White,fontSize=14.sp,fontWeight=FontWeight.SemiBold)}}
+@Composable private fun TimerText(s:IslandState.Timer,size:TextUnit){
+ if(s.paused){val rem=s.remainingMs/1000
+  Text(if(rem>=3600)String.format("%d:%02d:%02d",rem/3600,rem%3600/60,rem%60)
+   else String.format("%d:%02d",rem/60,rem%60),
+   color=Color.White.copy(alpha=0.6f),fontSize=size,
+   fontWeight=FontWeight.SemiBold,fontFamily=FontFamily.Monospace)}
+ else CountdownText(s.endsAtMs,size)}
 @Composable private fun CountdownText(endsAtMs:Long,size:TextUnit){
  var now by remember{mutableLongStateOf(System.currentTimeMillis())}
  LaunchedEffect(endsAtMs){while(true){now=System.currentTimeMillis()
@@ -505,9 +512,9 @@ private fun fmtMs(ms:Long):String{val sec=ms/1000
    {Text(s.label,color=Color.White.copy(alpha=0.6f),fontSize=13.sp,
      maxLines=1,overflow=TextOverflow.Ellipsis)})
   Spacer(Modifier.height(4.dp))
-  CountdownText(s.endsAtMs,40.sp);Spacer(Modifier.height(8.dp))
+  TimerText(s,40.sp);Spacer(Modifier.height(8.dp))
   Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-   s.pauseAction?.let{pi->GlassButton("Pause",interactive){
+   s.pauseAction?.let{pi->GlassButton(if(s.paused)"Resume" else "Pause",interactive){
     try{pi.send()}catch(e:Exception){}}}
    s.cancelAction?.let{pi->GlassButton("Cancel",interactive){
     try{pi.send()}catch(e:Exception){};IslandStore.removeActivity("timer")}}

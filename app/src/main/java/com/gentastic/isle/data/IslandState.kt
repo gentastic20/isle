@@ -45,7 +45,8 @@ sealed interface IslandState{
   override val priority:Int=100}
  data class Timer(val endsAtMs:Long,val label:String="Timer",val pkg:String="",
   val pauseAction:PendingIntent?=null,val cancelAction:PendingIntent?=null,
-  val openIntent:PendingIntent?=null):IslandState{
+  val openIntent:PendingIntent?=null,val paused:Boolean=false,
+  val remainingMs:Long=0):IslandState{
   override val key:String="timer"
   override val priority:Int=80}
  data object Assistant:IslandState{
@@ -82,7 +83,10 @@ object IslandStore{
   primary.value=activities.maxByOrNull{it.priority}
   state.value=transient?:sorted.firstOrNull()?:IslandState.Idle
   secondary.value=if(transient==null)sorted.getOrNull(1) else sorted.firstOrNull()}
+ @Synchronized fun activity(key:String)=activities.firstOrNull{it.key==key}
  @Synchronized fun setActivity(s:IslandState){
+  // Identical re-post (nav/live updates fire ~1/s): no recompose churn.
+  if(activities.firstOrNull{it.key==s.key}==s)return
   activities.removeAll{it.key==s.key};activities.add(s);recompute()}
  @Synchronized fun removeActivity(key:String){
   if(activities.removeAll{it.key==key}){if(focusKey==key)focusKey=null;recompute()}}

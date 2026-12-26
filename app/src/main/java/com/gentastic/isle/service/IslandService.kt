@@ -81,8 +81,9 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     is IslandState.Media->Triple(s.title.ifBlank{"Now playing"},
      s.artist,Notification.CATEGORY_TRANSPORT)
     is IslandState.Timer->Triple("Timer",
-     "Ends "+java.text.SimpleDateFormat("h:mm a",java.util.Locale.US)
-      .format(java.util.Date(s.endsAtMs)),Notification.CATEGORY_ALARM)
+     if(s.paused)"Paused" else "Ends "+
+      java.text.SimpleDateFormat("h:mm a",java.util.Locale.US)
+       .format(java.util.Date(s.endsAtMs)),Notification.CATEGORY_ALARM)
     is IslandState.Call->Triple(s.name,if(s.incoming)"Incoming call"
      else "Ongoing call",Notification.CATEGORY_CALL)
     is IslandState.Live->Triple(s.title,s.text,Notification.CATEGORY_STATUS)
@@ -99,7 +100,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     .setOngoing(s !is IslandState.Idle).setOnlyAlertOnce(true)
     .setShowWhen(false)
     .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-   if(s is IslandState.Timer)b.setWhen(s.endsAtMs)
+   if(s is IslandState.Timer&&!s.paused)b.setWhen(s.endsAtMs)
     .setUsesChronometer(true).setChronometerCountDown(true)
     .setShowWhen(true)
    try{val nm=getSystemService(NotificationManager::class.java)
