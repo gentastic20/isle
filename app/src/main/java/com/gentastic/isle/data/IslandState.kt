@@ -33,8 +33,11 @@ sealed interface IslandState{
   * sports, recording, download... (ongoing notification, not media/timer/call). */
  data class Live(val title:String,val text:String,val pkg:String="",
   val progress:Int=-1,val openIntent:PendingIntent?=null,
-  override val key:String="live"):IslandState{
-  override val priority:Int=40}
+  override val key:String="live",
+  // Timer fallback (end time unknowable, e.g. Samsung RemoteViews)
+  // passes 80 so it still beats Media like a real Timer would --
+  // at the default 40 it was invisible behind music (Gen S24).
+  override val priority:Int=40):IslandState
  data class Alert(val label:String,val value:String="",val icon:String=""):IslandState{
   override val key:String="Alert"
   override val priority:Int=0}

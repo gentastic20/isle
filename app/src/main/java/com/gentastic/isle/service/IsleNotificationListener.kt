@@ -44,16 +44,36 @@ class IsleNotificationListener:NotificationListenerService(){
  /** sbn.key -> (content signature, last peek ms), capped. */
  private val peekSeen=LinkedHashMap<String,Pair<String,Long>>()
 
+ // Samsung's timer notification posts ONCE (chronometer ticks in
+ // SystemUI, no re-posts), so a single missed post -- listener not
+ // yet bound, process restarted, grant toggled -- hid the timer
+ // forever (Gen S24: status chip counting, island showing music).
+ // Rescan what's actually live every 20s; handle(initial=true)
+ // never peeks, and identical activities are no-ops in the store.
+ private val rescan=object:Runnable{override fun run(){
+  scanActive();handler.postDelayed(this,20_000)}}
+ private fun scanActive(){
+  val act=try{activeNotifications}catch(e:Exception){null}?:return
+  act.forEach{handle(it,initial=true)}
+  // Prune activities whose notification vanished without a removal
+  // callback reaching us (same missed-event class as above).
+  val keys=act.map{it.key}.toSet()
+  for(key in sources.keys.toList()){
+   if(sources[key] !in keys){sources.remove(key)
+    IslandStore.removeActivity(key)}}}
+
  override fun onListenerConnected(){
   // Timer/call/live started before we connected (or before an app
   // update restarted us) never re-posts: scan what's already live.
   // Activities only -- peeking the whole backlog is wrong.
-  try{activeNotifications?.forEach{handle(it,initial=true)}}catch(e:Exception){}
+  scanActive()
+  handler.removeCallbacks(rescan);handler.postDelayed(rescan,20_000)
   val p=Prefs(this)
   if(p.enabled&&android.provider.Settings.canDrawOverlays(this))
    try{startForegroundService(android.content.Intent(this,IslandService::class.java))}
    catch(e:Exception){}}
  override fun onListenerDisconnected(){
+  handler.removeCallbacks(rescan)
   // Listener died: activities sourced from notifications are stale.
   sources.clear();peekSeen.clear()
   IslandStore.removeActivityClass(IslandState.Call::class.java)
@@ -93,8 +113,10 @@ class IsleNotificationListener:NotificationListenerService(){
     ?.lastOrNull()?.toString()?.trim().orEmpty()}catch(ex:Exception){}}
   val sub=extra(Notification.EXTRA_SUB_TEXT)
   if(text.isBlank())text=sub
-  if(n.flags and Notification.FLAG_GROUP_SUMMARY!=0)return
-  if(isNoise(sbn,n,title,text))return
+  // Android 16 Live Update / Samsung Now Bar chip text ("14:56"):
+  // for Samsung Clock this is often the ONLY countdown anywhere in
+  // the extras -- title/text can be blank custom-RemoteViews.
+  val shortCrit=extra("android.shortCriticalText")
 
   class Act(val label:String,val pi:android.app.PendingIntent,
    val semantic:Int,val needsInput:Boolean)
@@ -113,21 +135,40 @@ class IsleNotificationListener:NotificationListenerService(){
    sbn.packageName.contains("timer",true)
   val chronometer=e.getBoolean("android.chronometerCountDown",false)||
    e.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER,false)
+  // Promoted Live Update (Android 16 / One UI Now Bar): request
+  // extra, or the system-set FLAG_PROMOTED_ONGOING (API 36 const,
+  // inlined int -- safe to compare on older runtimes).
+  val promoted=e.getBoolean("android.requestPromotedOngoing",false)||
+   n.flags and Notification.FLAG_PROMOTED_ONGOING!=0
   val timeLike=Regex("""^\d{1,2}:\d{2}(:\d{2})?$""")
+  val blob="$title $text $sub $shortCrit"
   // Samsung Clock's timer notification is custom-RemoteViews/Now-Bar:
-  // chronometer extras, category and actions are NOT guaranteed.
-  // Any ongoing clock-package notification that isn't a ringing
-  // alarm/stopwatch is a timer candidate -- the old AOSP-shaped
-  // gates dropped it silently (Gen: timer never shows).
-  val isTimer=(isClock&&(sbn.isOngoing||chronometer||
+  // chronometer extras, category, ongoing flag and actions are NOT
+  // guaranteed, and it may arrive as a group summary or with the
+  // system category -- both used to drop it BEFORE this check ever
+  // ran (Gen S24: chip counting down, island on music). Any clock
+  // notification with a timer signal that isn't a stopwatch or a
+  // ringing/missed/upcoming alarm is a timer.
+  val alarmOnly=(blob.contains("alarm",true)&&
+   !blob.contains("timer",true)&&!chronometer&&
+   !timeLike.matches(shortCrit))||
+   blob.contains("missed",true)||blob.contains("upcoming",true)||
+   act(-1,"snooze")!=null
+  val isTimer=((isClock&&(sbn.isOngoing||promoted||chronometer||
    n.category==Notification.CATEGORY_ALARM||
-   act(-1,"pause","resume")!=null||title.contains("timer",true)||
-   text.contains("timer",true)||timeLike.matches(text)||
-   timeLike.matches(title))&&
-   !title.contains("stopwatch",true)&&!text.contains("stopwatch",true))||
-   (title.contains("timer",true)&&chronometer)
+   act(-1,"pause","resume","cancel")!=null||
+   blob.contains("timer",true)||timeLike.matches(text)||
+   timeLike.matches(title)||timeLike.matches(shortCrit)||
+   e.containsKey(Notification.EXTRA_PROGRESS)))||
+   (title.contains("timer",true)&&(chronometer||promoted)))&&
+   !blob.contains("stopwatch",true)&&!alarmOnly
   val isCall=n.category==Notification.CATEGORY_CALL||
    (n.fullScreenIntent!=null&&(answer!=null||decline!=null))
+  // Group summaries and system noise never peek -- but a timer/call
+  // wearing either disguise (Samsung) must not be dropped here.
+  if(!isTimer&&!isCall){
+   if(n.flags and Notification.FLAG_GROUP_SUMMARY!=0)return
+   if(isNoise(sbn,n,title,text))return}
 
   when{
    isCall->{
@@ -146,17 +187,26 @@ class IsleNotificationListener:NotificationListenerService(){
    isTimer->{
     val resume=act(-1,"resume")
     val paused=resume!=null
-    val ends=timerEndMs(n,title,"$text $sub")
+    // shortCrit first: Samsung's chip countdown is authoritative,
+    // title/text may hold a wall-clock "ends at 1:22" instead.
+    val ends=timerEndMs(n,shortCrit,"$title $text $sub")
     if(ends<=System.currentTimeMillis()){
      // Never silently drop a timer: end unknown (Samsung keeps the
-     // countdown in RemoteViews only) -> Live activity with its
-     // title/text so the island still shows it, tap opens Clock.
+     // countdown in RemoteViews only) -> Live activity at TIMER
+     // priority (80, beats Media) with the chip text, tap opens
+     // Clock. At Live's default 40 this was invisible behind music.
      sources["live:${sbn.packageName}"]=sbn.key
+     sources.remove("timer");IslandStore.removeActivity("timer")
      IslandStore.setActivity(IslandState.Live(
-      title=title.ifBlank{"Timer"},text=text.ifBlank{"Timer running"},
+      title=if(title.isBlank()||timeLike.matches(title))"Timer" else title,
+      text=shortCrit.ifBlank{text.ifBlank{"Timer running"}},
       pkg=sbn.packageName,progress=-1,openIntent=n.contentIntent,
-      key="live:${sbn.packageName}"))}
+      key="live:${sbn.packageName}",priority=80))}
     else{
+     // Real countdown supersedes any earlier fallback for this pkg.
+     if(sources["live:${sbn.packageName}"]==sbn.key){
+      sources.remove("live:${sbn.packageName}")
+      IslandStore.removeActivity("live:${sbn.packageName}")}
      val prev=IslandStore.activity("timer") as? IslandState.Timer
      // Re-posts recompute ends from mm:ss text; keep the original
      // end when it agrees within 2.5s so the countdown never jumps.
