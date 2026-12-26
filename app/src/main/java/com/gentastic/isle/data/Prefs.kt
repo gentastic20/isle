@@ -1,6 +1,7 @@
 package com.gentastic.isle.data
 import android.content.Context
 class Prefs(c:Context){private val p=c.getSharedPreferences("isle",0)
+ init{if(!p.getBoolean("v5",false)){val e=p.edit();p.all.keys.filter{it.startsWith("calibY")}.forEach{e.remove(it)};e.putBoolean("v5",true).apply()}}
  var enabled get()=p.getBoolean("enabled",true); set(v)=p.edit().putBoolean("enabled",v).apply()
  var media get()=p.getBoolean("media",true); set(v)=p.edit().putBoolean("media",v).apply()
  var peeks get()=p.getBoolean("peeks",true); set(v)=p.edit().putBoolean("peeks",v).apply()

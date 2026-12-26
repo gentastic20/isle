@@ -71,14 +71,15 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
   lifecycleRegistry.currentState=Lifecycle.State.STARTED}
  override fun onConfigurationChanged(c:android.content.res.Configuration){
   super.onConfigurationChanged(c);CutoutStore.info.value=CutoutProbe.probe(this)}
- private fun presetDp(s:IslandState,expanded:Boolean,prefs:Prefs,
+ private fun presetDp(s:IslandState,expanded:Boolean,minimal:Boolean,prefs:Prefs,
   holeW:Float,holeH:Float,scale:Float,maxW:Float):Pair<Float,Float>{
   val (w,h)=when(s){
-   is IslandState.Idle->if(prefs.idleMode=="dynamic")170f to 37f
-    else maxOf(holeW*scale,14f) to maxOf(holeH*scale,14f)
-   is IslandState.Search->368f to 360f
-   is IslandState.Media->if(expanded)368f to 168f else 190f to 37f
-   is IslandState.Timer->if(expanded)368f to 128f else 170f to 37f
+   is IslandState.Idle->if(prefs.idleMode=="dynamic")124f to 36f
+    else{val d=(minOf(holeW,holeH)*scale).coerceIn(12f,26f)
+     if(prefs.calibShape=="capsule")(d*1.7f) to d else d to d}
+   is IslandState.Search->368f to 384f
+   is IslandState.Media->when{expanded->368f to 168f;minimal->64f to 37f;else->156f to 37f}
+   is IslandState.Timer->when{expanded->368f to 128f;minimal->56f to 37f;else->144f to 37f}
    is IslandState.Call->368f to 120f
    is IslandState.Assistant->368f to 140f
    is IslandState.Peek->if(expanded)368f to 132f else 320f to 56f
@@ -90,7 +91,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
   val screenWDp=resources.displayMetrics.widthPixels/density
   val maxW=minOf(368f,screenWDp-24f)
   val params=WindowManager.LayoutParams(
-   (80*density).roundToInt(),(64*density).roundToInt(),
+   (48*density).roundToInt(),(48*density).roundToInt(),
    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
@@ -111,6 +112,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
    setContent{
     val s by IslandStore.state.collectAsState()
     val expanded by IslandStore.expanded.collectAsState()
+    val minimal by IslandStore.minimal.collectAsState()
     val cut by CutoutStore.info.collectAsState()
     val prefs=Prefs(this@IslandService)
     val key=cut?.let{"_${it.displayId}_${it.rotation}"}?: ""
@@ -118,16 +120,19 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     val centerY=(cut?.centerYDp?:18f)+prefs.calibY(key)
     val holeW=cut?.widthDp?:18f;val holeH=cut?.heightDp?:18f
     val scale=prefs.calibScale(key)
-    val (pw,ph)=presetDp(s,expanded,prefs,holeW,holeH,scale,maxW)
+    val (pw,ph)=presetDp(s,expanded,minimal,prefs,holeW,holeH,scale,maxW)
     val hug=s is IslandState.Idle||(s is IslandState.Media&&!expanded)||
      (s is IslandState.Timer&&!expanded)
-    // Window = gesture box (>=80x64), centred on cutout for compact,
-    // screen-centred for banner/expanded. Shrink delayed for morph.
-    LaunchedEffect(s,expanded,anchor,centerY){
-     val targetW=(maxOf(pw,80f)*density).roundToInt()
-     val targetH=(maxOf(ph,64f)*density).roundToInt()
+    // Window = visual island + 12dp touch pad ONLY. Anything outside
+    // falls through to the app below (FLAG_NOT_TOUCH_MODAL); the old
+    // 80x64dp minimum + 170dp idle pill ate taps near the top of apps.
+    // Shrink delayed so the morph isn't clipped.
+    LaunchedEffect(s,expanded,minimal,anchor,centerY){
+     val targetW=((pw+12f)*density).roundToInt()
+     val targetH=((ph+12f)*density).roundToInt()
      val targetX=if(hug)(anchor*density).roundToInt() else 0
-     val targetY=maxOf(0f,centerY-ph/2f)
+     val targetY=if(hug)maxOf(0f,centerY-(ph+12f)/2f)
+      else maxOf(4f,centerY-24f)
      val growing=targetW>params.width||targetH>params.height
      if(!growing)delay(380)
      params.width=targetW;params.height=targetH;params.x=targetX
@@ -138,7 +143,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
      try{wm.updateViewLayout(view,params)}catch(e:Exception){}}
     Box(Modifier.fillMaxSize(),contentAlignment=Alignment.TopCenter){
      WaterDrop(s,0f,prefs.opening){
-      IslandPill(s,prefs.idleMode,holeW,holeH,scale,maxW)}}
+      IslandPill(s,prefs.idleMode,holeW,holeH,scale,maxW,prefs.calibShape)}}
     LaunchedEffect(s){if(s is IslandState.Idle)media?.refresh()}}}
   wm.addView(view,params)}
  override fun onDestroy(){view?.let{getSystemService(WindowManager::class.java).removeView(it)}

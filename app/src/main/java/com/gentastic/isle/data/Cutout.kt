@@ -27,7 +27,14 @@ object CutoutProbe{
   fun info(t:CutoutType,r:Rect?):CutoutInfo{
    if(r==null)return CutoutInfo(t,sw/2f,statusDp/2f,0f,0f,sw,sh,rotation,displayId)
    val h=minOf(r.height()/density,statusDp.coerceAtLeast(24f))
-   return CutoutInfo(t,r.exactCenterX()/density,(r.top/density)+h/2f,r.width()/density,h,sw,sh,rotation,displayId)}
+   val w=r.width()/density
+   // Punch-hole rects report full status-bar height (S24: 19x34dp) —
+   // the lens is round, diameter is the smaller side. Using h as-is
+   // made a vertical capsule. Centre from the rect itself.
+   val hole=t==CutoutType.CENTER_HOLE||t==CutoutType.CORNER_LEFT||t==CutoutType.CORNER_RIGHT
+   val d=minOf(w,h)
+   return CutoutInfo(t,r.exactCenterX()/density,r.exactCenterY()/density,
+    if(hole)d else w,if(hole)d else h,sw,sh,rotation,displayId)}
   if(rotation==Surface.ROTATION_90||rotation==Surface.ROTATION_270){
    val edge=rects.firstOrNull(); return info(CutoutType.LANDSCAPE_EDGE,edge)}
   if(top.size>=2){

@@ -92,6 +92,16 @@ object Updater {
         if (out.length() > 0) out else null
     } catch (e: Exception) { null }
 
+    fun canInstall(ctx: Context): Boolean =
+        android.os.Build.VERSION.SDK_INT < 26 || ctx.packageManager.canRequestPackageInstalls()
+
+    fun requestInstallPermission(ctx: Context) {
+        try { ctx.startActivity(Intent(
+            android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+            android.net.Uri.parse("package:${ctx.packageName}"))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) {}
+    }
+
     /** Hand the APK to the system installer (user confirms there). */
     fun install(ctx: Context, apk: File) {
         val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", apk)

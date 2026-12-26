@@ -10,4 +10,7 @@ sealed interface IslandState{
  data class Timer(val endsAtMs:Long,val label:String="Timer"):IslandState
  data object Assistant:IslandState
  data object Search:IslandState}
-object IslandStore{val state=MutableStateFlow<IslandState>(IslandState.Idle);val expanded=MutableStateFlow(false)}
+object IslandStore{val state=MutableStateFlow<IslandState>(IslandState.Idle)
+ val expanded=MutableStateFlow(false)
+ // Apple tiers: expanded -> compact -> minimal (icon-only).
+ val minimal=MutableStateFlow(false)}

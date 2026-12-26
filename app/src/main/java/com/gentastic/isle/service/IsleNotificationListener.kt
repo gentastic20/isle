@@ -27,8 +27,12 @@ class IsleNotificationListener:NotificationListenerService(){
      IslandStore.state.value=peek
      // Transient peeks shrink back like Apple's; ongoing/live ones stay.
      if(!sbn.isOngoing){
-      val r=Runnable{if(IslandStore.state.value==peek)IslandStore.state.value=IslandState.Idle}
-      dismiss=r; handler.postDelayed(r,4500)}}}}
+      lateinit var r:Runnable
+      r=Runnable{when{
+       IslandStore.state.value!=peek->Unit
+       IslandStore.expanded.value->handler.postDelayed(r,5000) // user reading it
+       else->IslandStore.state.value=IslandState.Idle}}
+      dismiss=r; handler.postDelayed(r,5000)}}}}
  override fun onNotificationRemoved(sbn:StatusBarNotification){
   // Only clear peek/call/timer; never stomp media or an alert.
   val s=IslandStore.state.value

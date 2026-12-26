@@ -63,10 +63,10 @@ class MainActivity:ComponentActivity(){
   setContent{MaterialTheme(colorScheme=darkColorScheme()){
    var update by remember{mutableStateOf<ReleaseInfo?>(null)}
    LaunchedEffect(Unit){
-    if(prefs.autoUpdate&&System.currentTimeMillis()-prefs.lastUpdateCheck>6*3600_000L){
+    if(prefs.autoUpdate){
      prefs.lastUpdateCheck=System.currentTimeMillis()
      val r=withContext(Dispatchers.IO){Updater.checkLatest()}
-     if(r!=null&&Updater.isNewer(r.version,Updater.currentVersion(this@MainActivity)))update=r}}
+     if(r!=null)update=r}}
    GlassBackdrop(Modifier.fillMaxSize()){
     Scaffold(containerColor=Color.Transparent,bottomBar={
      NavigationBar(containerColor=Color(0xCC141824)){
@@ -81,10 +81,11 @@ class MainActivity:ComponentActivity(){
        Column{Text("Isle",fontSize=30.sp,fontWeight=FontWeight.Bold,color=Color.White)
         Text("v${Updater.currentVersion(this@MainActivity)} · liquid glass island",
          color=Color.White.copy(alpha=0.65f),fontSize=13.sp)}}
-      update?.let{r->GlassCard(Modifier.fillMaxWidth()){Column{
+      update?.takeIf{Updater.isNewer(it.version,Updater.currentVersion(this@MainActivity))}
+       ?.let{r->GlassCard(Modifier.fillMaxWidth()){Column{
        Text("Update available: ${r.tag}",color=Color.White,fontWeight=FontWeight.SemiBold,fontSize=17.sp)
-       Spacer(Modifier.height(8.dp));Button({tab=1}){Text("View in Updates")}}}}
-      when(tab){0->SettingsTab(prefs);1->UpdatesTab(prefs);else->AboutTab()}}}}}}}
+       Spacer(Modifier.height(8.dp));Button({tab=1}){Text("Download & install")}}}}
+      when(tab){0->SettingsTab(prefs);1->UpdatesTab(prefs,update){update=it};else->AboutTab()}}}}}}}
 
  @Composable private fun ToggleRow(label:String,initial:Boolean,onChange:(Boolean)->Unit){
   var v by remember{mutableStateOf(initial)}
@@ -133,20 +134,21 @@ class MainActivity:ComponentActivity(){
     color=Color.White.copy(alpha=0.8f),fontSize=13.sp)
    Text("Align the red circle so it disappears behind the camera; white ring just visible.",
     color=Color.White.copy(alpha=0.65f),fontSize=13.sp)
+   var shape by remember{mutableStateOf(prefs.calibShape)}
    Box(Modifier.fillMaxWidth().height(90.dp).background(Color(0xFF111111),RoundedCornerShape(16.dp)),
-    contentAlignment=Alignment.TopCenter){
-    Box(Modifier.padding(top=(18+cy).dp).offset(x=cx.dp).size((28*cs).dp)
-     .clip(if(prefs.calibShape=="capsule")RoundedCornerShape(50) else CircleShape)
+    contentAlignment=Alignment.Center){
+    Box(Modifier.offset(x=cx.dp,y=cy.dp)
+     .width(if(shape=="capsule")(48*cs).dp else (28*cs).dp).height((28*cs).dp)
+     .clip(if(shape=="capsule")RoundedCornerShape(50) else CircleShape)
      .background(Color.Red).border(2.dp,Color.White,
-      if(prefs.calibShape=="capsule")RoundedCornerShape(50) else CircleShape))}
+      if(shape=="capsule")RoundedCornerShape(50) else CircleShape))}
    Text("X offset ${cx.toInt()}dp",color=Color.White)
    Slider(cx,{cx=it;prefs.setCalibX(it,key)},valueRange=-24f..24f,steps=47)
    Text("Y offset ${cy.toInt()}dp",color=Color.White)
-   Slider(cy,{cy=it;prefs.setCalibY(it,key)},valueRange=-24f..24f,steps=47)
+   Slider(cy,{cy=it;prefs.setCalibY(it,key)},valueRange=-12f..12f,steps=23)
    Text("Size ${(cs*100).toInt()}%",color=Color.White)
    Slider(cs,{cs=it;prefs.setCalibScale(it,key)},valueRange=0.7f..1.4f)
    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-    var shape by remember{mutableStateOf(prefs.calibShape)}
     Button({shape=if(shape=="circle")"capsule" else "circle";prefs.calibShape=shape}){Text("Shape: $shape")}
     var opening by remember{mutableStateOf(prefs.opening)}
     Button({opening=when(opening){"auto"->"left";"left"->"right";"right"->"centre";else->"auto"};prefs.opening=opening}){Text("Opens: $opening")}}
@@ -155,38 +157,50 @@ class MainActivity:ComponentActivity(){
     var done by remember{mutableStateOf(prefs.calibrated)}
     Button({done=true;prefs.calibrated=true}){Text(if(done)"Calibrated ✓" else "Done")}}}}}
 
- @Composable private fun UpdatesTab(prefs:Prefs){
+ @Composable private fun UpdatesTab(prefs:Prefs,release:ReleaseInfo?,
+  onRelease:(ReleaseInfo?)->Unit){
   val scope=rememberCoroutineScope()
-  var status by remember{mutableStateOf("You're on v${Updater.currentVersion(this)}")}
-  var release by remember{mutableStateOf<ReleaseInfo?>(null)}
+  var checking by remember{mutableStateOf(false)}
   var progress by remember{mutableStateOf<Float?>(null)}
   var downloaded by remember{mutableStateOf<File?>(null)}
+  fun check(){if(checking)return;checking=true
+   scope.launch{val r=withContext(Dispatchers.IO){Updater.checkLatest()}
+    prefs.lastUpdateCheck=System.currentTimeMillis();checking=false
+    if(r!=null)onRelease(r)}}
+  // Always check on entering the tab — previously this tab kept its own
+  // empty state, so the banner knew about v0.4 but no Download button
+  // appeared here until Check was tapped manually.
+  LaunchedEffect(Unit){check()}
+  val newer=release!=null&&
+   Updater.isNewer(release.version,Updater.currentVersion(this))
   GlassCard(Modifier.fillMaxWidth()){Column(verticalArrangement=Arrangement.spacedBy(12.dp)){
    Text("Updates",color=Color.White,fontWeight=FontWeight.SemiBold,fontSize=18.sp)
-   Text(status,color=Color.White.copy(alpha=0.8f),fontSize=14.sp)
-   ToggleRow("Auto-check on launch",prefs.autoUpdate){prefs.autoUpdate=it}
-   Button({status="Checking GitHub Releases…";downloaded=null
-    scope.launch{val r=withContext(Dispatchers.IO){Updater.checkLatest()}
-     prefs.lastUpdateCheck=System.currentTimeMillis();release=r
-     status=when{r==null->"No release found yet (or offline). Updates ship via GitHub Releases."
-      Updater.isNewer(r.version,Updater.currentVersion(this@MainActivity))->"Update available: ${r.tag}"
-      else->"You're up to date (${r.tag} is latest)."}}}){Text("Check for updates")}
-   release?.let{r->
-    if(r.notes.isNotBlank())Text(r.notes.take(1200),
-     color=Color.White.copy(alpha=0.75f),fontSize=13.sp)
-    val newer=Updater.isNewer(r.version,Updater.currentVersion(this@MainActivity))
-    if(newer&&r.apkUrl!=null&&downloaded==null)
-     Button({progress=0f;status="Downloading ${r.apkName}…"
-      scope.launch{val f=withContext(Dispatchers.IO){
-        Updater.download(this@MainActivity,r){p->scope.launch{progress=p}}}
-       progress=null;downloaded=f
-       status=if(f!=null)"Downloaded. Tap install." else "Download failed. Try again or grab it from GitHub."}}){
-      Text("Download ${r.tag}")}
-    if(newer&&r.apkUrl==null)Text("Release has no APK attached yet.",
-     color=Color.White.copy(alpha=0.75f))}
+   Text(when{checking&&release==null->"Checking GitHub Releases…"
+     newer->"Update available: ${release!!.tag} (you're on v${Updater.currentVersion(this)})"
+     release!=null->"You're up to date on v${Updater.currentVersion(this)} (${release.tag} is latest)."
+     else->"You're on v${Updater.currentVersion(this)}. Couldn't reach GitHub yet."},
+    color=Color.White.copy(alpha=0.85f),fontSize=14.sp)
+   if(newer&&release!!.notes.isNotBlank())
+    Text(release!!.notes.take(1200),color=Color.White.copy(alpha=0.75f),fontSize=13.sp)
+   // Download / Install: always visible whenever an update exists.
+   if(newer&&release!!.apkUrl!=null&&downloaded==null)
+    Button({progress=0f
+     scope.launch{val f=withContext(Dispatchers.IO){
+       Updater.download(this@MainActivity,release){p->scope.launch{progress=p}}}
+      progress=null;downloaded=f}},
+     enabled=progress==null){Text("Download ${release!!.tag}")}
+   if(newer&&release!!.apkUrl==null)
+    Text("Release has no APK attached yet.",color=Color.White.copy(alpha=0.75f))
    progress?.let{p->if(p>=0f)LinearProgressIndicator(progress={p},Modifier.fillMaxWidth())
     else LinearProgressIndicator(Modifier.fillMaxWidth())}
-   downloaded?.let{f->Button({Updater.install(this@MainActivity,f)}){Text("Install update")}}
+   downloaded?.let{f->
+    if(!Updater.canInstall(this@MainActivity))
+     Button({Updater.requestInstallPermission(this@MainActivity)}){
+      Text("Allow Isle to install updates")}
+    Button({Updater.install(this@MainActivity,f)}){Text("Install update")}}
+   ToggleRow("Auto-check on launch",prefs.autoUpdate){prefs.autoUpdate=it}
+   Button({check()},enabled=!checking){
+    Text(if(checking)"Checking…" else "Check for updates")}
    Button({startActivity(Intent(Intent.ACTION_VIEW,
      Uri.parse("https://github.com/gentastic20/isle/releases")))}){Text("Open GitHub Releases")}}}}
 

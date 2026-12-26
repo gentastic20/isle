@@ -44,28 +44,42 @@ import kotlin.math.abs
  * target >=80x64dp around visual shell (idle camera pill ~14dp inside
  * status-bar touch zone was untappable in v0.3). */
 @Composable fun IslandPill(state:IslandState,idleMode:String="camera",holeWDp:Float=18f,
- holeHDp:Float=18f,calibScale:Float=1f,maxWDp:Float=368f){
+ holeHDp:Float=18f,calibScale:Float=1f,maxWDp:Float=368f,calibShape:String="circle"){
  var displayed by remember{mutableStateOf(state)}
  var previous by remember{mutableStateOf<IslandState?>(null)}
  val morph=remember{Animatable(1f)}
  val expanded by IslandStore.expanded.collectAsState()
+ val minimal by IslandStore.minimal.collectAsState()
+ var lastTouch by remember{mutableLongStateOf(0L)}
  val haptics=LocalHapticFeedback.current
  LaunchedEffect(state){
-  if(displayed::class==state::class){displayed=state;previous=null;morph.snapTo(1f)}
-  else{previous=displayed;displayed=state
+  if(displayed::class==state::class){displayed=state;previous=null;morph.snapTo(1f)
+   if(state is IslandState.Media&&state.playing)IslandStore.minimal.value=false}
+  else{previous=displayed;displayed=state;IslandStore.minimal.value=false
    if(state !is IslandState.Media&&state !is IslandState.Peek&&state !is IslandState.Timer)
     IslandStore.expanded.value=false
    morph.snapTo(0f);morph.animateTo(1f,tween(320,easing=FastOutSlowInEasing));previous=null}}
- LaunchedEffect(expanded,displayed::class){
-  if(expanded){delay(8000);IslandStore.expanded.value=false}}
+ // Apple timing: expanded shrinks to compact after 5s untouched;
+ // paused media compact shrinks to minimal (art only) after 15s;
+ // timer compact to minimal (icon only) after 30s. Playing media and
+ // calls stay compact like Live Activities. Any touch resets.
+ LaunchedEffect(expanded,minimal,displayed,lastTouch){
+  when{
+   expanded->{delay(5000);IslandStore.expanded.value=false}
+   minimal->Unit
+   displayed is IslandState.Media&&!(displayed as IslandState.Media).playing->
+    {delay(15000);IslandStore.minimal.value=true}
+   displayed is IslandState.Timer->{delay(30000);IslandStore.minimal.value=true}
+   else->Unit}}
  val expandable=displayed is IslandState.Media||displayed is IslandState.Peek||
   displayed is IslandState.Timer
  val (tw0,th)=when(displayed){
-  is IslandState.Idle->if(idleMode=="dynamic")170.dp to 37.dp
-   else (holeWDp*calibScale).dp.coerceAtLeast(14.dp) to (holeHDp*calibScale).dp.coerceAtLeast(14.dp)
-  is IslandState.Search->368.dp to 360.dp
-  is IslandState.Media->if(expanded)368.dp to 168.dp else 190.dp to 37.dp
-  is IslandState.Timer->if(expanded)368.dp to 128.dp else 170.dp to 37.dp
+  is IslandState.Idle->if(idleMode=="dynamic")124.dp to 36.dp
+   else{val d=(minOf(holeWDp,holeHDp)*calibScale).dp.coerceIn(12.dp,26.dp)
+    if(calibShape=="capsule")(d*1.7f) to d else d to d}
+  is IslandState.Search->368.dp to 384.dp
+  is IslandState.Media->when{expanded->368.dp to 168.dp;minimal->64.dp to 37.dp;else->156.dp to 37.dp}
+  is IslandState.Timer->when{expanded->368.dp to 128.dp;minimal->56.dp to 37.dp;else->144.dp to 37.dp}
   is IslandState.Call->368.dp to 120.dp
   is IslandState.Assistant->368.dp to 140.dp
   is IslandState.Peek->if(expanded)368.dp to 132.dp else 320.dp to 56.dp
@@ -91,6 +105,7 @@ import kotlin.math.abs
   displayed is IslandState.Search||displayed is IslandState.Peek||
    displayed is IslandState.Alert->IslandStore.state.value=IslandState.Idle}}
  fun onTap(){haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove);when{
+  minimal->IslandStore.minimal.value=false
   displayed is IslandState.Search->IslandStore.state.value=IslandState.Idle
   expandable->IslandStore.expanded.value=!expanded
   displayed is IslandState.Alert->IslandStore.state.value=IslandState.Idle
@@ -101,12 +116,12 @@ import kotlin.math.abs
   IslandStore.state.value=if(displayed is IslandState.Search)IslandState.Idle else IslandState.Search}
  var dragX by remember{mutableFloatStateOf(0f)}
  var dragY by remember{mutableFloatStateOf(0f)}
- Box(Modifier.width(maxOf(w,80.dp)).height(maxOf(h,64.dp))
+ Box(Modifier.width(w+12.dp).height(h+12.dp)
   .pointerInput(displayed::class,expanded){detectTapGestures(
-   onPress={pressed=true;tryAwaitRelease();pressed=false},
+   onPress={pressed=true;lastTouch=System.currentTimeMillis();tryAwaitRelease();pressed=false},
    onTap={onTap()},onLongPress={onLongPress()})}
   .pointerInput(displayed::class,expanded){detectDragGestures(
-   onDragStart={dragX=0f;dragY=0f},
+   onDragStart={dragX=0f;dragY=0f;lastTouch=System.currentTimeMillis()},
    onDrag={change,amount->change.consume();dragX+=amount.x;dragY+=amount.y},
    onDragEnd={val ax=abs(dragX);val ay=abs(dragY);when{
     ay>ax&&dragY<-48f->collapseOrDismiss()
@@ -117,7 +132,7 @@ import kotlin.math.abs
      if(dragX<0)MediaControls.next() else MediaControls.prev()}
     ax>64f&&(displayed is IslandState.Peek||displayed is IslandState.Search)->
      IslandStore.state.value=IslandState.Idle}})},
-  contentAlignment=Alignment.TopCenter){
+  contentAlignment=Alignment.Center){
   Box(Modifier.width(w).height(h)
    .graphicsLayer{scaleX=pressScale;scaleY=pressScale}
    .clip(shape)
@@ -127,21 +142,23 @@ import kotlin.math.abs
     intensity=if(big)1f else 0.45f,shape=shape),
    contentAlignment=Alignment.Center){
    previous?.let{old->MorphLayer(1f-p,p*10f,1f-0.06f*p){Content(old,false,false)}}
-   MorphLayer(p,(1f-p)*10f,0.94f+0.06f*p){Content(displayed,expanded,true)}}}}
+   MorphLayer(p,(1f-p)*10f,0.94f+0.06f*p){Content(displayed,expanded,true,minimal)}}}}
 @Composable private fun MorphLayer(alpha:Float,blurDp:Float,scale:Float,
  content:@Composable ()->Unit){
  if(alpha<=0.01f)return
  var m:Modifier=Modifier.fillMaxSize().graphicsLayer{this.alpha=alpha;scaleX=scale;scaleY=scale}
  if(blurDp>0.4f)m=m.blur(blurDp.dp)
  Box(m.padding(horizontal=16.dp),contentAlignment=Alignment.Center){content()}}
-@Composable private fun Content(s:IslandState,expanded:Boolean,interactive:Boolean){
+@Composable private fun Content(s:IslandState,expanded:Boolean,interactive:Boolean,minimal:Boolean=false){
  val ctx=LocalContext.current
  when(s){
   is IslandState.Idle->Unit
-  is IslandState.Media->if(expanded)MediaExpanded(s,interactive) else Row(
+  is IslandState.Media->if(minimal)Art(s.art,24.dp)
+   else if(expanded)MediaExpanded(s,interactive) else Row(
    Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,
    horizontalArrangement=Arrangement.SpaceBetween){Art(s.art,24.dp);Wave(s.playing)}
-  is IslandState.Timer->if(expanded)TimerExpanded(s,interactive) else Row(
+  is IslandState.Timer->if(minimal)Text("⏳",fontSize=15.sp)
+   else if(expanded)TimerExpanded(s,interactive) else Row(
    Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,
    horizontalArrangement=Arrangement.SpaceBetween){
    Text("⏳",fontSize=15.sp);CountdownText(s.endsAtMs,15.sp)}
@@ -298,7 +315,7 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
  LaunchedEffect(query){if(query.isNotBlank()&&apps.isEmpty())
   apps=withContext(Dispatchers.IO){SearchActions.installedApps(ctx)}}
  fun dismiss(){IslandStore.state.value=IslandState.Idle}
- Column(Modifier.fillMaxSize().padding(vertical=12.dp)){
+ Column(Modifier.fillMaxSize().padding(top=30.dp,bottom=14.dp)){
   Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
    Box(Modifier.weight(1f)){
     if(query.isEmpty())Text("Search or Ask",color=Color.White.copy(alpha=0.5f),fontSize=20.sp)
