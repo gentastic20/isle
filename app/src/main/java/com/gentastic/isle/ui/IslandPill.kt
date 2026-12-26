@@ -122,7 +122,9 @@ import kotlin.math.roundToInt
   is IslandState.Live->if(shownExpanded)368.dp to 140.dp else 164.dp to 37.dp
   is IslandState.Call->if((displayed as IslandState.Call).incoming)368.dp to 128.dp else 160.dp to 37.dp
   is IslandState.Assistant->368.dp to 132.dp
-  is IslandState.Peek->368.dp to if(shownExpanded)184.dp else 116.dp
+  is IslandState.Peek->368.dp to when{!shownExpanded->92.dp
+   (displayed as IslandState.Peek).actions.isNotEmpty()->176.dp
+   (displayed as IslandState.Peek).text.isBlank()->116.dp;else->140.dp}
   is IslandState.Alert->320.dp to 56.dp}
  val tw=minOf(tw0,maxWDp.dp)
  val big=displayed is IslandState.Search||shownExpanded||
@@ -135,7 +137,9 @@ import kotlin.math.roundToInt
  val spec=remember{spring<Dp>(dampingRatio=0.82f,stiffness=300f)}
  val w by animateDpAsState(tw,spec,label="w")
  val h by animateDpAsState(th,spec,label="h")
- val radius by animateDpAsState(if(big)44.dp else th/2,spec,label="r")
+ val radius by animateDpAsState(when{
+  displayed is IslandState.Peek&&!shownExpanded->34.dp
+  big->44.dp;else->th/2},spec,label="r")
  val shape=RoundedCornerShape(radius)
  // Realtime liquid glass in EVERY state (idle included) -- Gen:
  // "no actual realtime liquid glass yet" when it only ran on big
@@ -164,7 +168,7 @@ import kotlin.math.roundToInt
   if(d is IslandState.Peek)IslandStore.dismissTransient(d)
   IslandStore.expanded.value=false}
  fun collapseOrDismiss(){when{
-  expanded->IslandStore.expanded.value=false
+  IslandStore.expanded.value->IslandStore.expanded.value=false
   displayed is IslandState.Search||displayed is IslandState.Peek||
    displayed is IslandState.Alert->IslandStore.dismissTransient()}}
  // Apple gestures (iPhone User Guide): tap activity = open its app;
@@ -173,33 +177,41 @@ import kotlin.math.roundToInt
  // island = Spotlight/Search (from idle) or expand; long-press idle =
  // Search; swipe up on banner = dismiss. One unified pointer loop --
  // separate detectTap+detectDrag competed and swipes died (v0.6).
- val tapH by rememberUpdatedState(::onTapImpl)
- fun onTapImpl(){haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove);when{
-  minimal->IslandStore.minimal.value=false
+ // Inline lambdas, NOT ::localFun references: the old code took a
+ // function reference to each handler BEFORE its local-fun
+ // declaration (forward reference) and the reference captured the
+ // composition values (expandable/expanded/minimal) of whichever
+ // recomposition created it, so gestures acted on stale state.
+ // A fresh lambda per recomposition + rememberUpdatedState means
+ // the Unit-keyed pointer loop always calls the latest handler;
+ // expanded/minimal are read from the flows at gesture time.
+ val tapH by rememberUpdatedState({
+  haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove);when{
+  IslandStore.minimal.value->IslandStore.minimal.value=false
   displayed is IslandState.Search->Unit // tapping card must not dismiss typing
   displayed is IslandState.Alert->IslandStore.dismissTransient()
   displayed is IslandState.Idle->Unit // Apple: idle tap does nothing
-  expanded->Unit // controls inside handle taps
-  else->openApp()}}
- val longH by rememberUpdatedState(::onLongPressImpl)
- fun onLongPressImpl(){haptics.performHapticFeedback(HapticFeedbackType.LongPress);when{
+  IslandStore.expanded.value->Unit // controls inside handle taps
+  else->openApp()}})
+ val longH by rememberUpdatedState({
+  haptics.performHapticFeedback(HapticFeedbackType.LongPress);when{
   displayed is IslandState.Search->IslandStore.dismissTransient()
-  expandable->IslandStore.expanded.value=!expanded
+  expandable->IslandStore.expanded.value=!IslandStore.expanded.value
   displayed is IslandState.Idle->IslandStore.showTransient(IslandState.Search)
-  else->Unit}}
- val downH by rememberUpdatedState(::onSwipeDownImpl)
- fun onSwipeDownImpl(){haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove);when{
+  else->Unit}})
+ val downH by rememberUpdatedState({
+  haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove);when{
   displayed is IslandState.Search->Unit
-  expandable&&!expanded->IslandStore.expanded.value=true
-  else->IslandStore.showTransient(IslandState.Search)}}
- val upH by rememberUpdatedState(::onSwipeUpImpl)
- fun onSwipeUpImpl(){haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-  collapseOrDismiss()}
- val sideH by rememberUpdatedState(::onSwipeSideImpl)
- fun onSwipeSideImpl(dir:Int){haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove);when{
+  expandable&&!IslandStore.expanded.value->IslandStore.expanded.value=true
+  else->IslandStore.showTransient(IslandState.Search)}})
+ val upH by rememberUpdatedState({
+  haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+  collapseOrDismiss()})
+ val sideH by rememberUpdatedState<(Int)->Unit>({ _->
+  haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove);when{
   displayed is IslandState.Peek||displayed is IslandState.Search||
    displayed is IslandState.Alert->IslandStore.dismissTransient()
-  else->IslandStore.focusNext()}}
+  else->IslandStore.focusNext()}})
  val secRoomTarget=if(secondary!=null&&!big)90.dp else 0.dp
  val secRoom by animateDpAsState(secRoomTarget,spec,label="sec")
  // Window tracks the animated shell every frame (service side):
@@ -325,7 +337,7 @@ import kotlin.math.roundToInt
  val bigLayer=expanded||state is IslandState.Search||state is IslandState.Peek||
   state is IslandState.Assistant||(state as? IslandState.Call)?.incoming==true
  val padH=when{minimal->0.dp;bigLayer->18.dp;else->14.dp}
- val padV=when{minimal->0.dp;bigLayer->12.dp;else->4.dp}
+ val padV=when{minimal->0.dp;state is IslandState.Peek&&!expanded->8.dp;bigLayer->12.dp;else->4.dp}
  Box(m.padding(horizontal=padH,vertical=padV),contentAlignment=Alignment.Center){content()}}
 /** Leading/trailing slots either side of the camera hole: the centre
  * spacer is holeGuardDp wide and always empty, so no content can
@@ -356,7 +368,7 @@ import kotlin.math.roundToInt
    // Top row slots either side of the hole; title/text below it.
    HoleSlots(holeGuardDp,{AppIcon(s.pkg)},
     {Text("›",color=Color.White.copy(alpha=0.6f),fontSize=20.sp)})
-   Spacer(Modifier.height(8.dp))
+   Spacer(Modifier.height(6.dp))
    Text(s.title,color=Color.White,fontSize=15.sp,fontWeight=FontWeight.SemiBold,
     maxLines=1,overflow=TextOverflow.Ellipsis)
    if(s.text.isNotBlank())Text(s.text,color=Color.White.copy(alpha=0.6f),fontSize=13.sp,

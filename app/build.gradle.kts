@@ -1,6 +1,6 @@
 plugins{id("com.android.application");id("org.jetbrains.kotlin.android");id("org.jetbrains.kotlin.plugin.compose")}
 android{namespace="com.gentastic.isle";compileSdk=35
- defaultConfig{applicationId="com.gentastic.isle";minSdk=31;targetSdk=35;versionCode=12;versionName="0.8.2"}
+ defaultConfig{applicationId="com.gentastic.isle";minSdk=31;targetSdk=35;versionCode=13;versionName="0.8.3"}
  // Sideload signing, in priority order:
  //  1. Stable release keystore from CI secrets (ISLE_KEYSTORE_FILE etc.,
  //     decoded by build.yml from ISLE_KEYSTORE_B64) — survives cache

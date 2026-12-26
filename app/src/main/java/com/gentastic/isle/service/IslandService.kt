@@ -187,7 +187,8 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
    is IslandState.Live->if(expanded)368f to 140f else 164f to 37f
    is IslandState.Call->if(s.incoming)368f to 128f else 160f to 37f
    is IslandState.Assistant->368f to 132f
-   is IslandState.Peek->368f to if(expanded)184f else 116f
+   is IslandState.Peek->368f to when{!expanded->92f
+    s.actions.isNotEmpty()->176f;s.text.isBlank()->116f;else->140f}
    is IslandState.Alert->320f to 56f}
   return minOf(w,maxW) to h}
  private fun showOverlay(){
