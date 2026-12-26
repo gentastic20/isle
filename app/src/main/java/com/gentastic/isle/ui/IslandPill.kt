@@ -171,9 +171,8 @@ import kotlin.math.sin
  // GraphicsLayerScope.shape, turning the graphicsLayer lambda's
  // `shape=...` clip assignment into a val reassignment error.
  val fallbackShape=RoundedCornerShape(targetRadius)
- // Realtime liquid glass in EVERY state (idle included) -- Gen:
- // "no actual realtime liquid glass yet" when it only ran on big
- // cards. Clock throttled to 30fps, read in draw phase only.
+ // Liquid glass ONLY on the Search card (see shell below): the
+ // island itself is flat opaque black like Apple's, no rim.
  val glassTime=rememberGlassTime()
  val crossBlur by GlassState.crossBlur.collectAsState()
  var pressed by remember{mutableStateOf(false)}
@@ -313,12 +312,6 @@ import kotlin.math.sin
     layout(sw,sh){placeable.place(0,0)}}
    .graphicsLayer{scaleX=pressScale;scaleY=pressScale
     shape=RoundedCornerShape(radiusState.value);clip=true}
-   // Glass is the DEFAULT look, no screen capture: Search is
-   // translucent (thinner still when real cross-window blur is on,
-   // so the blurred backdrop carries it; on Samsung blur-off it
-   // still reads as glass, not a black slab), expanded / peek /
-   // incoming call / assistant / alert sit at 0.92, and compact +
-   // idle stay Apple opaque black around the camera.
    // Apple: island shell is OPAQUE black in every presentation
    // (expanded included -- 0.92 showed widgets through = cheap).
    // Only Search is a glass card: translucent, thinner when real
@@ -327,15 +320,20 @@ import kotlin.math.sin
     displayed is IslandState.Search&&glassBlur&&crossBlur->0.55f
     displayed is IslandState.Search->0.82f
     else->1f}))
-  shell=shell.liquidGlass(time=glassTime,radiusDp=targetRadius.value,
-   radiusProvider={radiusState.value.value},
-   pressProvider={pressAmount.value},
-   intensity=when{displayed is IslandState.Search->1.0f
-    shownExpanded||displayed is IslandState.Assistant||
-     (displayed as? IslandState.Call)?.incoming==true->0.55f
-    displayed is IslandState.Peek||displayed is IslandState.Alert->0.55f
-    displayed is IslandState.Idle->0.35f;else->0.45f},
-   shape=fallbackShape)
+  // ALL BLACK, exactly like Apple's Dynamic Island (Gen S24:
+  // "Ugly boundary. Make it all black. I said right?"). The AGSL
+  // rim painted a grey wash + bright edge line over the black
+  // shell -- a visible boundary Apple does not have. Apple's
+  // island is a flat opaque black shape in EVERY presentation:
+  // idle, compact, minimal, expanded, peek, call, alert,
+  // assistant. No rim, no sheen, no specular, no border. Liquid
+  // glass lives where Apple puts it: the Search-or-Ask card
+  // below and in-app (Kyant backdrop) -- never on the island.
+  if(displayed is IslandState.Search)
+   shell=shell.liquidGlass(time=glassTime,radiusDp=targetRadius.value,
+    radiusProvider={radiusState.value.value},
+    pressProvider={pressAmount.value},intensity=1.0f,
+    shape=fallbackShape)
   // Offset by half the bubble+gap so the PRIMARY shell stays centred
   // on the camera hole; the minimal bubble detaches to its right
   // (centring the whole row shifted slots off the hole by 22.5dp).
@@ -353,11 +351,11 @@ import kotlin.math.sin
     Content(displayed,shownExpanded,true,shownMinimal,holeGuardDp)}}
   // Apple minimal: second activity as detached circular bubble.
   secondary?.takeIf{!big}?.let{sec->
+   // Minimal bubble: flat opaque black like the primary shell,
+   // no glass rim/boundary (Apple detached bubble is plain black).
    Box(Modifier.height(37.dp)
     .width(if(sec is IslandState.Timer)62.dp else 37.dp)
     .clip(RoundedCornerShape(50)).background(Color.Black)
-    .liquidGlass(time=glassTime,radiusDp=50f,intensity=0.45f,
-     shape=RoundedCornerShape(50))
     .clickable(interactionSource=remember{MutableInteractionSource()},
      indication=null){IslandStore.focusNext()},
     contentAlignment=Alignment.Center){MinimalGlyph(sec)}}}}}
@@ -621,8 +619,9 @@ private fun fmtMs(ms:Long):String{val sec=ms/1000
   IosGlyph(kind,Color.White,Modifier.size(glyph).graphicsLayer{
    scaleX=scale;scaleY=scale})}}
 @Composable private fun GlassButton(label:String,interactive:Boolean,onClick:()->Unit){
+ // Apple expanded-island buttons: flat white-16% capsule, NO border
+ // (the rim-brush outline was another visible boundary on black).
  Box(Modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha=0.16f))
-  .border(1.dp,shellRimBrush(),RoundedCornerShape(50))
   .clickable(interactionSource=remember{MutableInteractionSource()},indication=null,
    enabled=interactive,onClick=onClick).padding(horizontal=16.dp,vertical=8.dp)){
   Text(label,color=Color.White,fontSize=14.sp,fontWeight=FontWeight.SemiBold)}}

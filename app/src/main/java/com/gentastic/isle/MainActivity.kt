@@ -280,7 +280,7 @@ class MainActivity:ComponentActivity(){
       color=Ios.Secondary,fontSize=13.sp)}
     Text("●",color=Ios.Green,fontSize=12.sp)}}
   IosGroup(header="Island",
-   footer="Liquid glass is always on — no screen capture, ever. The shell stays black like Apple's, with a glass rim, specular edge and sheen."){
+   footer="The island is flat opaque black like Apple's Dynamic Island — no rim, no boundary. Liquid glass lives in-app and on Search, no screen capture, ever."){
    IosToggleRow(IosIconKind.Island,Color(0xFF000000),"Island",null,prefs.enabled){prefs.enabled=it
     if(it&&Settings.canDrawOverlays(this@MainActivity))
      try{startForegroundService(Intent(this@MainActivity,IslandService::class.java))}catch(e:Exception){}
