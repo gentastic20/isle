@@ -1,32 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Isle logo: black dynamic-island pill with liquid-glass specular rim
-     and dispersion edge, camera dot, over a soft aurora gradient. -->
+<!-- Isle logo, minimal Apple-style: one black Dynamic Island pill centred
+     on iOS system grey. Camera lens sits in the left cap, orange waveform
+     in the right cap, a faint specular line hints at liquid glass.
+     Nothing else. Background rect kept so the in-app logo (which draws
+     this drawable directly) matches the launcher icon. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#0B1026"
+    <path android:fillColor="#F2F2F7"
         android:pathData="M0,0h108v108h-108z"/>
-    <path android:fillColor="#3A86FF" android:fillAlpha="0.45"
-        android:pathData="M54,54m-46,0a46,46 0,1 1,92 0a46,46 0,1 1,-92 0"/>
-    <path android:fillColor="#BF5AF2" android:fillAlpha="0.35"
-        android:pathData="M78,80m-34,0a34,34 0,1 1,68 0a34,34 0,1 1,-68 0"/>
-    <!-- dispersion rim -->
-    <path android:strokeColor="#64D2FF" android:strokeWidth="2.5" android:fillColor="#00000000"
-        android:pathData="M30,38h48a16,16 0,0 1,0 32h-48a16,16 0,0 1,0 -32z"/>
-    <path android:strokeColor="#FF6482" android:strokeWidth="1.5" android:fillColor="#00000000"
-        android:pathData="M30,40h48a14,14 0,0 1,0 28h-48a14,14 0,0 1,0 -28z"/>
     <!-- black pill -->
     <path android:fillColor="#000000"
-        android:pathData="M30,40h48a14,14 0,0 1,0 28h-48a14,14 0,0 1,0 -28z"/>
+        android:pathData="M35,42h38a12,12 0,0 1,0 24h-38a12,12 0,0 1,0 -24z"/>
     <!-- specular highlight -->
-    <path android:fillColor="#FFFFFF" android:fillAlpha="0.35"
-        android:pathData="M34,43h40a3,3 0,0 1,0 6h-40a3,3 0,0 1,0 -6z"/>
-    <!-- camera dot -->
-    <path android:fillColor="#1C1C1E"
-        android:pathData="M54,54m-6,0a6,6 0,1 1,12 0a6,6 0,1 1,-12 0"/>
-    <path android:fillColor="#64D2FF" android:fillAlpha="0.8"
-        android:pathData="M52,52m-2,0a2,2 0,1 1,4 0a2,2 0,1 1,-4 0"/>
-    <!-- waveform -->
+    <path android:fillColor="#FFFFFF" android:fillAlpha="0.16"
+        android:pathData="M34,44.6h40a0.8,0.8 0,0 1,0 1.6h-40a0.8,0.8 0,0 1,0 -1.6z"/>
+    <!-- camera lens, centre of left cap -->
+    <path android:fillColor="#2C2C2E"
+        android:pathData="M35,54m-3.4,0a3.4,3.4 0,1 1,6.8 0a3.4,3.4 0,1 1,-6.8 0"/>
+    <path android:fillColor="#636366"
+        android:pathData="M35,54m-1.2,0a1.2,1.2 0,1 1,2.4 0a1.2,1.2 0,1 1,-2.4 0"/>
+    <!-- waveform, centre of right cap -->
     <path android:fillColor="#FF9F0A"
-        android:pathData="M70,50h3v8h-3zM76,47h3v14h-3z"/>
+        android:pathData="M67.45,52.4a1.15,1.15 0,0 1,2.3 0v3.2a1.15,1.15 0,0 1,-2.3 0zM71.85,50.15a1.15,1.15 0,0 1,2.3 0v7.7a1.15,1.15 0,0 1,-2.3 0zM76.25,52.4a1.15,1.15 0,0 1,2.3 0v3.2a1.15,1.15 0,0 1,-2.3 0z"/>
 </vector>
