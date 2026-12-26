@@ -176,11 +176,14 @@ class MainActivity:ComponentActivity(){
     else{
      // Three pages side by side, translated by the pill position.
      BoxWithConstraints(Modifier.fillMaxSize().layerBackdrop(backdrop)
-      .clipToBounds()){
+      .clipToBounds(),contentAlignment=Alignment.TopStart){
       val pageW=maxWidth;val pageWPx=constraints.maxWidth.toFloat()
       // requiredWidth: the row must lay out 3 pages wide inside
       // a 1-page container (plain width would coerce to fit).
-      Row(Modifier.requiredWidth(pageW*3).fillMaxHeight()
+      // TopStart is load-bearing: a centred 3-page row in a
+      // 1-page box starts one page left, shifting every tab.
+      Row(Modifier.align(Alignment.TopStart)
+       .requiredWidth(pageW*3).fillMaxHeight()
        .offset{IntOffset(
         -kotlin.math.round(blobPos.value*pageWPx).toInt(),0)}){
        PageColumn(pageW,pageScrolls[0]){
