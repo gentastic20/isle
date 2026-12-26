@@ -2,6 +2,8 @@ package com.gentastic.isle
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -31,11 +33,34 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 class MainActivity:ComponentActivity(){
- override fun onCreate(b:Bundle?){super.onCreate(b);val prefs=Prefs(this)
+ // Hoisted out of setContent so onNewIntent (screenshot script re-launches
+ // with --activity-clear-top --activity-single-top) can switch tabs too.
+ private var tab by mutableStateOf(0)
+ override fun onNewIntent(i:Intent){super.onNewIntent(i);setIntent(i);applyDemo(i)}
+ // Debug-only demo/screenshot hook, e.g.:
+ //   am start -n com.gentastic.isle/.MainActivity --ei tab 1 --es demo media
+ // demo: media|search|peek|timer. No-op in release (DEBUG=false, R8 strips).
+ private fun applyDemo(i:Intent?){
+  if(!BuildConfig.DEBUG||i==null)return
+  if(i.hasExtra("tab"))tab=i.getIntExtra("tab",0).coerceIn(0,2)
+  val state=when(i.getStringExtra("demo")?.lowercase()){
+   "media"->IslandState.Media("Midnight City","M83",playing=true,art=null,pkg="",positionMs=65_000L,durationMs=245_000L)
+   "search"->IslandState.Search
+   "peek"->IslandState.Peek("Isle","Island demo peek — tap to expand",packageName)
+   "timer"->IslandState.Timer(System.currentTimeMillis()+15*60_000L)
+   else->return}
+  startForegroundService(Intent(this,IslandService::class.java))
+  IslandStore.expanded.value=false // each demo starts compact
+  IslandStore.state.value=state
+  // First service start races this: MediaRepo.refresh() with no live
+  // session resets Media->Idle, and our own listener turns the FGS
+  // notification into a Peek. Re-assert once the service has settled
+  // (the peek's 4.5s dismiss only fires if it is still the state).
+  Handler(Looper.getMainLooper()).postDelayed({IslandStore.state.value=state},1200)}
+ override fun onCreate(b:Bundle?){super.onCreate(b);val prefs=Prefs(this);applyDemo(intent)
   window.decorView.setOnApplyWindowInsetsListener{v,insets->
    CutoutStore.info.value=CutoutProbe.probe(this,insets.displayCutout);v.onApplyWindowInsets(insets)}
   setContent{MaterialTheme(colorScheme=darkColorScheme()){
-   var tab by remember{mutableStateOf(0)}
    var update by remember{mutableStateOf<ReleaseInfo?>(null)}
    LaunchedEffect(Unit){
     if(prefs.autoUpdate&&System.currentTimeMillis()-prefs.lastUpdateCheck>6*3600_000L){

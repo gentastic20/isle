@@ -7,7 +7,7 @@ android{namespace="com.gentastic.isle";compileSdk=35
  buildTypes{release{isMinifyEnabled=true;isShrinkResources=true
   signingConfig=signingConfigs.getByName("debug")
   proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))}}
- buildFeatures{compose=true}
+ buildFeatures{compose=true;buildConfig=true}
  compileOptions{sourceCompatibility=JavaVersion.VERSION_17;targetCompatibility=JavaVersion.VERSION_17}
  kotlinOptions{jvmTarget="17"}}
 dependencies{

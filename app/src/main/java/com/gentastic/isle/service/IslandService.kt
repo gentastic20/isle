@@ -4,21 +4,29 @@ import android.content.*
 import android.content.pm.ServiceInfo
 import android.graphics.PixelFormat
 import android.hardware.camera2.*
-import android.media.session.*
 import android.os.*
 import android.view.*
+import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationCompat
 import androidx.lifecycle.*
 import androidx.savedstate.*
 import com.gentastic.isle.data.*
 import com.gentastic.isle.ui.IslandPill
 import com.gentastic.isle.ui.WaterDrop
-import androidx.compose.foundation.layout.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
+
+/** Overlay window sized to island preset + touch padding (was full-width
+ * x200dp: blocked status-bar/app touches across the top, and the tiny
+ * camera-fit pill sat in the status-bar touch zone so tap/hold died).
+ * Grow immediately, shrink after morph settles. Search state makes the
+ * window focusable so the Search-or-Ask text field gets the keyboard;
+ * outside touch dismisses it. */
 class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegistryOwner{
  private val lifecycleRegistry=LifecycleRegistry(this)
  override val lifecycle get()=lifecycleRegistry
@@ -30,15 +38,12 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
  private var media:MediaRepo?=null
  private var torchCb:CameraManager.TorchCallback?=null
  private val battery=object:BroadcastReceiver(){override fun onReceive(c:Context,i:Intent){
-  // BATTERY_CHANGED fires constantly: alert only on the plug-in edge, and
-  // ignore the sticky first broadcast so start-up doesn't spam "Charging".
   val plugged=i.getIntExtra(BatteryManager.EXTRA_PLUGGED,0)!=0
-  val prev=wasPlugged; wasPlugged=plugged
+  val prev=wasPlugged;wasPlugged=plugged
   val cur=IslandStore.state.value
   if(prev==false&&plugged){val alert=IslandState.Alert("⚡ Charging",
     i.getIntExtra(BatteryManager.EXTRA_LEVEL,-1).toString()+"%")
    IslandStore.state.value=alert
-   // Apple-style transient: charging flash shrinks back after ~4s.
    Handler(Looper.getMainLooper()).postDelayed(
     {if(IslandStore.state.value==alert)IslandStore.state.value=IslandState.Idle},4000)}
   else if(prev==true&&!plugged&&cur is IslandState.Alert&&cur.label.contains("Charging"))
@@ -55,49 +60,91 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
   val cam=getSystemService(CameraManager::class.java)
   torchCb=object:CameraManager.TorchCallback(){
    override fun onTorchModeChanged(id:String,enabled:Boolean){
+    TorchState.on=enabled
     val cur=IslandStore.state.value
-    if(enabled)IslandStore.state.value=IslandState.Alert("Flashlight on")
-    else if(cur is IslandState.Alert&&cur.label.contains("Flashlight"))
+    if(enabled&&cur !is IslandState.Search)IslandStore.state.value=IslandState.Alert("Flashlight on")
+    else if(!enabled&&cur is IslandState.Alert&&cur.label.contains("Flashlight"))
      IslandStore.state.value=IslandState.Idle}}
   cam.registerTorchCallback(torchCb!!,Handler(Looper.getMainLooper()))
-  // Live media sessions (event-driven, no polling). Previously MediaRepo
-  // existed but was never started, so the media island could never appear.
   media=MediaRepo(this).also{it.start()}
-  CutoutStore.info.value=CutoutProbe.probe(this); showOverlay(); lifecycleRegistry.currentState=Lifecycle.State.STARTED}
- override fun onConfigurationChanged(c:android.content.res.Configuration){super.onConfigurationChanged(c);CutoutStore.info.value=CutoutProbe.probe(this)}
+  CutoutStore.info.value=CutoutProbe.probe(this);showOverlay()
+  lifecycleRegistry.currentState=Lifecycle.State.STARTED}
+ override fun onConfigurationChanged(c:android.content.res.Configuration){
+  super.onConfigurationChanged(c);CutoutStore.info.value=CutoutProbe.probe(this)}
+ private fun presetDp(s:IslandState,expanded:Boolean,prefs:Prefs,
+  holeW:Float,holeH:Float,scale:Float,maxW:Float):Pair<Float,Float>{
+  val (w,h)=when(s){
+   is IslandState.Idle->if(prefs.idleMode=="dynamic")170f to 37f
+    else maxOf(holeW*scale,14f) to maxOf(holeH*scale,14f)
+   is IslandState.Search->368f to 360f
+   is IslandState.Media->if(expanded)368f to 168f else 190f to 37f
+   is IslandState.Timer->if(expanded)368f to 128f else 170f to 37f
+   is IslandState.Call->368f to 120f
+   is IslandState.Assistant->368f to 140f
+   is IslandState.Peek->if(expanded)368f to 132f else 320f to 56f
+   is IslandState.Alert->320f to 56f}
+  return minOf(w,maxW) to h}
  private fun showOverlay(){
   val wm=getSystemService(WindowManager::class.java)
-  // Fixed full-width top window: never moves sideways (anti-flicker, RESEARCH2 §6/§10).
-  // Content inside is anchored to the probed cutout centre + calibration.
   val density=resources.displayMetrics.density
-  val params=WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT,
-   (200*density).toInt(),WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-   WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-   WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-   PixelFormat.TRANSLUCENT).apply{gravity=Gravity.TOP or Gravity.START;x=0;y=0
-    if(android.os.Build.VERSION.SDK_INT>=28)layoutInDisplayCutoutMode=
+  val screenWDp=resources.displayMetrics.widthPixels/density
+  val maxW=minOf(368f,screenWDp-24f)
+  val params=WindowManager.LayoutParams(
+   (80*density).roundToInt(),(64*density).roundToInt(),
+   WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+   WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+    WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
+    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+   PixelFormat.TRANSLUCENT).apply{gravity=Gravity.TOP or Gravity.CENTER_HORIZONTAL;x=0;y=0
+    if(Build.VERSION.SDK_INT>=28)layoutInDisplayCutoutMode=
      WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES}
   view=ComposeView(this).apply{
-   setViewTreeLifecycleOwner(this@IslandService);setViewTreeViewModelStoreOwner(this@IslandService)
+   setViewTreeLifecycleOwner(this@IslandService)
+   setViewTreeViewModelStoreOwner(this@IslandService)
    setViewTreeSavedStateRegistryOwner(this@IslandService)
-   setContent{val s by IslandStore.state.collectAsState();val cut by CutoutStore.info.collectAsState()
-    val prefs=Prefs(this@IslandService);val key=cut?.let{"_${it.displayId}_${it.rotation}"}?:""
+   setOnTouchListener{_,ev->
+    if(ev.action==MotionEvent.ACTION_OUTSIDE&&
+     IslandStore.state.value is IslandState.Search){
+     IslandStore.state.value=IslandState.Idle;true}else false}
+   setContent{
+    val s by IslandStore.state.collectAsState()
+    val expanded by IslandStore.expanded.collectAsState()
+    val cut by CutoutStore.info.collectAsState()
+    val prefs=Prefs(this@IslandService)
+    val key=cut?.let{"_${it.displayId}_${it.rotation}"}?: ""
     val anchor=(cut?.anchorOffsetFromCenterDp?:0f)+prefs.calibX(key)
-    val topPad=((cut?.centerYDp?:18f)+prefs.calibY(key)-18f).coerceAtLeast(0f)
-    Box(Modifier.fillMaxWidth().padding(top=topPad.dp),contentAlignment=Alignment.TopCenter){
-     WaterDrop(s,anchor,prefs.opening){
-     IslandPill(s,prefs.idleMode,cut?.widthDp?:18f,cut?.heightDp?:18f,prefs.calibScale(key))}}
-    // Returning to Idle (peek dismissed, alert timed out): let live media
-    // reclaim the island, Apple-style, without any polling loop.
-    LaunchedEffect(s){if(s is IslandState.Idle)media?.refresh()}
-    // Grow window only for Search card; small otherwise (touch/RAM).
-    LaunchedEffect(s is IslandState.Search){
-     val h=if(s is IslandState.Search)380 else 200
-     params.height=(h*density).toInt()
-     try{wm.updateViewLayout(view,params)}catch(e:Exception){}}}}
+    val centerY=(cut?.centerYDp?:18f)+prefs.calibY(key)
+    val holeW=cut?.widthDp?:18f;val holeH=cut?.heightDp?:18f
+    val scale=prefs.calibScale(key)
+    val (pw,ph)=presetDp(s,expanded,prefs,holeW,holeH,scale,maxW)
+    val hug=s is IslandState.Idle||(s is IslandState.Media&&!expanded)||
+     (s is IslandState.Timer&&!expanded)
+    // Window = gesture box (>=80x64), centred on cutout for compact,
+    // screen-centred for banner/expanded. Shrink delayed for morph.
+    LaunchedEffect(s,expanded,anchor,centerY){
+     val targetW=(maxOf(pw,80f)*density).roundToInt()
+     val targetH=(maxOf(ph,64f)*density).roundToInt()
+     val targetX=if(hug)(anchor*density).roundToInt() else 0
+     val targetY=maxOf(0f,centerY-ph/2f)
+     val growing=targetW>params.width||targetH>params.height
+     if(!growing)delay(380)
+     params.width=targetW;params.height=targetH;params.x=targetX
+     params.y=(targetY*density).roundToInt()
+     params.flags=if(s is IslandState.Search)
+      params.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
+     else params.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+     try{wm.updateViewLayout(view,params)}catch(e:Exception){}}
+    Box(Modifier.fillMaxSize(),contentAlignment=Alignment.TopCenter){
+     WaterDrop(s,0f,prefs.opening){
+      IslandPill(s,prefs.idleMode,holeW,holeH,scale,maxW)}}
+    LaunchedEffect(s){if(s is IslandState.Idle)media?.refresh()}}}
   wm.addView(view,params)}
  override fun onDestroy(){view?.let{getSystemService(WindowManager::class.java).removeView(it)}
   media?.stop();media=null
-  torchCb?.let{try{getSystemService(CameraManager::class.java).unregisterTorchCallback(it)}catch(e:Exception){}}
-  unregisterReceiver(battery);lifecycleRegistry.currentState=Lifecycle.State.DESTROYED;super.onDestroy()}
+  torchCb?.let{try{getSystemService(CameraManager::class.java)
+   .unregisterTorchCallback(it)}catch(e:Exception){}}
+  unregisterReceiver(battery);lifecycleRegistry.currentState=Lifecycle.State.DESTROYED
+  super.onDestroy()}
  override fun onBind(i:Intent?)=null}

@@ -11,6 +11,38 @@ import android.os.Handler
 import android.os.Looper
 import com.gentastic.isle.service.IsleNotificationListener
 
+/** Transport controls for the session [MediaRepo] is currently mirroring. */
+object MediaControls {
+    @Volatile private var controller: MediaController? = null
+
+    internal fun register(controller: MediaController?) { this.controller = controller }
+    internal fun clear() { controller = null }
+
+    fun playPause() {
+        val c = controller ?: return
+        try {
+            if (c.playbackState?.state == PlaybackState.STATE_PLAYING) {
+                c.transportControls.pause()
+            } else {
+                c.transportControls.play()
+            }
+        } catch (e: Exception) { }
+    }
+
+    fun next() {
+        try { controller?.transportControls?.skipToNext() } catch (e: Exception) { }
+    }
+
+    fun prev() {
+        try { controller?.transportControls?.skipToPrevious() } catch (e: Exception) { }
+    }
+
+    fun seekTo(ms: Long) {
+        try { controller?.transportControls?.seekTo(ms.coerceAtLeast(0)) }
+        catch (e: Exception) { }
+    }
+}
+
 /**
  * Live media sessions -> island Media state (requires notification-listener grant).
  *
@@ -56,10 +88,12 @@ class MediaRepo(private val ctx: Context) {
         catch (e: Exception) { }
         controller?.unregisterCallback(controllerCallback)
         controller = null
+        MediaControls.clear()
     }
 
     fun refresh() {
-        val mgr = ctx.getSystemService(MediaSessionManager::class.java) ?: return
+        val mgr = ctx.getSystemService(MediaSessionManager::class.java)
+        if (mgr == null) { MediaControls.clear(); return }
         val sessions = try {
             mgr.getActiveSessions(ComponentName(ctx, IsleNotificationListener::class.java))
         } catch (e: SecurityException) { emptyList() }
@@ -73,6 +107,9 @@ class MediaRepo(private val ctx: Context) {
             controller = c
             controller?.registerCallback(controllerCallback, handler)
         }
+        // Register (or clear, when there is no session) even if a
+        // higher-priority state currently owns the island.
+        MediaControls.register(c)
 
         val cur = IslandStore.state.value
         if (c == null) {
@@ -98,6 +135,10 @@ class MediaRepo(private val ctx: Context) {
             title, artist,
             c.playbackState?.state == PlaybackState.STATE_PLAYING,
             artCache,
+            pkg = c.packageName ?: "",
+            positionMs = (c.playbackState?.position ?: 0L).coerceAtLeast(0),
+            durationMs = (md?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L)
+                .coerceAtLeast(0),
         )
         if (next != cur) IslandStore.state.value = next
     }

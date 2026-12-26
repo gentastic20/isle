@@ -1,0 +1,120 @@
+name: Screenshots
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: screenshots-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  screenshots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      # Same preinstalled-SDK approach as build.yml (setup-android failed there).
+      - name: Install Android SDK packages
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+      # Same cached debug key as build.yml, so the APK signature is stable.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: isle-debug-keystore-v1
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Build debug APK
+        run: |
+          gradle assembleDebug --stacktrace
+          ls -lh app/build/outputs/apk/debug/*.apk
+      # Hardware acceleration for the emulator (reactivecircus README recipe).
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      # pixel_6 profile = 1080x2400 @420dpi (density 2.625). Island pill is
+      # centred on x=540 at the very top: compact media/timer pill is 37dp
+      # (~97px) tall, peek 56dp (~147px), expanded media 168dp (~441px,
+      # controls in its lower half, so long-press lands on the title row).
+      # Taps sit below the ~63px status bar so the shade doesn't eat them.
+      # Search autofocuses its text field; ESC (111) hides the soft
+      # keyboard before capture without dismissing the card.
+      # Demo states come from MainActivity's debug-only intent hook:
+      #   --ei tab <0|1|2>   --es demo <media|search|peek|timer>
+      # --activity-clear-top --activity-single-top reuses the running
+      # activity via onNewIntent instead of stacking new instances.
+      - name: Emulator screenshots
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          force-avd-creation: false
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          emulator-boot-timeout: 600
+          script: |
+            mkdir -p screenshots
+            adb wait-for-device
+            adb shell wm size
+            adb shell wm density
+            adb shell wm dismiss-keyguard || true
+            adb install -r app/build/outputs/apk/debug/app-debug.apk
+            adb shell appops set com.gentastic.isle SYSTEM_ALERT_WINDOW allow
+            adb shell appops get com.gentastic.isle SYSTEM_ALERT_WINDOW
+            adb shell cmd notification allow_listener com.gentastic.isle/com.gentastic.isle.service.IsleNotificationListener || true
+            adb shell settings put secure enabled_notification_listeners com.gentastic.isle/com.gentastic.isle.service.IsleNotificationListener
+            adb shell settings get secure enabled_notification_listeners
+            adb shell pm grant com.gentastic.isle android.permission.POST_NOTIFICATIONS || true
+            adb shell am start -n com.gentastic.isle/.MainActivity --activity-clear-top --activity-single-top --ei tab 0
+            sleep 4
+            adb shell screencap -p /sdcard/01-tab-island.png && adb pull /sdcard/01-tab-island.png screenshots/01-tab-island.png
+            adb shell am start -n com.gentastic.isle/.MainActivity --activity-clear-top --activity-single-top --ei tab 1
+            sleep 2
+            adb shell screencap -p /sdcard/02-tab-updates.png && adb pull /sdcard/02-tab-updates.png screenshots/02-tab-updates.png
+            adb shell am start -n com.gentastic.isle/.MainActivity --activity-clear-top --activity-single-top --ei tab 2
+            sleep 2
+            adb shell screencap -p /sdcard/03-tab-about.png && adb pull /sdcard/03-tab-about.png screenshots/03-tab-about.png
+            adb shell am start -n com.gentastic.isle/.MainActivity --activity-clear-top --activity-single-top --ei tab 0 --es demo media
+            sleep 5
+            adb shell screencap -p /sdcard/04-island-media.png && adb pull /sdcard/04-island-media.png screenshots/04-island-media.png
+            adb shell input tap 540 80
+            sleep 2
+            adb shell screencap -p /sdcard/05-island-media-expanded.png && adb pull /sdcard/05-island-media-expanded.png screenshots/05-island-media-expanded.png
+            adb shell input swipe 540 110 540 110 700
+            sleep 2
+            adb shell input keyevent 111
+            sleep 1
+            adb shell screencap -p /sdcard/06-island-search-longpress.png && adb pull /sdcard/06-island-search-longpress.png screenshots/06-island-search-longpress.png
+            adb shell am start -n com.gentastic.isle/.MainActivity --activity-clear-top --activity-single-top --ei tab 0 --es demo peek
+            sleep 3
+            adb shell screencap -p /sdcard/07-island-peek.png && adb pull /sdcard/07-island-peek.png screenshots/07-island-peek.png
+            adb shell input tap 540 110
+            sleep 2
+            adb shell screencap -p /sdcard/08-island-peek-expanded.png && adb pull /sdcard/08-island-peek-expanded.png screenshots/08-island-peek-expanded.png
+            adb shell am start -n com.gentastic.isle/.MainActivity --activity-clear-top --activity-single-top --ei tab 0 --es demo timer
+            sleep 3
+            adb shell screencap -p /sdcard/09-island-timer.png && adb pull /sdcard/09-island-timer.png screenshots/09-island-timer.png
+            adb shell am start -n com.gentastic.isle/.MainActivity --activity-clear-top --activity-single-top --ei tab 0 --es demo search
+            sleep 3
+            adb shell input keyevent 111
+            sleep 1
+            adb shell screencap -p /sdcard/10-island-search.png && adb pull /sdcard/10-island-search.png screenshots/10-island-search.png
+            ls -lh screenshots/
+            ls screenshots/01-tab-island.png screenshots/04-island-media.png screenshots/10-island-search.png && adb shell pidof com.gentastic.isle
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: screenshots/*.png
+          if-no-files-found: error
