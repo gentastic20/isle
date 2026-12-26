@@ -99,7 +99,7 @@ import kotlin.math.sin
    morph.snapTo((1f-morph.value).coerceIn(0f,1f))
    // Same spec as the size spring below: content and shell settle
    // together (Apple response ~0.45s), never out of sync.
-   morph.animateTo(1f,spring(dampingRatio=0.80f,stiffness=280f))
+   morph.animateTo(1f,spring(dampingRatio=0.90f,stiffness=342f))
    previous=null}}
  // Apple timing: expanded shrinks to compact after 5s untouched;
  // paused media compact shrinks to minimal (art only) after 15s;
@@ -123,17 +123,17 @@ import kotlin.math.sin
   // slots, 37dp tall; expanded radius 40; peek banner 84 tall.
   // Idle camera-fit is pure black hugging the hole.
   is IslandState.Idle->if(idleMode=="dynamic")124.dp to 37.dp
-   else{val d=(minOf(holeWDp,holeHDp)*calibScale).coerceIn(16f,26f)
+   else{val d=(minOf(holeWDp,holeHDp)*calibScale).coerceIn(12f,32f)
     // Calibration shape: capsule hugs wider, circle tighter.
-    (d+if(calibShape=="capsule")44f else 24f).dp to 37.dp}
+    (d+if(calibShape=="capsule")44f else 24f).dp to (37f*calibScale).dp}
   is IslandState.Search->368.dp to 360.dp
   // Compact = leading slot + camera hole + trailing slot (nothing
   // under the lens); expanded heights include the top slot row so
   // title/text/controls sit BELOW the hole, Apple-style.
-  is IslandState.Media->when{shownExpanded->368.dp to 196.dp;shownMinimal->96.dp to 37.dp;else->156.dp to 37.dp}
-  is IslandState.Timer->when{shownExpanded->368.dp to 156.dp;shownMinimal->96.dp to 37.dp;else->164.dp to 37.dp}
-  is IslandState.Live->if(shownExpanded)368.dp to 140.dp else 164.dp to 37.dp
-  is IslandState.Call->if((displayed as IslandState.Call).incoming)368.dp to 128.dp else 160.dp to 37.dp
+  is IslandState.Media->when{shownExpanded->368.dp to 196.dp;shownMinimal->(96f*calibScale).dp to (37f*calibScale).dp;else->(156f*calibScale).dp to (37f*calibScale).dp}
+  is IslandState.Timer->when{shownExpanded->368.dp to 156.dp;shownMinimal->(96f*calibScale).dp to (37f*calibScale).dp;else->(164f*calibScale).dp to (37f*calibScale).dp}
+  is IslandState.Live->if(shownExpanded)368.dp to 140.dp else (164f*calibScale).dp to (37f*calibScale).dp
+  is IslandState.Call->if((displayed as IslandState.Call).incoming)368.dp to 128.dp else (160f*calibScale).dp to (37f*calibScale).dp
   is IslandState.Assistant->368.dp to 132.dp
   is IslandState.Peek->368.dp to when{!shownExpanded->84.dp
    (displayed as IslandState.Peek).actions.isNotEmpty()->176.dp
@@ -149,7 +149,7 @@ import kotlin.math.sin
  // w/h/radius settle out of sync. The window is fixed per tier
  // (service side), so this spring runs entirely inside it -- no
  // per-frame window IPC.
- val spec=remember{spring<Dp>(dampingRatio=0.80f,stiffness=280f)}
+ val spec=remember{spring<Dp>(dampingRatio=0.85f,stiffness=195f)}
  // Deferred reads: keep the animation States undelegated and read
  // .value only inside layout/graphicsLayer/draw lambdas below.
  // Delegated `by` reads here subscribed this whole composable to
@@ -161,7 +161,7 @@ import kotlin.math.sin
  val hState=animateDpAsState(th,spec,label="h")
  val targetRadius=when{
   displayed is IslandState.Peek&&!shownExpanded->34.dp
-  big->40.dp;else->th/2}
+  big->44.dp;else->th/2}
  val radiusState=animateDpAsState(targetRadius,spec,label="r")
  // Static target shape for the API<33 glass fallback only; the
  // real clip follows radiusState in the layer phase below.
@@ -172,13 +172,13 @@ import kotlin.math.sin
  val glassTime=rememberGlassTime()
  val crossBlur by GlassState.crossBlur.collectAsState()
  var pressed by remember{mutableStateOf(false)}
- val pressScale by animateFloatAsState(if(pressed)0.97f else 1f,
-  spring(dampingRatio=0.6f,stiffness=600f),label="press")
+ val pressScale by animateFloatAsState(if(pressed)0.98f else 1f,
+  spring(dampingRatio=0.85f,stiffness=450f),label="press")
  // Gel press amount on the same spring, read in the glass draw
  // phase: the rim used to snap bright/wide in one frame (binary
  // press=0/1) while the scale sprang -- now both swell together.
  val pressAmount=animateFloatAsState(if(pressed)1f else 0f,
-  spring(dampingRatio=0.6f,stiffness=600f),label="pressAmt")
+  spring(dampingRatio=0.85f,stiffness=450f),label="pressAmt")
  // Central exclusion zone: physical hole (calibrated) + clearance.
  // No glyph/text may render inside it -- the lens hides it (Gen's
  // S24 photos: title/countdown/label ran under the camera).
@@ -312,19 +312,22 @@ import kotlin.math.sin
    // still reads as glass, not a black slab), expanded / peek /
    // incoming call / assistant / alert sit at 0.92, and compact +
    // idle stay Apple opaque black around the camera.
+   // Apple: island shell is OPAQUE black in every presentation
+   // (expanded included -- 0.92 showed widgets through = cheap).
+   // Only Search is a glass card: translucent, thinner when real
+   // cross-window blur carries it.
    .background(Color.Black.copy(alpha=when{
     displayed is IslandState.Search&&glassBlur&&crossBlur->0.55f
-    displayed is IslandState.Search->0.78f
-    big||displayed is IslandState.Alert->0.92f
+    displayed is IslandState.Search->0.82f
     else->1f}))
   shell=shell.liquidGlass(time=glassTime,radiusDp=targetRadius.value,
    radiusProvider={radiusState.value.value},
    pressProvider={pressAmount.value},
-   intensity=when{displayed is IslandState.Search->1.3f
+   intensity=when{displayed is IslandState.Search->1.0f
     shownExpanded||displayed is IslandState.Assistant||
-     (displayed as? IslandState.Call)?.incoming==true->1.15f
-    displayed is IslandState.Peek||displayed is IslandState.Alert->1.0f
-    displayed is IslandState.Idle->0.6f;else->0.9f},
+     (displayed as? IslandState.Call)?.incoming==true->0.55f
+    displayed is IslandState.Peek||displayed is IslandState.Alert->0.55f
+    displayed is IslandState.Idle->0.35f;else->0.45f},
    shape=shape)
   // Offset by half the bubble+gap so the PRIMARY shell stays centred
   // on the camera hole; the minimal bubble detaches to its right
@@ -346,7 +349,7 @@ import kotlin.math.sin
    Box(Modifier.height(37.dp)
     .width(if(sec is IslandState.Timer)62.dp else 37.dp)
     .clip(RoundedCornerShape(50)).background(Color.Black)
-    .liquidGlass(time=glassTime,radiusDp=50f,intensity=0.9f,
+    .liquidGlass(time=glassTime,radiusDp=50f,intensity=0.45f,
      shape=RoundedCornerShape(50))
     .clickable(interactionSource=remember{MutableInteractionSource()},
      indication=null){IslandStore.focusNext()},
@@ -373,14 +376,18 @@ private class MorphBlurCache{var step=-1;var effect:BlurEffect?=null}
  val blurCache=remember{MorphBlurCache()}
  val m:Modifier=Modifier.fillMaxSize().graphicsLayer{
   val p=morph.value.coerceIn(0f,1f)
-  alpha=if(incoming)p else 1f-p
-  val sc=if(incoming)0.94f+0.06f*p else 1f-0.06f*p
+  // Apple resolves content before the shell settles: outgoing is
+  // gone by p=0.55, incoming smoothsteps in 0.15..0.75 -- no 50/50
+  // double-exposure ghost at mid-morph.
+  alpha=if(incoming){val t=((p-0.15f)/0.6f).coerceIn(0f,1f);t*t*(3f-2f*t)}
+   else (1f-p/0.55f).coerceIn(0f,1f)
+  val sc=if(incoming)0.96f+0.04f*p else 1f-0.04f*p
   scaleX=sc;scaleY=sc
-  translationY=if(incoming)(1f-p)*6.dp.toPx() else -p*4.dp.toPx()
-  val blurDp=9f*if(incoming)1f-p else p
-  val step=(blurDp/0.75f).toInt()
+  translationY=if(incoming)(1f-p)*4.dp.toPx() else -p*3.dp.toPx()
+  val blurDp=6f*if(incoming)(1f-p)*(1f-p) else p*p
+  val step=(blurDp/0.5f).toInt()
   renderEffect=if(step<=0){blurCache.step=-1;blurCache.effect=null;null}
-   else{if(blurCache.step!=step){val r=(step*0.75f).dp.toPx()
+   else{if(blurCache.step!=step){val r=(step*0.5f).dp.toPx()
      blurCache.step=step;blurCache.effect=BlurEffect(r,r,TileMode.Decal)}
     blurCache.effect}}
  // Compact/minimal: slim padding so slots clear the hole guard;
@@ -411,9 +418,10 @@ private class MorphBlurCache{var step=-1;var effect:BlurEffect?=null}
    else HoleSlots(holeGuardDp,{Art(s.art,24.dp)},{Wave(s.playing)})
   is IslandState.Timer->if(minimal)Box(Modifier.fillMaxSize()
     .padding(end=12.dp),contentAlignment=Alignment.CenterEnd){
-    Text("⏳",fontSize=15.sp)}
+    IosGlyph(IosIconKind.Clock,Color(0xFFFF9F0A),Modifier.size(17.dp))}
    else if(expanded)TimerExpanded(s,interactive,holeGuardDp)
-   else HoleSlots(holeGuardDp,{Text("⏳",fontSize=15.sp)},
+   else HoleSlots(holeGuardDp,
+    {IosGlyph(IosIconKind.Clock,Color(0xFFFF9F0A),Modifier.size(17.dp))},
     {TimerText(s,13.sp)})
   is IslandState.Peek->Column(Modifier.fillMaxWidth()){
    // Top row slots either side of the hole; title/text below it.
@@ -444,12 +452,17 @@ private class MorphBlurCache{var step=-1;var effect:BlurEffect?=null}
       Box(Modifier.fillMaxWidth(s.progress/100f).height(4.dp)
        .clip(RoundedCornerShape(2.dp)).background(Color(0xFF30D158)))}}}
    else HoleSlots(holeGuardDp,{AppIcon(s.pkg)},
-    {Text(if(s.progress>=0)"${s.progress}%" else s.text.ifBlank{s.title},
+    {Text(if(s.progress in 1..100)"${s.progress}%" else s.text.ifBlank{s.title},
      color=Color(0xFF30D158),fontSize=14.sp,fontWeight=FontWeight.SemiBold,
      maxLines=1,overflow=TextOverflow.Ellipsis)})
   is IslandState.Alert->HoleSlots(holeGuardDp,
    {Row(verticalAlignment=Alignment.CenterVertically){
-     if(s.icon.isNotBlank()){Text(s.icon,fontSize=17.sp);Spacer(Modifier.width(8.dp))}
+     IosGlyph(when{	s.label.contains("lock",true)->IosIconKind.Shield
+      s.label.contains("Silent",true)||s.label.contains("Vibrate",true)||
+       s.label.contains("Ring",true)||s.label.contains("Disturb",true)->IosIconKind.Bell
+      s.label.contains("Charging",true)||s.label.contains("battery",true)->IosIconKind.Battery
+      else->IosIconKind.Sparkle},Color.White,Modifier.size(18.dp))
+     Spacer(Modifier.width(8.dp))
      Text(s.label,color=Color.White,fontSize=15.sp,fontWeight=FontWeight.SemiBold,
       maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.weight(1f,false))}},
    {if(s.value.isNotBlank())Text(s.value,color=Color(0xFF30D158),fontSize=15.sp,
@@ -467,14 +480,14 @@ private class MorphBlurCache{var step=-1;var effect:BlurEffect?=null}
     Text(s.name,color=Color.White,fontSize=17.sp,fontWeight=FontWeight.SemiBold,
      maxLines=1,overflow=TextOverflow.Ellipsis)
     Text("mobile",color=Color.White.copy(alpha=0.6f),fontSize=13.sp)}
-   else HoleSlots(holeGuardDp,
-    {Text("📞",color=Color(0xFF30D158),fontSize=15.sp)},
+    else HoleSlots(holeGuardDp,
+    {IosGlyph(IosIconKind.Phone,Color(0xFF30D158),Modifier.size(16.dp))},
     {if(s.startedAtMs>0)ElapsedText(s.startedAtMs)})
   is IslandState.Assistant->Column(Modifier.fillMaxWidth(),
    horizontalAlignment=Alignment.CenterHorizontally){
    HoleSlots(holeGuardDp,
-    {Text("✦",color=Color(0xFFBF5AF2),fontSize=24.sp)},
-    {Text("🎙",fontSize=20.sp)})
+    {IosGlyph(IosIconKind.Sparkle,Color(0xFFBF5AF2),Modifier.size(22.dp))},
+    {IosGlyph(IosIconKind.Mic,Color.White,Modifier.size(20.dp))})
    Spacer(Modifier.height(10.dp))
    Text("Listening…",color=Color.White,fontSize=17.sp,fontWeight=FontWeight.SemiBold)
    Spacer(Modifier.height(6.dp));Wave(true)}
@@ -482,7 +495,7 @@ private class MorphBlurCache{var step=-1;var effect:BlurEffect?=null}
 @Composable private fun MinimalGlyph(s:IslandState){when(s){
  is IslandState.Media->Art(s.art,24.dp)
  is IslandState.Timer->TimerText(s,11.sp)
- is IslandState.Call->Text("📞",fontSize=14.sp)
+ is IslandState.Call->IosGlyph(IosIconKind.Phone,Color(0xFF30D158),Modifier.size(15.dp))
  is IslandState.Live->AppIcon(s.pkg)
  else->Text("•",color=Color.White,fontSize=14.sp)}}
 @Composable private fun CallButton(glyph:String,bg:Color,interactive:Boolean,onClick:()->Unit){
@@ -490,13 +503,13 @@ private class MorphBlurCache{var step=-1;var effect:BlurEffect?=null}
  Box(Modifier.size(48.dp).clip(CircleShape).background(bg)
   .clickable(interactionSource=remember{MutableInteractionSource()},indication=null,
    enabled=interactive){haptics.performHapticFeedback(HapticFeedbackType.LongPress);onClick()},
-  contentAlignment=Alignment.Center){Text(glyph,color=Color.White,fontSize=20.sp)}}
+  contentAlignment=Alignment.Center){if(glyph=="📞")IosGlyph(IosIconKind.Phone,Color.White,Modifier.size(24.dp)) else Text(glyph,color=Color.White,fontSize=20.sp)}}
 @Composable private fun ElapsedText(startMs:Long){
  var now by remember{mutableLongStateOf(System.currentTimeMillis())}
  LaunchedEffect(startMs){while(true){delay(1000);now=System.currentTimeMillis()}}
  val sec=((now-startMs)/1000).coerceAtLeast(0)
  Text(String.format("%d:%02d",sec/60,sec%60),color=Color(0xFF30D158),
-  fontSize=15.sp,fontWeight=FontWeight.SemiBold,fontFamily=FontFamily.Monospace)}
+  fontSize=15.sp,fontWeight=FontWeight.SemiBold)}
 @Composable private fun MediaExpanded(s:IslandState.Media,interactive:Boolean,holeGuardDp:Float=31f){
  var tick by remember(s.title,s.positionMs){mutableLongStateOf(0L)}
  LaunchedEffect(s.title,s.playing,s.positionMs){tick=0L
@@ -539,12 +552,11 @@ private fun fmtMs(ms:Long):String{val sec=ms/1000
  else String.format("%d:%02d",sec/60,sec%60)}
 @Composable private fun ControlButton(glyph:String,size:Dp,interactive:Boolean,onClick:()->Unit){
  val haptics=LocalHapticFeedback.current
- Box(Modifier.size(size).clip(CircleShape).background(Color.White.copy(alpha=0.14f))
-  .border(1.dp,shellRimBrush(),CircleShape)
+ Box(Modifier.size(size).clip(CircleShape)
   .clickable(interactionSource=remember{MutableInteractionSource()},indication=null,
    enabled=interactive){haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove);onClick()},
   contentAlignment=Alignment.Center){
-  Text(glyph,color=Color.White,fontSize=if(size>50.dp)24.sp else 19.sp)}}
+  Text(glyph,color=Color.White,fontSize=if(size>50.dp)26.sp else 20.sp)}}
 @Composable private fun GlassButton(label:String,interactive:Boolean,onClick:()->Unit){
  Box(Modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha=0.16f))
   .border(1.dp,shellRimBrush(),RoundedCornerShape(50))
@@ -572,7 +584,7 @@ private fun fmtMs(ms:Long):String{val sec=ms/1000
 @Composable private fun TimerExpanded(s:IslandState.Timer,interactive:Boolean,holeGuardDp:Float=31f){
  val ctx=LocalContext.current
  Column(Modifier.fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally){
-  HoleSlots(holeGuardDp,{Text("⏳",fontSize=17.sp)},
+  HoleSlots(holeGuardDp,{IosGlyph(IosIconKind.Clock,Color(0xFFFF9F0A),Modifier.size(19.dp))},
    {Text(s.label,color=Color.White.copy(alpha=0.6f),fontSize=13.sp,
      maxLines=1,overflow=TextOverflow.Ellipsis)})
   Spacer(Modifier.height(4.dp))
@@ -596,7 +608,7 @@ private fun fmtMs(ms:Long):String{val sec=ms/1000
 @Composable private fun Wave(playing:Boolean){
  if(!playing){Row(horizontalArrangement=Arrangement.spacedBy(2.dp),
   verticalAlignment=Alignment.CenterVertically){
-  listOf(7,12,9,5).forEach{barH->Box(Modifier.width(2.5.dp).height(barH.dp)
+  listOf(6,11,8,5).forEach{barH->Box(Modifier.width(3.dp).height(barH.dp)
    .clip(RoundedCornerShape(2.dp)).background(Color(0xFFFF9F0A)))}};return}
  // ONE phase animation for all four bars (was four infinite
  // transitions): each bar is a phase-offset sine of the same clock,
@@ -608,7 +620,7 @@ private fun fmtMs(ms:Long):String{val sec=ms/1000
  Row(horizontalArrangement=Arrangement.spacedBy(2.dp),
   verticalAlignment=Alignment.CenterVertically){
   for(i in 0..3){
-   Box(Modifier.width(2.5.dp).height(18.dp)
+   Box(Modifier.width(3.dp).height(14.dp)
     .graphicsLayer{scaleY=0.35f+0.65f*abs(sin(phase+i*1.1f))}
     .clip(RoundedCornerShape(2.dp)).background(Color(0xFFFF9F0A)))}}}
 private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
@@ -653,10 +665,11 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
    Box(Modifier.size(40.dp).clip(CircleShape)
     .clickable(interactionSource=remember{MutableInteractionSource()},indication=null,
      enabled=interactive){SearchActions.voice(ctx);dismiss()},
-    contentAlignment=Alignment.Center){Text("🎙",fontSize=18.sp)}}
+    contentAlignment=Alignment.Center){IosGlyph(IosIconKind.Mic,Color.White,Modifier.size(20.dp))}}
   Spacer(Modifier.height(14.dp))
   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly){
-   listOf("📷" to "Camera","🎵" to "Music","⏰" to "Timer","🔦" to "Torch")
+   listOf(IosIconKind.Camera to "Camera",IosIconKind.Music to "Music",
+    IosIconKind.Clock to "Timer",IosIconKind.Sparkle to "Torch")
     .forEach{(icon,label)->
      Column(horizontalAlignment=Alignment.CenterHorizontally){
       Box(Modifier.size(52.dp).clip(RoundedCornerShape(14.dp))
@@ -666,7 +679,7 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
         enabled=interactive){
         when(label){"Camera"->SearchActions.camera(ctx);"Music"->SearchActions.music(ctx)
          "Timer"->SearchActions.timer(ctx,5);"Torch"->SearchActions.torch(ctx)};dismiss()},
-       contentAlignment=Alignment.Center){Text(icon,fontSize=24.sp)}
+       contentAlignment=Alignment.Center){IosGlyph(icon,Color.White,Modifier.size(24.dp))}
       Text(label,color=Color.White.copy(alpha=0.8f),fontSize=11.sp)}}}
   Spacer(Modifier.height(14.dp))
   val matches=if(query.isBlank())emptyList()

@@ -69,6 +69,20 @@ half4 main(float2 coord){
   float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
   float coverage = smoothstep(1.0, -1.0, d);
   if (coverage <= 0.001) return half4(0.0);
+  // Interior early-out: deep inside, rim/specular/dispersion are
+  // all ~zero -- only the faint diagonal sheen remains. Skipping
+  // the exp/pow chain for ~90% of a Search card's pixels is the
+  // difference between glass and jank at 120Hz.
+  float bandMax = clamp(min(size.x, size.y) * 0.32,
+                        10.0 * density, 22.0 * density)
+                * (1.0 + press * 0.35);
+  if (d < -bandMax * 1.6) {
+    float diagI = clamp(0.55 - (coord.x / size.x * 0.35
+                                + coord.y / size.y * 0.65), 0.0, 1.0);
+    float sheen = diagI * diagI * 0.06 * intensity
+                * (1.0 + press * 0.5);
+    return half4(float3(sheen), sheen);
+  }
   // Analytic rounded-box normal (exact at the rim, where it
   // matters): radial in the corner-arc region (q both positive),
   // axis-aligned along the straight edges. Replaces the old four

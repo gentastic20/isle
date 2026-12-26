@@ -114,10 +114,17 @@ class IsleNotificationListener:NotificationListenerService(){
   val chronometer=e.getBoolean("android.chronometerCountDown",false)||
    e.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER,false)
   val timeLike=Regex("""^\d{1,2}:\d{2}(:\d{2})?$""")
-  val isTimer=(isClock&&(chronometer||n.category==Notification.CATEGORY_ALARM||
+  // Samsung Clock's timer notification is custom-RemoteViews/Now-Bar:
+  // chronometer extras, category and actions are NOT guaranteed.
+  // Any ongoing clock-package notification that isn't a ringing
+  // alarm/stopwatch is a timer candidate -- the old AOSP-shaped
+  // gates dropped it silently (Gen: timer never shows).
+  val isTimer=(isClock&&(sbn.isOngoing||chronometer||
+   n.category==Notification.CATEGORY_ALARM||
    act(-1,"pause","resume")!=null||title.contains("timer",true)||
    text.contains("timer",true)||timeLike.matches(text)||
-   timeLike.matches(title)))||
+   timeLike.matches(title))&&
+   !title.contains("stopwatch",true)&&!text.contains("stopwatch",true))||
    (title.contains("timer",true)&&chronometer)
   val isCall=n.category==Notification.CATEGORY_CALL||
    (n.fullScreenIntent!=null&&(answer!=null||decline!=null))
@@ -140,7 +147,16 @@ class IsleNotificationListener:NotificationListenerService(){
     val resume=act(-1,"resume")
     val paused=resume!=null
     val ends=timerEndMs(n,title,"$text $sub")
-    if(ends>System.currentTimeMillis()){
+    if(ends<=System.currentTimeMillis()){
+     // Never silently drop a timer: end unknown (Samsung keeps the
+     // countdown in RemoteViews only) -> Live activity with its
+     // title/text so the island still shows it, tap opens Clock.
+     sources["live:${sbn.packageName}"]=sbn.key
+     IslandStore.setActivity(IslandState.Live(
+      title=title.ifBlank{"Timer"},text=text.ifBlank{"Timer running"},
+      pkg=sbn.packageName,progress=-1,openIntent=n.contentIntent,
+      key="live:${sbn.packageName}"))}
+    else{
      val prev=IslandStore.activity("timer") as? IslandState.Timer
      // Re-posts recompute ends from mm:ss text; keep the original
      // end when it agrees within 2.5s so the countdown never jumps.
@@ -167,13 +183,13 @@ class IsleNotificationListener:NotificationListenerService(){
     val livePkg=listOf("maps","navigation","delivery","ride","uber","lyft",
      "doordash","swiggy","zomato","recorder","voice","stopwatch")
      .any{sbn.packageName.contains(it,true)}
-    if(liveCat||livePkg||prog>=0||indeterminate||chronometer){
+    if(liveCat||livePkg||(max>0&&prog>0&&!indeterminate)||chronometer){
      sources["live:${sbn.packageName}"]=sbn.key
      IslandStore.setActivity(IslandState.Live(
       title=title.ifBlank{appLabel(sbn.packageName).ifBlank{"Live"}},
       text=text,pkg=sbn.packageName,
-      progress=when{indeterminate->-1;max>0&&prog>=0->prog*100/max
-       prog in 0..100->prog;else->-1},
+      progress=if(!indeterminate&&max>0&&prog>0)
+       (prog*100L/max).toInt().coerceIn(1,100) else -1,
       openIntent=n.contentIntent,key="live:${sbn.packageName}"))}}
    else->{
     if(initial||!Prefs(this).peeks)return
@@ -224,6 +240,13 @@ class IsleNotificationListener:NotificationListenerService(){
  private fun timerEndMs(n:Notification,title:String,text:String):Long{
   val now=System.currentTimeMillis()
   if(n.`when`>now&&n.`when`-now<24*3600_000L)return n.`when`
+  // Chronometer base in elapsed-realtime domain (countdown target).
+  val elapsed=android.os.SystemClock.elapsedRealtime()
+  if(n.`when`>elapsed&&n.`when`-elapsed<24*3600_000L)
+   return now+(n.`when`-elapsed)
+  // Any Long extra that looks like a future end time.
+  try{for(k in n.extras.keySet()){val v=n.extras.get(k)
+   if(v is Long&&v>now&&v-now<24*3600_000L)return v}}catch(e:Exception){}
   val m=Regex("""(?:(\d+):)?(\d{1,2}):(\d{2})""").find("$title $text")
   if(m!=null){val h=m.groupValues[1].toLongOrNull()?:0
    val mm=m.groupValues[2].toLong();val ss=m.groupValues[3].toLong()

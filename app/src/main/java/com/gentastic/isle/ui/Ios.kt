@@ -1,7 +1,8 @@
 package com.gentastic.isle.ui
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -50,9 +51,9 @@ object Ios {
     val Bg = Color(0xFF000000)
     val Group = Color(0xFF1C1C1E)          // secondarySystemGroupedBackground
     val GroupElevated = Color(0xFF2C2C2E)  // tertiarySystemGroupedBackground
-    val Separator = Color(0xFF38383A)
+    val Separator = Color(0xA6545458)      // separator rgba(84,84,88,.65)
     val Label = Color(0xFFFFFFFF)
-    val Secondary = Color(0xFF8E8E93)      // secondaryLabel (dark)
+    val Secondary = Color(0x99EBEBF5)      // secondaryLabel rgba(235,235,245,.6)
     val Tertiary = Color(0xFF48484A)
     val Fill = Color(0x3D767680)           // tertiarySystemFill
     val Blue = Color(0xFF0A84FF)
@@ -278,6 +279,7 @@ fun IosGroup(
     Column {
         if (header != null) Text(
             header.uppercase(), color = Ios.Secondary, fontSize = 13.sp,
+            lineHeight = 18.sp, letterSpacing = (-0.08).sp,
             modifier = Modifier.padding(start = 16.dp, bottom = 7.dp),
         )
         Column(
@@ -286,6 +288,7 @@ fun IosGroup(
         )
         if (footer != null) Text(
             footer, color = Ios.Secondary, fontSize = 13.sp, lineHeight = 18.sp,
+            letterSpacing = (-0.08).sp,
             modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 7.dp),
         )
     }
@@ -315,7 +318,7 @@ fun IosRow(
             .then(if (onClick != null) Modifier.clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null, onClick = onClick) else Modifier)
-            .padding(horizontal = 16.dp, vertical = if (subtitle == null) 10.dp else 9.dp),
+            .padding(horizontal = 16.dp, vertical = if (subtitle == null) 7.5.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (kind != null) {
@@ -323,11 +326,14 @@ fun IosRow(
             Spacer(Modifier.width(12.dp))
         }
         Column(Modifier.weight(1f)) {
-            Text(title, color = titleColor, fontSize = 17.sp)
+            Text(title, color = titleColor, fontSize = 17.sp,
+                lineHeight = 22.sp, letterSpacing = (-0.41).sp)
             if (subtitle != null) Text(
-                subtitle, color = Ios.Secondary, fontSize = 13.sp, lineHeight = 17.sp)
+                subtitle, color = Ios.Secondary, fontSize = 13.sp,
+                lineHeight = 18.sp, letterSpacing = (-0.08).sp)
         }
-        if (value != null) Text(value, color = valueColor, fontSize = 17.sp)
+        if (value != null) Text(value, color = valueColor, fontSize = 17.sp,
+            lineHeight = 22.sp, letterSpacing = (-0.41).sp)
         if (chevron) {
             Spacer(Modifier.width(6.dp))
             Text("›", color = Ios.Tertiary, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
@@ -338,10 +344,13 @@ fun IosRow(
 /** iOS switch: 51x31, green on, white knob. */
 @Composable
 fun IosSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
-    val knobX by animateDpAsState(if (checked) 22.dp else 2.dp, tween(220), label = "switch")
+    val knobX by animateDpAsState(if (checked) 22.dp else 2.dp,
+        spring(dampingRatio = 0.85f, stiffness = 500f), label = "switch")
+    val track by animateColorAsState(if (checked) Ios.Green else Ios.SwitchOff,
+        spring(dampingRatio = 0.85f, stiffness = 500f), label = "switchTrack")
     Box(
         Modifier.size(51.dp, 31.dp).clip(CircleShape)
-            .background(if (checked) Ios.Green else Ios.SwitchOff)
+            .background(track)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null, role = Role.Switch) { onChange(!checked) },
@@ -360,15 +369,17 @@ fun IosToggleRow(
 ) {
     var v by remember(initial) { mutableStateOf(initial) }
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IosIconTile(kind, tile)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, color = Ios.Label, fontSize = 17.sp)
+            Text(title, color = Ios.Label, fontSize = 17.sp,
+                lineHeight = 22.sp, letterSpacing = (-0.41).sp)
             if (subtitle != null) Text(
-                subtitle, color = Ios.Secondary, fontSize = 13.sp, lineHeight = 17.sp)
+                subtitle, color = Ios.Secondary, fontSize = 13.sp,
+                lineHeight = 18.sp, letterSpacing = (-0.08).sp)
         }
         Spacer(Modifier.width(10.dp))
         IosSwitch(v) { v = it; onChange(it) }
@@ -392,11 +403,12 @@ fun IosSegmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit) 
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null) { onSelect(i) }
-                    .padding(vertical = 6.dp),
+                    .padding(vertical = 5.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     label, color = Ios.Label, fontSize = 13.sp,
+                    lineHeight = 18.sp, letterSpacing = (-0.08).sp,
                     fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
                     textAlign = TextAlign.Center,
                 )
@@ -418,7 +430,8 @@ fun IosButton(text: String, enabled: Boolean = true, onClick: () -> Unit) {
     ) {
         Text(
             text, color = if (enabled) Color.White else Ios.Secondary,
-            fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
+            fontSize = 17.sp, lineHeight = 22.sp,
+            letterSpacing = (-0.41).sp, fontWeight = FontWeight.SemiBold,
         )
     }
 }
@@ -434,7 +447,8 @@ fun IosSecondaryButton(text: String, enabled: Boolean = true, onClick: () -> Uni
                 indication = null, enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, color = Ios.Blue, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+        Text(text, color = Ios.Blue, fontSize = 17.sp, lineHeight = 22.sp,
+            letterSpacing = (-0.41).sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -447,7 +461,8 @@ fun IosPlainButton(text: String, color: Color = Ios.Blue, onClick: () -> Unit) {
             indication = null, onClick = onClick).padding(vertical = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, color = color, fontSize = 17.sp)
+        Text(text, color = color, fontSize = 17.sp, lineHeight = 22.sp,
+            letterSpacing = (-0.41).sp)
     }
 }
 
@@ -456,7 +471,7 @@ fun IosPlainButton(text: String, color: Color = Ios.Blue, onClick: () -> Unit) {
 fun IosLargeTitle(title: String) {
     Text(
         title, color = Ios.Label, fontSize = 34.sp, fontWeight = FontWeight.Bold,
-        letterSpacing = (-0.5).sp,
+        lineHeight = 41.sp, letterSpacing = (-0.4).sp,
         modifier = Modifier.padding(start = 4.dp, top = 8.dp, bottom = 4.dp),
     )
 }

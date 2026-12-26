@@ -151,16 +151,16 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
   holeW:Float,holeH:Float,scale:Float,maxW:Float):Pair<Float,Float>{
   val (w,h)=when(s){
    is IslandState.Idle->if(prefs.idleMode=="dynamic")124f to 37f
-    else{val d=(minOf(holeW,holeH)*scale).coerceIn(16f,26f)
+    else{val d=(minOf(holeW,holeH)*scale).coerceIn(12f,32f)
      (d+if(prefs.calibShape=="capsule")44f else 24f) to 37f}
    is IslandState.Search->368f to 360f
    // Must match IslandPill geometry exactly: compact slots either
    // side of the hole, expanded content below it, minimal glyph
    // beside it. This preset IS the fixed window tier.
-   is IslandState.Media->when{expanded->368f to 196f;minimal->96f to 37f;else->156f to 37f}
-   is IslandState.Timer->when{expanded->368f to 156f;minimal->96f to 37f;else->164f to 37f}
-   is IslandState.Live->if(expanded)368f to 140f else 164f to 37f
-   is IslandState.Call->if(s.incoming)368f to 128f else 160f to 37f
+   is IslandState.Media->when{expanded->368f to 196f;minimal->96f*scale to 37f*scale;else->156f*scale to 37f*scale}
+   is IslandState.Timer->when{expanded->368f to 156f;minimal->96f*scale to 37f*scale;else->164f*scale to 37f*scale}
+   is IslandState.Live->if(expanded)368f to 140f else 164f*scale to 37f*scale
+   is IslandState.Call->if(s.incoming)368f to 128f else 160f*scale to 37f*scale
    is IslandState.Assistant->368f to 132f
    is IslandState.Peek->368f to when{!expanded->84f
     s.actions.isNotEmpty()->176f;s.text.isBlank()->116f;else->140f}
@@ -262,21 +262,25 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
      if(blurOn){params.flags=params.flags or
        WindowManager.LayoutParams.FLAG_BLUR_BEHIND or
        WindowManager.LayoutParams.FLAG_DIM_BEHIND
-      params.setBlurBehindRadius((24f*density).roundToInt())
-      params.dimAmount=0.25f}
+      params.setBlurBehindRadius((16f*density).roundToInt())
+      params.dimAmount=0.15f}
      else{params.flags=params.flags and
        WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv() and
        WindowManager.LayoutParams.FLAG_DIM_BEHIND.inv()
       params.setBlurBehindRadius(0);params.dimAmount=0f}
      params.x=(anchor*density).roundToInt()
-     // Shell top = centreY-18.5dp; 14dp of the window is top pad.
-     // y never changes with tier: island grows out of the camera.
-     params.y=maxOf(0f,(centerY-32.5f)*density).roundToInt()
+     // Shell centre must sit ON the camera centre: window top pad
+     // is 14dp, shell half-height 18.5dp, so y=centerY-32.5dp.
+     // S24 centreY~17 => y~-15.5dp. The old maxOf(0f,...) clamp
+     // pinned y=0 for the ENTIRE +-12dp slider range (Y slider
+     // dead, pill permanently ~15dp below the lens). Negative y
+     // is legal: FLAG_LAYOUT_NO_LIMITS is set on this window.
+     params.y=((centerY-32.5f)*density).roundToInt()
      params.width=maxOf(params.width,targetW)
      params.height=maxOf(params.height,targetH)
      try{wm.updateViewLayout(view,params)}catch(e:Exception){}
      if(params.width!=targetW||params.height!=targetH){
-      delay(480)
+      delay(550)
       params.width=targetW;params.height=targetH
       try{wm.updateViewLayout(view,params)}catch(e:Exception){}}}
     Box(Modifier.fillMaxSize(),contentAlignment=Alignment.TopCenter){

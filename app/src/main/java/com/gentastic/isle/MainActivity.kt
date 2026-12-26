@@ -28,6 +28,14 @@ import com.gentastic.isle.data.*
 import com.gentastic.isle.service.IslandService
 import com.gentastic.isle.ui.*
 import com.gentastic.isle.update.ReleaseInfo
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.kyant.backdrop.drawBackdrop
+import com.kyant.backdrop.effects.blur
+import com.kyant.backdrop.effects.lens
+import com.kyant.backdrop.effects.vibrancy
+import com.kyant.backdrop.highlight.Highlight
+import com.kyant.backdrop.shadow.Shadow
 import com.gentastic.isle.update.Updater
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -112,13 +120,18 @@ class MainActivity:ComponentActivity(){
      prefs.lastUpdateCheck=System.currentTimeMillis()
      val r=withContext(Dispatchers.IO){Updater.checkLatest()}
      if(r!=null)update=r}}
+   // Real liquid glass (BitChord/Kyant recipe): record the scrolling
+   // content as a backdrop; the floating tab bar refracts it with
+   // vibrancy -> blur -> lens. This is genuine refraction of pixels
+   // behind the bar -- possible in-app because we own the backdrop.
+   val backdrop=rememberLayerBackdrop{drawRect(Ios.Bg);drawContent()}
    Box(Modifier.fillMaxSize().background(Ios.Bg)){
     if(showOnboarding){Onboarding(prefs){showOnboarding=false}}
     else{
-     Column(Modifier.fillMaxSize().statusBarsPadding()
+     Column(Modifier.fillMaxSize().layerBackdrop(backdrop).statusBarsPadding()
       .verticalScroll(rememberScrollState())
       .padding(horizontal=16.dp).padding(bottom=118.dp),
-      verticalArrangement=Arrangement.spacedBy(22.dp)){
+      verticalArrangement=Arrangement.spacedBy(28.dp)){
       IosLargeTitle(listOf("Island","Updates","About")[tab])
       update?.takeIf{Updater.isNewer(it.version,Updater.currentVersion(this@MainActivity))}
        ?.let{r->
@@ -134,14 +147,21 @@ class MainActivity:ComponentActivity(){
             busy=false;if(f!=null)Updater.install(this@MainActivity,f)
             else tab=1}}}}}}
       when(tab){0->SettingsTab(prefs);1->UpdatesTab(prefs,update){update=it};else->AboutTab()}}
-     // Floating liquid-glass tab bar, iOS 26 style.
-     val glassTime=rememberGlassTime()
+     // Floating liquid-glass tab bar, iOS 26 / BitChord recipe:
+     // vibrancy + blur 8dp + lens 24/24 depthEffect, dark tint 0.40.
      val barShape=RoundedCornerShape(32.dp)
+     val density=androidx.compose.ui.platform.LocalDensity.current
+     val blurPx=with(density){8.dp.toPx()};val lensPx=with(density){24.dp.toPx()}
      Row(Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
-      .padding(horizontal=18.dp,vertical=12.dp).fillMaxWidth().height(64.dp)
-      .clip(barShape).background(Color(0xB31C1C1E))
-      .liquidGlass(time=glassTime,radiusDp=32f,intensity=0.9f,shape=barShape)
-      .border(0.5.dp,Color.White.copy(alpha=0.16f),barShape)
+      .padding(horizontal=18.dp,vertical=10.dp).fillMaxWidth().height(62.dp)
+      .then(if(android.os.Build.VERSION.SDK_INT>=33)
+       Modifier.drawBackdrop(backdrop=backdrop,shape={barShape},
+        effects={vibrancy();blur(blurPx)
+         lens(lensPx,lensPx,depthEffect=true)},
+        highlight={Highlight.Default},shadow={Shadow.Default},
+        onDrawSurface={drawRect(Color(0xFF121212).copy(alpha=0.40f))})
+       else Modifier.clip(barShape).background(Color(0xD11C1C1E)))
+      .border(0.5.dp,Color.White.copy(alpha=0.10f),barShape)
       .padding(5.dp),
       verticalAlignment=Alignment.CenterVertically){
       val items=listOf(
@@ -159,7 +179,7 @@ class MainActivity:ComponentActivity(){
         verticalArrangement=Arrangement.Center){
         IosGlyph(kind,if(sel)Ios.Blue else Ios.Secondary,Modifier.size(25.dp))
         Text(label,color=if(sel)Ios.Blue else Ios.Secondary,fontSize=10.sp,
-         fontWeight=FontWeight.Medium)}}}}}}}}
+         lineHeight=12.sp,letterSpacing=0.12.sp,fontWeight=FontWeight.Medium)}}}}}}}}
 
  @Composable private fun AppIcon(size:androidx.compose.ui.unit.Dp){
   Image(painterResource(R.drawable.ic_launcher_foreground),"Isle",
