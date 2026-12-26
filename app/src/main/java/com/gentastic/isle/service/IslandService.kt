@@ -42,7 +42,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
   val prev=wasPlugged;wasPlugged=plugged
   val cur=IslandStore.state.value
   if(prev==false&&plugged){val alert=IslandState.Alert("⚡ Charging",
-    i.getIntExtra(BatteryManager.EXTRA_LEVEL,-1).toString()+"%")
+    (i.getIntExtra(BatteryManager.EXTRA_LEVEL,0)*100/maxOf(1,i.getIntExtra(BatteryManager.EXTRA_SCALE,100))).toString()+"%")
    IslandStore.state.value=alert
    Handler(Looper.getMainLooper()).postDelayed(
     {if(IslandStore.state.value==alert)IslandStore.state.value=IslandState.Idle},4000)}
@@ -145,11 +145,12 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
      WaterDrop(s,0f,prefs.opening){
       IslandPill(s,prefs.idleMode,holeW,holeH,scale,maxW,prefs.calibShape)}}
     LaunchedEffect(s){if(s is IslandState.Idle)media?.refresh()}}}
-  wm.addView(view,params)}
- override fun onDestroy(){view?.let{getSystemService(WindowManager::class.java).removeView(it)}
+  if(android.provider.Settings.canDrawOverlays(this))
+   try{wm.addView(view,params)}catch(e:Exception){}}
+ override fun onDestroy(){view?.let{try{getSystemService(WindowManager::class.java).removeView(it)}catch(e:Exception){}}
   media?.stop();media=null
   torchCb?.let{try{getSystemService(CameraManager::class.java)
    .unregisterTorchCallback(it)}catch(e:Exception){}}
-  unregisterReceiver(battery);lifecycleRegistry.currentState=Lifecycle.State.DESTROYED
+  try{unregisterReceiver(battery)}catch(e:Exception){};lifecycleRegistry.currentState=Lifecycle.State.DESTROYED
   super.onDestroy()}
  override fun onBind(i:Intent?)=null}

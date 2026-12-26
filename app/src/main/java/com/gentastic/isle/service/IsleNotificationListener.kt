@@ -8,6 +8,7 @@ class IsleNotificationListener:NotificationListenerService(){
  private val handler=Handler(Looper.getMainLooper())
  private var dismiss:Runnable?=null
  override fun onNotificationPosted(sbn:StatusBarNotification){
+  if(sbn.packageName==packageName)return // own FGS notification must never peek
   val n=sbn.notification; val e=n.extras
   val title=e.getString(Notification.EXTRA_TITLE)?:""; val text=e.getCharSequence(Notification.EXTRA_TEXT)?.toString()?:""
   val isTimer=sbn.packageName.contains("clock",true)||title.contains("timer",true)
@@ -20,8 +21,9 @@ class IsleNotificationListener:NotificationListenerService(){
      // counting down to it when EXTRA_CHRONOMETER_COUNT_DOWN is set.
      val ends=when{
        n.`when`>System.currentTimeMillis()->n.`when`
-       else->System.currentTimeMillis()+15*60*1000}
-     IslandStore.state.value=IslandState.Timer(ends)}
+       else->0L}
+     if(ends>0)IslandStore.state.value=IslandState.Timer(ends)}
+   n.category==Notification.CATEGORY_TRANSPORT->Unit // media session owns island
    else->{
      val peek=IslandState.Peek(title,text,sbn.packageName)
      IslandStore.state.value=peek
@@ -36,5 +38,6 @@ class IsleNotificationListener:NotificationListenerService(){
  override fun onNotificationRemoved(sbn:StatusBarNotification){
   // Only clear peek/call/timer; never stomp media or an alert.
   val s=IslandStore.state.value
-  if(s is IslandState.Peek||s is IslandState.Call||s is IslandState.Timer)
+  val mine=(s is IslandState.Peek&&s.pkg==sbn.packageName)||(s is IslandState.Call&&s.pkg==sbn.packageName)||s is IslandState.Timer
+  if(mine)
    IslandStore.state.value=IslandState.Idle}}

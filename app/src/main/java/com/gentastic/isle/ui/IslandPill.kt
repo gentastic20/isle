@@ -139,7 +139,7 @@ import kotlin.math.abs
    .background(if(big)Brush.verticalGradient(listOf(Color(0xF21C1C1E),Color(0xE62C2C2E)))
     else Brush.verticalGradient(listOf(Color.Black,Color.Black)))
    .liquidGlass(time=if(big)glassTime else p*3.14f,radiusDp=radius.value,
-    intensity=if(big)1f else 0.45f,shape=shape),
+    intensity=if(big)1f else 0f,shape=shape),
    contentAlignment=Alignment.Center){
    previous?.let{old->MorphLayer(1f-p,p*10f,1f-0.06f*p){Content(old,false,false)}}
    MorphLayer(p,(1f-p)*10f,0.94f+0.06f*p){Content(displayed,expanded,true,minimal)}}}}
