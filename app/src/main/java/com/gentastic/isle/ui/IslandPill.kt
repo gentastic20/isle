@@ -4,8 +4,10 @@ import android.graphics.Bitmap
 import android.provider.AlarmClock
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -542,53 +544,82 @@ private class MorphBlurCache{var step=-1;var effect:BlurEffect?=null}
  val sec=((now-startMs)/1000).coerceAtLeast(0)
  Text(String.format("%d:%02d",sec/60,sec%60),color=Color(0xFF30D158),
   fontSize=15.sp,fontWeight=FontWeight.SemiBold)}
+/** Apple expanded Now Playing (368x196): 56dp artwork with
+ * title/artist beside it and the waveform trailing, scrubber with
+ * elapsed/remaining under its ends, centred transport controls.
+ * The 6dp top spacer drops the title line below the camera hole's
+ * bottom edge, so long titles ellipsise without crossing the lens. */
 @Composable private fun MediaExpanded(s:IslandState.Media,interactive:Boolean,holeGuardDp:Float=31f){
  var tick by remember(s.title,s.positionMs){mutableLongStateOf(0L)}
  LaunchedEffect(s.title,s.playing,s.positionMs){tick=0L
   while(s.playing){delay(1000);tick+=1000}}
- val pos=(s.positionMs+tick).coerceAtLeast(0);val dur=s.durationMs
+ val dur=s.durationMs
+ var scrub by remember(s.title){mutableStateOf<Float?>(null)}
+ val pos=if(scrub!=null&&dur>0)(dur*scrub!!).toLong()
+  else (s.positionMs+tick).coerceAtLeast(0)
  Column(Modifier.fillMaxWidth()){
-  // Art left of hole, waveform right of hole; title/artist below.
-  // Spacing compressed for the 196dp Apple expanded height.
-  HoleSlots(holeGuardDp,{Art(s.art,40.dp)},{Wave(s.playing)})
-  Spacer(Modifier.height(4.dp))
-  Text(s.title.ifBlank{"Now playing"},color=Color.White,fontSize=16.sp,
-   fontWeight=FontWeight.SemiBold,maxLines=1,overflow=TextOverflow.Ellipsis)
-  if(s.artist.isNotBlank())Text(s.artist,color=Color.White.copy(alpha=0.6f),
-   fontSize=13.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
-  Spacer(Modifier.height(4.dp))
+  Spacer(Modifier.height(6.dp))
+  Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+   Art(s.art,56.dp)
+   Spacer(Modifier.width(14.dp))
+   Column(Modifier.weight(1f)){
+    Text(s.title.ifBlank{"Now Playing"},color=Color.White,fontSize=17.sp,
+     fontWeight=FontWeight.SemiBold,maxLines=1,overflow=TextOverflow.Ellipsis)
+    if(s.artist.isNotBlank())Text(s.artist,color=Color.White.copy(alpha=0.6f),
+     fontSize=15.sp,maxLines=1,overflow=TextOverflow.Ellipsis)}
+   Spacer(Modifier.width(12.dp))
+   Wave(s.playing,18.dp)}
+  Spacer(Modifier.height(16.dp))
   var barW by remember{mutableFloatStateOf(1f)}
-  Box(Modifier.fillMaxWidth().height(12.dp)
+  Box(Modifier.fillMaxWidth().height(16.dp)
    .onSizeChanged{barW=it.width.toFloat().coerceAtLeast(1f)}
-   .pointerInput(interactive,dur){if(interactive&&dur>0)detectTapGestures{off:Offset->
-    MediaControls.seekTo((dur*(off.x/barW)).toLong())}},
+   .pointerInput(interactive,dur){if(interactive&&dur>0){
+    detectTapGestures{off:Offset->
+     MediaControls.seekTo((dur*(off.x/barW).coerceIn(0f,1f)).toLong())}}}
+   .pointerInput(interactive,dur){if(interactive&&dur>0){
+    detectHorizontalDragGestures(
+     onDragStart={off->scrub=(off.x/barW).coerceIn(0f,1f)},
+     onHorizontalDrag={change,_->
+      scrub=(change.position.x/barW).coerceIn(0f,1f)},
+     onDragEnd={scrub?.let{MediaControls.seekTo((dur*it).toLong())};scrub=null},
+     onDragCancel={scrub=null})}},
    contentAlignment=Alignment.CenterStart){
-   Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp))
-    .background(Color.White.copy(alpha=0.22f)))
+   Box(Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp))
+    .background(Color.White.copy(alpha=0.30f)))
    val frac=if(dur>0)(pos.toFloat()/dur).coerceIn(0f,1f) else 0f
-   Box(Modifier.fillMaxWidth(frac).height(4.dp).clip(RoundedCornerShape(2.dp))
-    .background(Color.White))}
+   if(frac>0f)Box(Modifier.fillMaxWidth(frac).height(5.dp)
+    .clip(RoundedCornerShape(3.dp)).background(Color.White))}
   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
-   Text(fmtMs(pos),color=Color.White.copy(alpha=0.6f),fontSize=11.sp,
-    fontFamily=FontFamily.Monospace)
+   Text(fmtMs(pos),color=Color.White.copy(alpha=0.6f),fontSize=12.sp)
    Text(if(dur>0)"-"+fmtMs((dur-pos).coerceAtLeast(0)) else "",
-    color=Color.White.copy(alpha=0.6f),fontSize=11.sp,fontFamily=FontFamily.Monospace)}
-  Spacer(Modifier.height(2.dp))
-  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly,
+    color=Color.White.copy(alpha=0.6f),fontSize=12.sp)}
+  Spacer(Modifier.height(8.dp))
+  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.Center,
    verticalAlignment=Alignment.CenterVertically){
-   ControlButton("⏮",40.dp,interactive){MediaControls.prev()}
-   ControlButton(if(s.playing)"⏸" else "▶",48.dp,interactive){MediaControls.playPause()}
-   ControlButton("⏭",40.dp,interactive){MediaControls.next()}}}}
+   ControlButton(IosIconKind.Prev,30.dp,48.dp,interactive){MediaControls.prev()}
+   Spacer(Modifier.width(28.dp))
+   ControlButton(if(s.playing)IosIconKind.Pause else IosIconKind.Play,
+    38.dp,56.dp,interactive){MediaControls.playPause()}
+   Spacer(Modifier.width(28.dp))
+   ControlButton(IosIconKind.Next,30.dp,48.dp,interactive){MediaControls.next()}}}}
 private fun fmtMs(ms:Long):String{val sec=ms/1000
  return if(sec>=3600)String.format("%d:%02d:%02d",sec/3600,sec%3600/60,sec%60)
  else String.format("%d:%02d",sec/60,sec%60)}
-@Composable private fun ControlButton(glyph:String,size:Dp,interactive:Boolean,onClick:()->Unit){
+/** Drawn SF transport glyph, white on black, with Apple's press
+ * shrink. No emoji text, no circle background (Apple plain glyphs). */
+@Composable private fun ControlButton(kind:IosIconKind,glyph:Dp,touch:Dp,
+ interactive:Boolean,onClick:()->Unit){
  val haptics=LocalHapticFeedback.current
- Box(Modifier.size(size).clip(CircleShape)
-  .clickable(interactionSource=remember{MutableInteractionSource()},indication=null,
+ val interaction=remember{MutableInteractionSource()}
+ val pressed by interaction.collectIsPressedAsState()
+ val scale by animateFloatAsState(if(pressed)0.88f else 1f,
+  spring(dampingRatio=0.7f,stiffness=600f),label="press")
+ Box(Modifier.size(touch).clip(CircleShape)
+  .clickable(interactionSource=interaction,indication=null,
    enabled=interactive){haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove);onClick()},
   contentAlignment=Alignment.Center){
-  Text(glyph,color=Color.White,fontSize=if(size>50.dp)26.sp else 20.sp)}}
+  IosGlyph(kind,Color.White,Modifier.size(glyph).graphicsLayer{
+   scaleX=scale;scaleY=scale})}}
 @Composable private fun GlassButton(label:String,interactive:Boolean,onClick:()->Unit){
  Box(Modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha=0.16f))
   .border(1.dp,shellRimBrush(),RoundedCornerShape(50))
@@ -634,14 +665,17 @@ private fun fmtMs(ms:Long):String{val sec=ms/1000
  val r=if(size>30.dp)12.dp else 6.dp
  if(b!=null)Image(b.asImageBitmap(),null,Modifier.size(size).clip(RoundedCornerShape(r)),
   contentScale=ContentScale.Crop)
- else Box(Modifier.size(size).clip(RoundedCornerShape(r)).background(Color.DarkGray),
-  contentAlignment=Alignment.Center){
-  Text("♪",color=Color.White,fontSize=if(size>30.dp)24.sp else 13.sp)}}
-@Composable private fun Wave(playing:Boolean){
+ // Apple Music placeholder: system grey tile, drawn note glyph.
+ else Box(Modifier.size(size).clip(RoundedCornerShape(r))
+  .background(Color(0xFF2C2C2E)),contentAlignment=Alignment.Center){
+  IosGlyph(IosIconKind.Music,Color.White.copy(alpha=0.55f),
+   Modifier.size(size*0.55f))}}
+@Composable private fun Wave(playing:Boolean,barMax:Dp=14.dp){
  if(!playing){Row(horizontalArrangement=Arrangement.spacedBy(2.dp),
   verticalAlignment=Alignment.CenterVertically){
-  listOf(6,11,8,5).forEach{barH->Box(Modifier.width(3.dp).height(barH.dp)
-   .clip(RoundedCornerShape(2.dp)).background(Color(0xFFFF9F0A)))}};return}
+  listOf(0.43f,0.79f,0.57f,0.36f).forEach{f->Box(Modifier.width(3.dp)
+   .height(barMax*f).clip(RoundedCornerShape(2.dp))
+   .background(Color(0xFFFF9F0A)))}};return}
  // ONE phase animation for all four bars (was four infinite
  // transitions): each bar is a phase-offset sine of the same clock,
  // read in the draw phase -- no per-frame layout or recomposition.
@@ -652,7 +686,7 @@ private fun fmtMs(ms:Long):String{val sec=ms/1000
  Row(horizontalArrangement=Arrangement.spacedBy(2.dp),
   verticalAlignment=Alignment.CenterVertically){
   for(i in 0..3){
-   Box(Modifier.width(3.dp).height(14.dp)
+   Box(Modifier.width(3.dp).height(barMax)
     .graphicsLayer{scaleY=0.35f+0.65f*abs(sin(phase+i*1.1f))}
     .clip(RoundedCornerShape(2.dp)).background(Color(0xFFFF9F0A)))}}}
 private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){

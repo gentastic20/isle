@@ -48,8 +48,8 @@ object MediaControls {
  *
  * Fast / low RAM:
  * - Event-driven only (session + controller callbacks); zero polling.
- * - Album art is downscaled once to 96px and cached for the current track.
- *   Source art is often 1000px+ (~4MB held in state); 96px is ~36KB.
+ * - Album art is downscaled once to 192px and cached for the current track.
+ *   Source art is often 1000px+ (~4MB held in state); 192px is ~147KB.
  * - Priority guard: media never stomps Call/Search/Assistant/Alert/Peek/Timer,
  *   and only clears back to Idle if the island is currently showing Media.
  */
@@ -127,7 +127,14 @@ class MediaRepo(private val ctx: Context) {
             artKey = key
             val raw = md?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
                 ?: md?.getBitmap(MediaMetadata.METADATA_KEY_ART)
+                ?: md?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
             artCache = raw?.let { downscale(it) }
+                // Many players (BitChord/YT Music) publish art only as
+                // a URI; without this the island showed the grey
+                // placeholder while the app had real artwork.
+                ?: artFromUri(md?.getString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI)
+                    ?: md?.getString(MediaMetadata.METADATA_KEY_ART_URI)
+                    ?: md?.getString(MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI))
         }
         val next = IslandState.Media(
             title, artist,
@@ -141,9 +148,34 @@ class MediaRepo(private val ctx: Context) {
         IslandStore.setActivity(next)
     }
 
+    /** Local-scheme art URIs only (content/file/android.resource):
+     * an https URI would mean network on the main thread. Decoded
+     * sampled straight to the cache size, never full-res. */
+    private fun artFromUri(uri: String?): Bitmap? {
+        if (uri.isNullOrBlank()) return null
+        val parsed = try { android.net.Uri.parse(uri) } catch (e: Exception) { return null }
+        if (parsed.scheme !in listOf("content", "file", "android.resource")) return null
+        return try {
+            val bounds = android.graphics.BitmapFactory.Options()
+                .apply { inJustDecodeBounds = true }
+            ctx.contentResolver.openInputStream(parsed)?.use {
+                android.graphics.BitmapFactory.decodeStream(it, null, bounds)
+            }
+            var sample = 1
+            while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= 192) sample *= 2
+            val opts = android.graphics.BitmapFactory.Options()
+                .apply { inSampleSize = sample }
+            ctx.contentResolver.openInputStream(parsed)?.use {
+                android.graphics.BitmapFactory.decodeStream(it, null, opts)
+            }?.let { downscale(it) }
+        } catch (e: Exception) { null }
+    }
+
     private fun downscale(src: Bitmap): Bitmap {
-        if (src.width <= 96 && src.height <= 96) return src
-        val scale = 96f / maxOf(src.width, src.height)
+        // 192px: crisp at the expanded 56dp art size on a 3x display,
+        // still only ~147KB held for the current track.
+        if (src.width <= 192 && src.height <= 192) return src
+        val scale = 192f / maxOf(src.width, src.height)
         return try {
             Bitmap.createScaledBitmap(
                 src,
