@@ -1,17 +1,17 @@
 plugins{id("com.android.application");id("org.jetbrains.kotlin.android");id("org.jetbrains.kotlin.plugin.compose")}
 android{namespace="com.gentastic.isle";compileSdk=36
- defaultConfig{applicationId="com.gentastic.isle";minSdk=31;targetSdk=35;versionCode=23;versionName="0.12.0"}
- // Sideload signing, in priority order:
- //  1. Stable release keystore from CI secrets (ISLE_KEYSTORE_FILE etc.,
- //     decoded by build.yml from ISLE_KEYSTORE_B64) — survives cache
- //     eviction, so update-over-previous never breaks.
- //  2. CI-cached debug key (fallback until the secret is set; cache
- //     eviction would rotate the key and break in-app updates).
+ defaultConfig{applicationId="com.gentastic.isle";minSdk=31;targetSdk=35;versionCode=24;versionName="0.12.1"}
+ // Sideload signing: stable release keystore from CI secrets ONLY
+ // (ISLE_KEYSTORE_FILE etc., decoded by build.yml from
+ // ISLE_KEYSTORE_B64; build.yml fails closed if the secret is missing
+ // and pins the cert SHA-256). The old CI-cached debug-key fallback
+ // rotated on cache eviction and broke updates
+ // (INSTALL_FAILED_UPDATE_INCOMPATIBLE, v0.10.2 -> v0.12.0).
  // Never commit a keystore: this repo is public and a committed private
  // key lets anyone sign "updates" as Isle.
  signingConfigs{create("releaseStable"){
   val ks=System.getenv("ISLE_KEYSTORE_FILE")
-  if(!ks.isNullOrBlank()){storeFile=file(ks)
+  if(!ks.isNullOrBlank()){storeFile=file(ks);storeType="PKCS12"
    storePassword=System.getenv("ISLE_KEYSTORE_PASSWORD")
    keyAlias=System.getenv("ISLE_KEY_ALIAS")?:"isle"
    keyPassword=System.getenv("ISLE_KEY_PASSWORD")
