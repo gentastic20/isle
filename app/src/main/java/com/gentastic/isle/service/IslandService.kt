@@ -114,11 +114,15 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
   val plugged=i.getIntExtra(BatteryManager.EXTRA_PLUGGED,0)!=0
   val prev=wasPlugged;wasPlugged=plugged
   val cur=IslandStore.state.value
-  if(prev==false&&plugged){val alert=IslandState.Alert("Charging",
+  if(prev==false&&plugged&&cur !is IslandState.Call&&
+   cur !is IslandState.Search){val alert=IslandState.Alert("Charging",
 (i.getIntExtra(BatteryManager.EXTRA_LEVEL,0)*100/maxOf(1,i.getIntExtra(BatteryManager.EXTRA_SCALE,100))).toString()+"%","")
+   // Apple: brief compact peek (~2.6s), then the capsule
+   // collapses back to whatever was showing (or empty idle).
+   // It does not sit expanded, and unplugging dismisses early.
    IslandStore.showTransient(alert)
    Handler(Looper.getMainLooper()).postDelayed(
-    {IslandStore.dismissTransient(alert)},4000)}
+    {IslandStore.dismissTransient(alert)},2600)}
   else if(prev==true&&!plugged&&cur is IslandState.Alert&&cur.label.contains("Charging"))
    IslandStore.dismissTransient(cur)}}
  override fun onCreate(){super.onCreate();running=true
@@ -310,7 +314,9 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     s.actions.isNotEmpty()->176f
     s.text.isBlank()->116f
     else->140f})
-   is IslandState.Alert->Pair(371f,84f)}
+   // Charging compact peek 320x37, matching IslandPill exactly.
+   is IslandState.Alert->if(s.label=="Charging")Pair(320f,37f*scaleY)
+    else Pair(371f,84f)}
   return minOf(w,maxW) to h}
  private fun showOverlay(){
   val wm=getSystemService(WindowManager::class.java)
@@ -384,7 +390,8 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     val effMinimal=minimal&&!effExpanded&&
      (s is IslandState.Media||s is IslandState.Timer)
     val big=s is IslandState.Search||effExpanded||s is IslandState.Peek||
-     s is IslandState.Assistant||s is IslandState.Alert||
+     s is IslandState.Assistant||
+     (s is IslandState.Alert&&s.label!="Charging")||
      (s as? IslandState.Call)?.incoming==true||(s is IslandState.Call&&effExpanded)
     val (presetW,presetH)=presetDp(s,effExpanded,effMinimal,prefs,
      holeW,holeH,scaleX,scaleY,maxW)
@@ -392,7 +399,8 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     // primary itself shrunk to minimal (Apple split). Sized to
     // the bubble kind exactly as IslandPill (timer countdown
     // bubble is wider; fixed 90 clipped it mid-spring).
-    val bubbleKind=if(effMinimal)s else secondary
+    val bubbleKind=if(effMinimal)s else secondary?.takeIf{
+     !(s is IslandState.Alert&&s.label=="Charging")}
     val secRoom=if(bubbleKind!=null&&!big)
      ((if(bubbleKind is IslandState.Timer)140f else 90f)*scaleX-16f)
       .coerceAtLeast(0f) else 0f

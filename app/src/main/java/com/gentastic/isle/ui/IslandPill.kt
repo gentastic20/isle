@@ -204,13 +204,18 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
     s.actions.isNotEmpty()->176.dp
     s.text.isBlank()->116.dp
     else->140.dp})
-   is IslandState.Alert->Pair(371.dp,84.dp)}}
+   // Charging is Apple's compact peek: the capsule widens to
+   // ~320x37 (bolt+battery left, green percent right), holds
+   // briefly, then collapses back -- never the 371x84 banner
+   // Gen screenshotted on the S24.
+   is IslandState.Alert->if(s.label=="Charging")Pair(320.dp,pillH)
+    else Pair(371.dp,84.dp)}}
  val (tw0,th)=sizeFor(displayed,shownExpanded,shownMinimal)
  val tw=minOf(tw0,maxWDp.dp)
  val big=displayed is IslandState.Search||shownExpanded||
   (displayed as? IslandState.Call)?.incoming==true||
   displayed is IslandState.Assistant||displayed is IslandState.Peek||
-  displayed is IslandState.Alert
+  (displayed is IslandState.Alert&&displayed.label!="Charging")
  // ONE spring for width/height/radius (Apple response ~0.45s,
  // damping 0.80). Switching specs when `big` flips mid-flight
  // reset velocity and read as jitter; separate springs also let
@@ -318,7 +323,8 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
  // has shrunk to minimal (Apple split), else the secondary
  // activity beside a compact primary. One bubble, one size per
  // kind (37 round, 62 for a timer countdown).
- val bubbleState=if(shownMinimal)displayed else secondary?.takeIf{!big}
+ val bubbleState=if(shownMinimal)displayed else secondary?.takeIf{!big&&
+  !(displayed is IslandState.Alert&&displayed.label=="Charging")}
  // Room sized to the bubble kind (timer countdown bubble is
  // wider): fixed 90dp clipped it and read uneven. The bubble
  // container below is exactly secRoom wide and springs with it.
@@ -672,7 +678,8 @@ private class MorphBlurCache{var step=-1;var effect:BlurEffect?=null}
  // Compact/minimal: slim padding so slots clear the hole guard;
  // big cards: roomier, content starts below the top slot row.
  val bigLayer=expanded||state is IslandState.Search||state is IslandState.Peek||
-  state is IslandState.Assistant||state is IslandState.Alert||
+  state is IslandState.Assistant||
+  (state is IslandState.Alert&&state.label!="Charging")||
   (state as? IslandState.Call)?.incoming==true||(state is IslandState.Call&&expanded)
  val padH=when{minimal->0.dp;bigLayer->18.dp;else->14.dp}
  val padV=when{minimal->0.dp;state is IslandState.Peek&&!expanded->6.dp;bigLayer->12.dp;else->4.dp}
@@ -743,7 +750,11 @@ private class MorphBlurCache{var step=-1;var effect:BlurEffect?=null}
     {Text(if(s.progress in 1..100)"${s.progress}%" else s.text.ifBlank{s.title},
      color=Color(0xFF30D158),fontSize=15.sp,style=Tabular,fontWeight=FontWeight.SemiBold,
      maxLines=1,overflow=TextOverflow.Ellipsis)})
-  is IslandState.Alert->HoleSlots(holeGuardDp,
+  is IslandState.Alert->if(s.label=="Charging")HoleSlots(holeGuardDp,
+   {ChargingGlyph(s.value.removeSuffix("%").toIntOrNull()?:0)},
+   {Text(s.value,color=Color(0xFF30D158),fontSize=15.sp,
+     fontWeight=FontWeight.SemiBold,style=Tabular,maxLines=1)})
+  else HoleSlots(holeGuardDp,
    {Row(verticalAlignment=Alignment.CenterVertically){
      IosGlyph(when{	s.label.contains("lock",true)->IosIconKind.Shield
       s.label.contains("Silent",true)||s.label.contains("Vibrate",true)||
@@ -810,6 +821,33 @@ private class MorphBlurCache{var step=-1;var effect:BlurEffect?=null}
   listOf(0.45f,0.8f,1f,0.7f,0.4f).forEach{f->
    Box(Modifier.width(3.5.dp).height((4f+20f*anim*f).dp)
     .clip(RoundedCornerShape(2.dp)).background(Color(0xFF30D158)))}}}
+/** Apple charging leading slot: green bolt + battery outline
+ * whose green fill is the actual charge level. Drawn, no emoji,
+ * no font glyph. Static -- zero redraws while it peeks. */
+@Composable private fun ChargingGlyph(pct:Int){
+ val green=Color(0xFF30D158)
+ Canvas(Modifier.width(58.dp).height(18.dp)){
+  val w=size.width;val h=size.height
+  // Bolt (SF bolt.fill silhouette).
+  val bolt=Path().apply{
+   moveTo(w*0.20f,0f);lineTo(w*0.04f,h*0.56f);lineTo(w*0.15f,h*0.56f)
+   lineTo(w*0.09f,h);lineTo(w*0.30f,h*0.42f);lineTo(w*0.19f,h*0.42f)
+   close()}
+  drawPath(bolt,green)
+  // Battery: outline + terminal nub + proportional fill.
+  val bx=w*0.40f;val bw=w*0.52f;val by=h*0.18f;val bh=h*0.64f
+  drawRoundRect(Color.White.copy(alpha=0.45f),Offset(bx,by),
+   androidx.compose.ui.geometry.Size(bw,bh),
+   androidx.compose.ui.geometry.CornerRadius(bh*0.32f,bh*0.32f),
+   style=androidx.compose.ui.graphics.drawscope.Stroke(width=h*0.09f))
+  drawRoundRect(Color.White.copy(alpha=0.45f),
+   Offset(bx+bw+w*0.015f,h*0.38f),
+   androidx.compose.ui.geometry.Size(w*0.035f,h*0.24f),
+   androidx.compose.ui.geometry.CornerRadius(h*0.06f,h*0.06f))
+  val fill=(pct.coerceIn(0,100)/100f)*(bw-h*0.22f)
+  if(fill>0f)drawRoundRect(green,Offset(bx+h*0.11f,by+h*0.11f),
+   androidx.compose.ui.geometry.Size(fill,bh-h*0.22f),
+   androidx.compose.ui.geometry.CornerRadius(bh*0.22f,bh*0.22f))}}
 @Composable private fun MinimalGlyph(s:IslandState){when(s){
  is IslandState.Media->Art(s.art,24.dp)
  is IslandState.Timer->TimerText(s,11.sp)

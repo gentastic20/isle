@@ -95,6 +95,7 @@ class MainActivity:ComponentActivity(){
    "timer"->IslandState.Timer(System.currentTimeMillis()+15*60_000L)
    // Samsung bare-extras timer: end unknowable, label+controls only.
    "timer-unknown"->IslandState.Timer(0L)
+   "charging"->IslandState.Alert("Charging","85%")
    "idle"->IslandState.Idle
    "call"->IslandState.Call("Santhi",packageName,true)
    "live"->IslandState.Live("12 min","MG Road · 3.2 km",packageName,42)
@@ -103,7 +104,7 @@ class MainActivity:ComponentActivity(){
    else->return}
   IslandService.start(this)
   IslandStore.expanded.value=false // each demo starts compact
-  fun showDemo(){when(state){is IslandState.Search,is IslandState.Peek,is IslandState.Assistant->
+  fun showDemo(){when(state){is IslandState.Search,is IslandState.Peek,is IslandState.Assistant,is IslandState.Alert->
     IslandStore.showTransient(state);is IslandState.Idle->IslandStore.dismissTransient()
    else->IslandStore.setActivity(state)}}
   showDemo()
