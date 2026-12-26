@@ -347,8 +347,24 @@ class MainActivity:ComponentActivity(){
      Uri.parse("package:$packageName")))}catch(e:Exception){
      startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))}}
    IosDivider(inset=16.dp)
-   IosPlainButton("Restart Island"){
-    startForegroundService(Intent(this@MainActivity,IslandService::class.java))}}
+   // Real restart: ACTION_RESTART makes the service tear down and
+   // rebuild the overlay (plain startForegroundService on the
+   // running service was a no-op -- Gen: "doesn't work"). Label
+   // flips as feedback; the island also flashes a confirmation.
+   var restartLabel by remember{mutableStateOf("Restart Island")}
+   IosPlainButton(restartLabel){
+    if(!Settings.canDrawOverlays(this@MainActivity)){
+     restartLabel="Grant Overlay First"
+     startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+      Uri.parse("package:$packageName")))}
+    else{
+     prefs.enabled=true
+     try{startForegroundService(Intent(this@MainActivity,
+       IslandService::class.java).setAction(IslandService.ACTION_RESTART))
+      restartLabel="Restarted ✓"
+      Handler(Looper.getMainLooper()).postDelayed(
+       {restartLabel="Restart Island"},2000)}
+     catch(e:Exception){restartLabel="Restart Failed"}}}}
   CalibrationCard(prefs)
   Text("Long-press the island for Search or Ask.",
    color=Ios.Secondary,fontSize=13.sp,lineHeight=18.sp,

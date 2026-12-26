@@ -31,6 +31,7 @@ import kotlin.math.roundToInt
  * Search-or-Ask text field gets the keyboard; outside touch
  * dismisses it. */
 class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegistryOwner{
+ companion object{const val ACTION_RESTART="com.gentastic.isle.RESTART"}
  private val lifecycleRegistry=LifecycleRegistry(this)
  override val lifecycle get()=lifecycleRegistry
  override val viewModelStore=ViewModelStore()
@@ -296,12 +297,35 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
  private fun ensureOverlay(){
   if(view?.parent==null)attached=false
   if(!attached)showOverlay()}
- // Re-start (app launch / boot / listener connect / Start button):
+ /** Real restart (Settings > Restart Island): tear the overlay
+  * window + composition down completely and rebuild it fresh.
+  * The old button only called startForegroundService on the
+  * already-running service, so onStartCommand hit ensureOverlay(),
+  * saw the view attached, and did nothing visible -- a wedged
+  * overlay (stale params/composition/state) stayed wedged and
+  * Gen rightly reported "doesn't work". The FGS itself stays up
+  * (no notification flicker, no FGS-restart restrictions); the
+  * confirmation alert proves the new overlay is alive. */
+ private fun restartOverlay(){
+  IslandStore.dismissTransient()
+  IslandStore.expanded.value=false;IslandStore.minimal.value=false
+  view?.let{try{getSystemService(WindowManager::class.java)
+   .removeView(it)}catch(e:Exception){}
+   try{it.disposeComposition()}catch(e:Exception){}}
+  view=null;overlayParams=null;attached=false
+  CutoutStore.info.value=CutoutProbe.probe(this)
+  media?.refresh();showOverlay()
+  val alert=IslandState.Alert("Island restarted")
+  IslandStore.showTransient(alert)
+  Handler(Looper.getMainLooper()).postDelayed(
+   {IslandStore.dismissTransient(alert)},1800)}
+ // Re-start (app launch / boot / listener connect):
  // recover the overlay and refresh media (sessions go stale while
- // the service sits idle/locked).
+ // the service sits idle/locked). ACTION_RESTART = full rebuild.
  override fun onStartCommand(i:Intent?,flags:Int,startId:Int):Int{
   if(!Prefs(this).enabled){stopSelf();return START_NOT_STICKY}
-  ensureOverlay();media?.refresh()
+  if(i?.action==ACTION_RESTART)restartOverlay()
+  else{ensureOverlay();media?.refresh()}
   return START_STICKY}
  override fun onDestroy(){attached=false
   viewModelStore.clear()
