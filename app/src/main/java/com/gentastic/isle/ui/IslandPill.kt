@@ -26,6 +26,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -85,7 +86,17 @@ import kotlin.math.sin
    displayed=state;shownExpanded=targetExpanded;shownMinimal=targetMinimal
    if(expanded&&!targetExpanded)IslandStore.expanded.value=false
    if(minimal&&!targetMinimal)IslandStore.minimal.value=false
-   morph.snapTo(0f)
+   // Interruptible, Apple-style: if a morph is mid-flight (expand
+   // then instantly collapse, peek dismissed mid-blur), do NOT
+   // snapTo(0) -- that popped the outgoing layer from its current
+   // alpha/blur/scale to fully opaque+max-blur in one frame.
+   // Starting the new morph at 1-p keeps the layer that was
+   // incoming (now outgoing) at exactly the same alpha
+   // (1-(1-p)=p), blur (9(1-p)) and scale (1-0.06(1-p)=0.94+0.06p)
+   // it had the frame before; on a reversal the returning layer
+   // likewise resumes at the alpha it had faded to. Settled
+   // morph (p=1) starts at 0 as before.
+   morph.snapTo((1f-morph.value).coerceIn(0f,1f))
    // Same spec as the size spring below: content and shell settle
    // together (Apple response ~0.45s), never out of sync.
    morph.animateTo(1f,spring(dampingRatio=0.80f,stiffness=280f))
@@ -139,12 +150,22 @@ import kotlin.math.sin
  // (service side), so this spring runs entirely inside it -- no
  // per-frame window IPC.
  val spec=remember{spring<Dp>(dampingRatio=0.80f,stiffness=280f)}
- val w by animateDpAsState(tw,spec,label="w")
- val h by animateDpAsState(th,spec,label="h")
- val radius by animateDpAsState(when{
+ // Deferred reads: keep the animation States undelegated and read
+ // .value only inside layout/graphicsLayer/draw lambdas below.
+ // Delegated `by` reads here subscribed this whole composable to
+ // every spring frame, so each morph frame recomposed the entire
+ // pill (both content layers, text, glass setup, gesture lambdas)
+ // just to resize the shell. Now a morph frame is layout+draw
+ // only -- zero recomposition -- which is where the jank/RAM went.
+ val wState=animateDpAsState(tw,spec,label="w")
+ val hState=animateDpAsState(th,spec,label="h")
+ val targetRadius=when{
   displayed is IslandState.Peek&&!shownExpanded->34.dp
-  big->40.dp;else->th/2},spec,label="r")
- val shape=RoundedCornerShape(radius)
+  big->40.dp;else->th/2}
+ val radiusState=animateDpAsState(targetRadius,spec,label="r")
+ // Static target shape for the API<33 glass fallback only; the
+ // real clip follows radiusState in the layer phase below.
+ val shape=RoundedCornerShape(targetRadius)
  // Realtime liquid glass in EVERY state (idle included) -- Gen:
  // "no actual realtime liquid glass yet" when it only ran on big
  // cards. Clock throttled to 30fps, read in draw phase only.
@@ -153,6 +174,11 @@ import kotlin.math.sin
  var pressed by remember{mutableStateOf(false)}
  val pressScale by animateFloatAsState(if(pressed)0.97f else 1f,
   spring(dampingRatio=0.6f,stiffness=600f),label="press")
+ // Gel press amount on the same spring, read in the glass draw
+ // phase: the rim used to snap bright/wide in one frame (binary
+ // press=0/1) while the scale sprang -- now both swell together.
+ val pressAmount=animateFloatAsState(if(pressed)1f else 0f,
+  spring(dampingRatio=0.6f,stiffness=600f),label="pressAmt")
  // Central exclusion zone: physical hole (calibrated) + clearance.
  // No glyph/text may render inside it -- the lens hides it (Gen's
  // S24 photos: title/countdown/label ran under the camera).
@@ -220,13 +246,17 @@ import kotlin.math.sin
    displayed is IslandState.Alert->IslandStore.dismissTransient()
   else->IslandStore.focusNext()}})
  val secRoomTarget=if(secondary!=null&&!big)90.dp else 0.dp
- val secRoom by animateDpAsState(secRoomTarget,spec,label="sec")
+ val secRoomState=animateDpAsState(secRoomTarget,spec,label="sec")
  // No geometry callback: the service sizes the window ONCE per
  // presentation tier (grow immediately, shrink ~480ms after
  // collapse) and the shell springs inside that fixed transparent
  // window, top edge pinned to the camera. Per-frame window
  // resizes were IPC jitter + heat.
- Box(Modifier.width(w+16.dp+secRoom).height(h+28.dp)
+ Box(Modifier.layout{measurable,_->
+   val bw=(wState.value+16.dp+secRoomState.value).roundToPx()
+   val bh=(hState.value+28.dp).roundToPx()
+   val placeable=measurable.measure(Constraints.fixed(bw,bh))
+   layout(bw,bh){placeable.place(0,0)}}
   // Keyed Unit: keying by expanded/minimal restarted the gesture
   // loop the moment a swipe flipped state, killing open/close.
   // Handlers read current state via the flows/composition values
@@ -270,9 +300,12 @@ import kotlin.math.sin
       break}}
     pressed=false}}},
   contentAlignment=Alignment.Center){
-  var shell:Modifier=Modifier.width(w).height(h)
-   .graphicsLayer{scaleX=pressScale;scaleY=pressScale}
-   .clip(shape)
+  var shell:Modifier=Modifier.layout{measurable,_->
+    val sw=wState.value.roundToPx();val sh=hState.value.roundToPx()
+    val placeable=measurable.measure(Constraints.fixed(sw,sh))
+    layout(sw,sh){placeable.place(0,0)}}
+   .graphicsLayer{scaleX=pressScale;scaleY=pressScale
+    shape=RoundedCornerShape(radiusState.value);clip=true}
    // Glass is the DEFAULT look, no screen capture: Search is
    // translucent (thinner still when real cross-window blur is on,
    // so the blurred backdrop carries it; on Samsung blur-off it
@@ -284,17 +317,22 @@ import kotlin.math.sin
     displayed is IslandState.Search->0.78f
     big||displayed is IslandState.Alert->0.92f
     else->1f}))
-  shell=shell.liquidGlass(time=glassTime,radiusDp=radius.value,
+  shell=shell.liquidGlass(time=glassTime,radiusDp=targetRadius.value,
+   radiusProvider={radiusState.value.value},
+   pressProvider={pressAmount.value},
    intensity=when{displayed is IslandState.Search->1.3f
     shownExpanded||displayed is IslandState.Assistant||
      (displayed as? IslandState.Call)?.incoming==true->1.15f
     displayed is IslandState.Peek||displayed is IslandState.Alert->1.0f
     displayed is IslandState.Idle->0.6f;else->0.9f},
-   shape=shape,press=if(pressed)1f else 0f)
+   shape=shape)
   // Offset by half the bubble+gap so the PRIMARY shell stays centred
   // on the camera hole; the minimal bubble detaches to its right
   // (centring the whole row shifted slots off the hole by 22.5dp).
-  Row(Modifier.offset(x=if(secRoom>0.dp)22.5.dp else 0.dp),
+  // Offset tracks secRoom in the layout phase (was a binary
+  // 0/22.5dp snap the frame the bubble appeared, jerking the
+  // primary shell off the hole then back).
+  Row(Modifier.offset{IntOffset((secRoomState.value/4).roundToPx(),0)},
    verticalAlignment=Alignment.CenterVertically,
    horizontalArrangement=Arrangement.spacedBy(8.dp)){
   Box(shell,contentAlignment=Alignment.Center){

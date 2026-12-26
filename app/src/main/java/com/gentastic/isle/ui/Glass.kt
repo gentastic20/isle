@@ -158,6 +158,12 @@ fun Modifier.liquidGlass(
     intensity: Float = 1f,
     shape: RoundedCornerShape,
     press: Float = 0f,
+    // Deferred-read providers: when set, radius/press are read
+    // inside drawBehind (draw phase) instead of composition, so
+    // an animated shell radius / gel press redraws only the rim
+    // and never recomposes the caller per frame.
+    radiusProvider: (() -> Float)? = null,
+    pressProvider: (() -> Float)? = null,
 ): Modifier {
     val strength = intensity.coerceIn(0f, 2f)
     if (Build.VERSION.SDK_INT < 33) {
@@ -189,10 +195,12 @@ fun Modifier.liquidGlass(
     val brush = remember(shader) { ShaderBrush(shader) }
     return this.drawBehind {
         shader.setFloatUniform("size", size.width, size.height)
-        shader.setFloatUniform("radius", radiusDp * density)
+        shader.setFloatUniform("radius",
+            (radiusProvider?.invoke() ?: radiusDp) * density)
         shader.setFloatUniform("intensity", strength)
         shader.setFloatUniform("density", density)
-        shader.setFloatUniform("press", press.coerceIn(0f, 1f))
+        shader.setFloatUniform("press",
+            (pressProvider?.invoke() ?: press).coerceIn(0f, 1f))
         drawRect(brush = brush)
     }
 }
