@@ -23,7 +23,10 @@ android{namespace="com.gentastic.isle";compileSdk=36
   proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))}}
  buildFeatures{compose=true;buildConfig=true}
  compileOptions{sourceCompatibility=JavaVersion.VERSION_17;targetCompatibility=JavaVersion.VERSION_17}
- kotlinOptions{jvmTarget="17"}}
+}
+// Kotlin 2.3 removed android.kotlinOptions; jvmTarget now lives in the
+// top-level kotlin.compilerOptions DSL (must match compileOptions 17).
+kotlin{compilerOptions{jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)}}
 dependencies{
  val bom=platform("androidx.compose:compose-bom:2026.02.00")
  implementation(bom);implementation("androidx.compose.ui:ui");implementation("androidx.compose.ui:ui-graphics")
