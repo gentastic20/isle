@@ -5,4 +5,13 @@ class Prefs(c:Context){private val p=c.getSharedPreferences("isle",0)
  var media get()=p.getBoolean("media",true); set(v)=p.edit().putBoolean("media",v).apply()
  var peeks get()=p.getBoolean("peeks",true); set(v)=p.edit().putBoolean("peeks",v).apply()
  var assistant get()=p.getBoolean("assistant",false); set(v)=p.edit().putBoolean("assistant",v).apply()
- var size get()=p.getFloat("size",1f); set(v)=p.edit().putFloat("size",v).apply()}
+ var size get()=p.getFloat("size",1f); set(v)=p.edit().putFloat("size",v).apply()
+ // Calibration (Material Capsule style), per display+rotation via key suffix.
+ fun calibX(k:String="")=p.getFloat("calibX$k",0f); fun setCalibX(v:Float,k:String="")=p.edit().putFloat("calibX$k",v).apply()
+ fun calibY(k:String="")=p.getFloat("calibY$k",0f); fun setCalibY(v:Float,k:String="")=p.edit().putFloat("calibY$k",v).apply()
+ fun calibScale(k:String="")=p.getFloat("calibScale$k",1f); fun setCalibScale(v:Float,k:String="")=p.edit().putFloat("calibScale$k",v).apply()
+ var calibShape get()=p.getString("calibShape","circle")?:"circle"; set(v)=p.edit().putString("calibShape",v).apply()
+ var opening get()=p.getString("opening","auto")?:"auto"; set(v)=p.edit().putString("opening",v).apply()
+ var idleVisibility get()=p.getString("idleVisibility","invisible")?:"invisible"; set(v)=p.edit().putString("idleVisibility",v).apply()
+ var calibrated get()=p.getBoolean("calibrated",false); set(v)=p.edit().putBoolean("calibrated",v).apply()
+ fun resetCalibration(k:String=""){p.edit().remove("calibX$k").remove("calibY$k").remove("calibScale$k").apply()}}

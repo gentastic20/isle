@@ -14,6 +14,11 @@ import androidx.lifecycle.*
 import androidx.savedstate.*
 import com.gentastic.isle.data.*
 import com.gentastic.isle.ui.IslandPill
+import com.gentastic.isle.ui.WaterDrop
+import androidx.compose.foundation.layout.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegistryOwner{
  private val lifecycleRegistry=LifecycleRegistry(this)
  override val lifecycle get()=lifecycleRegistry
@@ -37,17 +42,29 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
   cam.registerTorchCallback(object:CameraManager.TorchCallback(){
    override fun onTorchModeChanged(id:String,enabled:Boolean){
     IslandStore.state.value=if(enabled)IslandState.Alert("Flashlight on") else IslandState.Idle}},Handler(Looper.getMainLooper()))
-  showOverlay(); lifecycleRegistry.currentState=Lifecycle.State.STARTED}
+  CutoutStore.info.value=CutoutProbe.probe(this); showOverlay(); lifecycleRegistry.currentState=Lifecycle.State.STARTED}
+ override fun onConfigurationChanged(c:android.content.res.Configuration){super.onConfigurationChanged(c);CutoutStore.info.value=CutoutProbe.probe(this)}
  private fun showOverlay(){
   val wm=getSystemService(WindowManager::class.java)
-  val params=WindowManager.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT,
-   WindowManager.LayoutParams.WRAP_CONTENT,WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-   WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-   PixelFormat.TRANSLUCENT).apply{gravity=Gravity.TOP or Gravity.CENTER_HORIZONTAL;y=8}
+  // Fixed full-width top window: never moves sideways (anti-flicker, RESEARCH2 §6/§10).
+  // Content inside is anchored to the probed cutout centre + calibration.
+  val density=resources.displayMetrics.density
+  val params=WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT,
+   (200*density).toInt(),WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+   WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+   WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+   PixelFormat.TRANSLUCENT).apply{gravity=Gravity.TOP or Gravity.START;x=0;y=0
+    if(android.os.Build.VERSION.SDK_INT>=28)layoutInDisplayCutoutMode=
+     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES}
   view=ComposeView(this).apply{
    setViewTreeLifecycleOwner(this@IslandService);setViewTreeViewModelStoreOwner(this@IslandService)
    setViewTreeSavedStateRegistryOwner(this@IslandService)
-   setContent{val s by IslandStore.state.collectAsState();IslandPill(s)}}
+   setContent{val s by IslandStore.state.collectAsState();val cut by CutoutStore.info.collectAsState()
+    val prefs=Prefs(this@IslandService);val key=cut?.let{"_${it.displayId}_${it.rotation}"}?:""
+    val anchor=(cut?.anchorOffsetFromCenterDp?:0f)+prefs.calibX(key)
+    val topPad=((cut?.centerYDp?:18f)+prefs.calibY(key)-18f).coerceAtLeast(0f)
+    Box(Modifier.fillMaxWidth().padding(top=topPad.dp),contentAlignment=Alignment.TopCenter){
+     WaterDrop(s,anchor,prefs.opening){IslandPill(s)}}}}
   wm.addView(view,params)}
  override fun onDestroy(){view?.let{getSystemService(WindowManager::class.java).removeView(it)}
   unregisterReceiver(battery);lifecycleRegistry.currentState=Lifecycle.State.DESTROYED;super.onDestroy()}
