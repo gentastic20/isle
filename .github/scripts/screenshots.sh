@@ -98,11 +98,11 @@ start_demo 0 media;      sleep 5; shot 04-island-media
 swipe 540 110 540 110 700; sleep 2; shot 05-island-media-expanded
 start_demo 0 idle;       sleep 3
 swipe 540 110 540 110 700; sleep 2; key 111; sleep 1
-shot 06-island-search-longpress
+shot 06-island-idle-wiggle
 start_demo 0 peek;       sleep 3; shot 07-island-peek
 swipe 540 110 540 110 700; sleep 2; shot 08-island-peek-expanded
 start_demo 0 timer;      sleep 3; shot 09-island-timer
-start_demo 0 search;     sleep 3; key 111; sleep 1; shot 10-island-search
+start_demo 0 privacy;    sleep 3; shot 10-island-privacy
 start_demo 0 idle;       sleep 3; key 3;   sleep 2; shot 11-island-idle-home
 start_demo 0 call;       sleep 3; shot 12-island-call
 start_demo 0 live;       sleep 3; shot 13-island-live
@@ -110,7 +110,7 @@ start_demo 0 timer;      sleep 3
 swipe 540 110 540 110 700; sleep 2; shot 14-island-timer-expanded
 start_demo 0 idle;       sleep 3
 swipe 540 110 540 260 300; sleep 2; key 111; sleep 1
-shot 15-island-search-swipedown
+shot 15-island-idle-swipedown
 start_demo 0 onboarding; sleep 3; shot 16-onboarding
 start_demo 0 assistant; sleep 3; shot 17-island-assistant
 # Interaction sequence, captured MID-MORPH (Gen: animation glitches
@@ -139,11 +139,11 @@ start_demo 0 idle;       sleep 2
 adb shell dumpsys activity services "$PKG" | grep -i islandservice || true
 ls -lh screenshots/
 for f in 01-tab-island 02-tab-updates 03-tab-about 04-island-media \
-         05-island-media-expanded 06-island-search-longpress \
+         05-island-media-expanded 06-island-idle-wiggle \
          07-island-peek 08-island-peek-expanded 09-island-timer \
          10-island-search 11-island-idle-home 12-island-call \
          13-island-live 14-island-timer-expanded \
-         15-island-search-swipedown 16-onboarding 17-island-assistant \
+         15-island-idle-swipedown 16-onboarding 17-island-assistant \
          18-island-expand-midmorph 19-island-collapse-midmorph \
          20-island-minimal-split 21-island-minimal-restored \
          22-island-timer-unknown-expanded 23-island-charging; do

@@ -15,9 +15,9 @@ A Dynamic Island for Android — media, calls, charging, flashlight and live not
   activities, notification peeks, charging/flashlight/ringer alerts
 - Lockscreen: one silent promoted Live Update while locked only;
   unlocked Isle posts no notification at all
-- Liquid glass where Apple puts it: in-app (Kyant backdrop refraction,
-  fluid tab blob, Surface Liquid Buttons) and the Search-or-Ask card.
-  No screen capture, ever
+- Liquid glass in-app: Kyant backdrop refraction, fluid tab blob,
+  liquid buttons, progressive scroll-edge blur. No screen capture, ever
+- Privacy indicators for camera, microphone and location beside the pill
 - Assistant: set Isle as default assistant to replace the Gemini pill
   (device commands on-device; questions via your own free Gemini key)
 - Settings + About with donate, in-app updater from GitHub Releases
