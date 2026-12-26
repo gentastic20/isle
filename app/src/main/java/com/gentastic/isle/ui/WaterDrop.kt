@@ -11,8 +11,8 @@ import com.gentastic.isle.data.IslandState
 /** OriginOS-style water-drop morph: stretch toward opening direction + blur resolve.
  *  Transient only; at rest no blur layer, no per-frame work. */
 @Composable fun WaterDrop(state:IslandState,anchorOffsetDp:Float,opening:String,content:@Composable()->Unit){
- val morph=remember{Animatable(1f)}; var last by remember{mutableStateOf(state::class)}
- LaunchedEffect(state::class){if(last!=state::class){last=state::class;morph.snapTo(0f)
+ val morph=remember{Animatable(1f)}; var last by remember{mutableStateOf(state.javaClass)}
+ LaunchedEffect(state.javaClass){if(last!=state.javaClass){last=state.javaClass;morph.snapTo(0f)
   morph.animateTo(1f,spring(dampingRatio=0.55f,stiffness=380f))}}
  val p=morph.value.coerceIn(0f,1.15f)
  // Compact/idle hug the camera anchor; banner/expanded settle to screen centre.
