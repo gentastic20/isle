@@ -38,6 +38,21 @@ class MainActivity:ComponentActivity(){
  // Hoisted out of setContent so onNewIntent (screenshot script re-launches
  // with --activity-clear-top --activity-single-top) can switch tabs too.
  private var tab by mutableStateOf(0)
+ private var showOnboarding by mutableStateOf(false)
+ private fun hasPerm(p:String)=checkSelfPermission(p)==
+  android.content.pm.PackageManager.PERMISSION_GRANTED
+ private fun listenerOk()=Settings.Secure.getString(contentResolver,
+  "enabled_notification_listeners")?.contains(packageName)==true
+ private fun batteryOk()=try{getSystemService(android.os.PowerManager::class.java)
+  .isIgnoringBatteryOptimizations(packageName)}catch(e:Exception){false}
+ private fun runtimeMissing():List<String>{
+  val want=mutableListOf(android.Manifest.permission.RECORD_AUDIO,
+   android.Manifest.permission.ANSWER_PHONE_CALLS)
+  if(android.os.Build.VERSION.SDK_INT>=33)
+   want.add(android.Manifest.permission.POST_NOTIFICATIONS)
+  return want.filter{!hasPerm(it)}}
+ private fun allRequiredGranted()=Settings.canDrawOverlays(this)&&listenerOk()&&
+  runtimeMissing().isEmpty()&&Updater.canInstall(this)&&batteryOk()
  // Liquid glass is always on with no screen capture, so there is
  // no consent flow, capture service or glass toggle to manage here.
  override fun onNewIntent(i:Intent){super.onNewIntent(i);setIntent(i);applyDemo(i)}
@@ -46,7 +61,8 @@ class MainActivity:ComponentActivity(){
  // demo: media|search|peek|timer. No-op in release (DEBUG=false, R8 strips).
  private fun applyDemo(i:Intent?){
   if(!BuildConfig.DEBUG||i==null)return
-  if(i.hasExtra("tab"))tab=i.getIntExtra("tab",0).coerceIn(0,2)
+  if(i.hasExtra("tab")){tab=i.getIntExtra("tab",0).coerceIn(0,2);showOnboarding=false}
+  if(i.getStringExtra("demo")=="onboarding"){showOnboarding=true;return}
   val state:IslandState=when(i.getStringExtra("demo")?.lowercase()){
    "media"->IslandState.Media("Midnight City","M83",playing=true,art=null,pkg="",positionMs=65_000L,durationMs=245_000L)
    "search"->IslandState.Search
@@ -74,11 +90,11 @@ class MainActivity:ComponentActivity(){
   val prefs=Prefs(this)
   if(prefs.enabled&&Settings.canDrawOverlays(this))
    try{startForegroundService(Intent(this,IslandService::class.java))}catch(e:Exception){}}
- override fun onCreate(b:Bundle?){super.onCreate(b);val prefs=Prefs(this);applyDemo(intent)
-  if(android.os.Build.VERSION.SDK_INT>=33&&
-   checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=
-   android.content.pm.PackageManager.PERMISSION_GRANTED)
-   requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS),7)
+ override fun onCreate(b:Bundle?){super.onCreate(b);val prefs=Prefs(this)
+  // First launch: ask for every required permission up front, in one
+  // guided flow. Upgraders who already granted everything skip it.
+  showOnboarding=!prefs.onboarded&&!allRequiredGranted()
+  applyDemo(intent)
   window.decorView.setOnApplyWindowInsetsListener{v,insets->
    CutoutStore.info.value=CutoutProbe.probe(this,insets.displayCutout);v.onApplyWindowInsets(insets)}
   setContent{MaterialTheme(colorScheme=darkColorScheme()){
@@ -89,7 +105,8 @@ class MainActivity:ComponentActivity(){
      val r=withContext(Dispatchers.IO){Updater.checkLatest()}
      if(r!=null)update=r}}
    GlassBackdrop(Modifier.fillMaxSize()){
-    Scaffold(containerColor=Color.Transparent,bottomBar={
+    if(showOnboarding){Onboarding(prefs){showOnboarding=false}}
+    else Scaffold(containerColor=Color.Transparent,bottomBar={
      // Translucent glass bar: backdrop colour shows through, with a
      // bright top edge fading to a faint counter-edge, like the cards.
      NavigationBar(containerColor=Color(0x8C101828),tonalElevation=0.dp,
@@ -118,6 +135,88 @@ class MainActivity:ComponentActivity(){
         else tab=1}}},enabled=!busy){
         Text(if(busy)"Downloading…" else "Download & install")}}}}
       when(tab){0->SettingsTab(prefs);1->UpdatesTab(prefs,update){update=it};else->AboutTab()}}}}}}}
+
+
+ @Composable private fun PermRow(title:String,why:String,ok:Boolean,grant:()->Unit){
+  Row(verticalAlignment=Alignment.CenterVertically){
+   Column(Modifier.weight(1f)){
+    Text(title,color=Color.White,fontSize=16.sp,fontWeight=FontWeight.SemiBold)
+    Text(why,color=Color.White.copy(alpha=0.65f),fontSize=13.sp)}
+   Spacer(Modifier.size(10.dp))
+   Button(grant,enabled=!ok,colors=ButtonDefaults.buttonColors(
+    containerColor=if(ok)Color(0xFF1E4620) else Color(0xFFD0BCFF),
+    contentColor=if(ok)Color.White else Color(0xFF381E72),
+    disabledContainerColor=Color(0xFF1E4620),disabledContentColor=Color.White)){
+    Text(if(ok)"✓ Granted" else "Grant")}}}
+
+ // First-launch flow: every permission Isle needs, asked in order.
+ // One primary button always points at the next missing grant, so
+ // returning from a Settings screen lands on the next step. Status
+ // re-checks every second (Settings grants have no result callback).
+ @Composable private fun Onboarding(prefs:Prefs,done:()->Unit){
+  var tick by remember{mutableStateOf(0)}
+  LaunchedEffect(Unit){while(true){tick++;kotlinx.coroutines.delay(1000)}}
+  val overlayOk=remember(tick){Settings.canDrawOverlays(this@MainActivity)}
+  val listenOk=remember(tick){listenerOk()}
+  val runtimeOk=remember(tick){runtimeMissing().isEmpty()}
+  val installOk=remember(tick){Updater.canInstall(this@MainActivity)}
+  val battOk=remember(tick){batteryOk()}
+  fun finish(){prefs.onboarded=true
+   if(prefs.enabled&&Settings.canDrawOverlays(this@MainActivity))
+    try{startForegroundService(Intent(this@MainActivity,IslandService::class.java))}catch(e:Exception){}
+   done()}
+  val next:Pair<String,()->Unit>?=when{
+   !overlayOk->"Allow display over other apps" to {
+    startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+     Uri.parse("package:$packageName")))}
+   !listenOk->"Allow notification access" to {
+    startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))}
+   !runtimeOk->"Allow microphone, calls & notifications" to {
+    requestPermissions(runtimeMissing().toTypedArray(),7)}
+   !installOk->"Allow Isle to install updates" to {
+    Updater.requestInstallPermission(this@MainActivity)}
+   !battOk->"Allow unrestricted battery" to {
+    try{startActivity(Intent(
+     Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+     Uri.parse("package:$packageName")))}catch(e:Exception){
+     startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))}}
+   else->null}
+  Column(Modifier.fillMaxSize().padding(20.dp)
+   .verticalScroll(rememberScrollState()),
+   verticalArrangement=Arrangement.spacedBy(16.dp)){
+   Row(verticalAlignment=Alignment.CenterVertically){
+    Image(painterResource(R.drawable.ic_launcher_foreground),"Isle logo",
+     Modifier.size(56.dp).clip(RoundedCornerShape(16.dp)))
+    Spacer(Modifier.size(14.dp))
+    Column{Text("Welcome to Isle",fontSize=28.sp,
+      fontWeight=FontWeight.Bold,color=Color.White)
+     Text("A few permissions, then it just works.",
+      color=Color.White.copy(alpha=0.65f),fontSize=13.sp)}}
+   GlassCard(Modifier.fillMaxWidth()){
+    Column(verticalArrangement=Arrangement.spacedBy(16.dp)){
+     PermRow("Display over other apps",
+      "Draws the island on top of everything.",overlayOk){
+      startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+       Uri.parse("package:$packageName")))}
+     PermRow("Notification access",
+      "Media, calls, timers and live activities come from here.",listenOk){
+      startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))}
+     PermRow("Microphone, calls & notifications",
+      "Voice search, answering calls from the island, and its lockscreen presence.",runtimeOk){
+      requestPermissions(runtimeMissing().toTypedArray(),7)}
+     PermRow("Install updates",
+      "So Isle can update itself in-app.",installOk){
+      Updater.requestInstallPermission(this@MainActivity)}
+     PermRow("Unrestricted battery",
+      "Keeps the island alive across lock and unlock.",battOk){
+      try{startActivity(Intent(
+       Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+       Uri.parse("package:$packageName")))}catch(e:Exception){
+       startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))}}}}
+   if(next!=null)Button(next.second,Modifier.fillMaxWidth()){Text(next.first)}
+   else Button({finish()},Modifier.fillMaxWidth()){Text("Done — start Isle")}
+   TextButton({finish()},Modifier.fillMaxWidth()){
+    Text("Skip for now",color=Color.White.copy(alpha=0.65f))}}}
 
  @Composable private fun ToggleRow(label:String,initial:Boolean,onChange:(Boolean)->Unit){
   var v by remember{mutableStateOf(initial)}
@@ -172,22 +271,32 @@ class MainActivity:ComponentActivity(){
   val listenerOk=remember(permTick){
    Settings.Secure.getString(contentResolver,"enabled_notification_listeners")
     ?.contains(packageName)==true}
-  GlassCard(Modifier.fillMaxWidth()){Column(verticalArrangement=Arrangement.spacedBy(10.dp)){
+  val runtimeOk=remember(permTick){runtimeMissing().isEmpty()}
+  val installOk=remember(permTick){Updater.canInstall(this@MainActivity)}
+  val battOk=remember(permTick){batteryOk()}
+  GlassCard(Modifier.fillMaxWidth()){Column(verticalArrangement=Arrangement.spacedBy(14.dp)){
    Text("Permissions",color=Color.White,fontWeight=FontWeight.SemiBold,fontSize=17.sp)
-   Text(if(overlayOk&&listenerOk)"All set — island starts automatically."
-    else "Grant both, then the island starts by itself. No Start button needed.",
+   Text(if(overlayOk&&listenerOk&&runtimeOk&&installOk&&battOk)
+     "All set — island starts automatically."
+    else "Grant them all and the island just works. No Start button needed.",
     color=Color.White.copy(alpha=0.65f),fontSize=13.sp)
-   Button({startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-     Uri.parse("package:$packageName")))},
-    colors=ButtonDefaults.buttonColors(
-     containerColor=if(overlayOk)Color(0xFF1E4620) else Color(0xFFD0BCFF),
-     contentColor=if(overlayOk)Color.White else Color(0xFF381E72))){
-     Text(if(overlayOk)"✓ Display over other apps" else "Allow display over other apps")}
-   Button({startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))},
-    colors=ButtonDefaults.buttonColors(
-     containerColor=if(listenerOk)Color(0xFF1E4620) else Color(0xFFD0BCFF),
-     contentColor=if(listenerOk)Color.White else Color(0xFF381E72))){
-     Text(if(listenerOk)"✓ Notification access" else "Allow notification access")}
+   PermRow("Display over other apps","Draws the island on top of everything.",overlayOk){
+    startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+     Uri.parse("package:$packageName")))}
+   PermRow("Notification access",
+    "Media, calls, timers and live activities come from here.",listenerOk){
+    startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))}
+   PermRow("Microphone, calls & notifications",
+    "Voice search, answering calls, lockscreen presence.",runtimeOk){
+    requestPermissions(runtimeMissing().toTypedArray(),7)}
+   PermRow("Install updates","So Isle can update itself in-app.",installOk){
+    Updater.requestInstallPermission(this@MainActivity)}
+   PermRow("Unrestricted battery",
+    "Keeps the island alive across lock and unlock.",battOk){
+    try{startActivity(Intent(
+     Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+     Uri.parse("package:$packageName")))}catch(e:Exception){
+     startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))}}
    Button({startForegroundService(Intent(this@MainActivity,IslandService::class.java))}){
      Text("Restart island")}}}
   CalibrationCard(prefs)

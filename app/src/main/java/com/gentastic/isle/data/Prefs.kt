@@ -19,6 +19,7 @@ class Prefs(c:Context){private val p=c.getSharedPreferences("isle",0)
  // Idle shell: "camera" = black, fit to camera alone; "dynamic" = normal Dynamic Island size.
  var idleMode get()=p.getString("idleMode","camera")?:"camera"; set(v)=p.edit().putString("idleMode",v).apply()
  var glassBlur get()=p.getBoolean("glassBlur",true); set(v)=p.edit().putBoolean("glassBlur",v).apply()
+ var onboarded get()=p.getBoolean("onboarded",false); set(v)=p.edit().putBoolean("onboarded",v).apply()
  var autoUpdate get()=p.getBoolean("autoUpdate",true); set(v)=p.edit().putBoolean("autoUpdate",v).apply()
  var lastUpdateCheck get()=p.getLong("lastUpdateCheck",0L); set(v)=p.edit().putLong("lastUpdateCheck",v).apply()
  // Realtime change feed: apply() updates memory synchronously and
