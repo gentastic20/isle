@@ -95,21 +95,21 @@ start_demo 0;            sleep 4; shot 01-tab-island
 start_demo 1;            sleep 2; shot 02-tab-updates
 start_demo 2;            sleep 2; shot 03-tab-about
 start_demo 0 media;      sleep 5; shot 04-island-media
-swipe 540 110 540 110 700; sleep 2; shot 05-island-media-expanded
+swipe 540 75 540 300 250; sleep 2; shot 05-island-media-expanded
 start_demo 0 idle;       sleep 3
-swipe 540 110 540 110 700; sleep 2; key 111; sleep 1
+swipe 540 75 540 75 700; sleep 2; key 111; sleep 1
 shot 06-island-idle-wiggle
 start_demo 0 peek;       sleep 3; shot 07-island-peek
-swipe 540 110 540 110 700; sleep 2; shot 08-island-peek-expanded
+swipe 540 90 540 320 250; sleep 2; shot 08-island-peek-expanded
 start_demo 0 timer;      sleep 3; shot 09-island-timer
 start_demo 0 privacy;    sleep 3; shot 10-island-privacy
 start_demo 0 idle;       sleep 3; key 3;   sleep 2; shot 11-island-idle-home
 start_demo 0 call;       sleep 3; shot 12-island-call
 start_demo 0 live;       sleep 3; shot 13-island-live
 start_demo 0 timer;      sleep 3
-swipe 540 110 540 110 700; sleep 2; shot 14-island-timer-expanded
+swipe 540 75 540 300 250; sleep 2; shot 14-island-timer-expanded
 start_demo 0 idle;       sleep 3
-swipe 540 110 540 260 300; sleep 2; key 111; sleep 1
+swipe 540 75 540 260 300; sleep 2; key 111; sleep 1
 shot 15-island-idle-swipedown
 start_demo 0 onboarding; sleep 3; shot 16-onboarding
 start_demo 0 assistant; sleep 3; shot 17-island-assistant
@@ -120,17 +120,17 @@ start_demo 0 assistant; sleep 3; shot 17-island-assistant
 # even if a slow emulator settles first, the shot still verifies
 # the end state visually.
 start_demo 0 media;      sleep 3
-swipe 540 110 540 260 250; shot 18-island-expand-midmorph
+swipe 540 75 540 300 250; shot 18-island-expand-midmorph
 sleep 2
-swipe 540 300 540 110 250; shot 19-island-collapse-midmorph
+swipe 540 300 540 75 250; shot 19-island-collapse-midmorph
 sleep 2
-swipe 540 110 540 20 250; sleep 2; shot 20-island-minimal-split
-swipe 540 110 540 110 120; sleep 2; shot 21-island-minimal-restored
+swipe 540 75 540 15 250; sleep 2; shot 20-island-minimal-split
+swipe 540 75 540 75 120; sleep 2; shot 21-island-minimal-restored
 # Gen S24 regression: Samsung timer expanded was empty black
 # (generic Live fallback, no countdown/controls). Unknown-end
 # timer must show label + status + Open Clock, never empty.
 start_demo 0 timer-unknown; sleep 3
-swipe 540 110 540 110 700; sleep 2; shot 22-island-timer-unknown-expanded
+swipe 540 75 540 300 250; sleep 2; shot 22-island-timer-unknown-expanded
 # Gen S24 regression: charging was a 371x84 banner. Apple is a
 # compact 320x37 peek: bolt + green battery fill + green percent.
 start_demo 0 charging;   sleep 3; shot 23-island-charging
@@ -158,4 +158,22 @@ if ! retry 3 adb shell pidof "$PKG"; then
   exit 1
 fi
 adb shell dumpsys package "$PKG" | grep -E 'versionName|versionCode' | head -2 || true
-echo "All 21 screenshots captured and verified."
+# Presentations that must differ: identical bytes mean a demo state
+# or gesture silently did nothing (07-09 and 12-15 shipped identical
+# in v0.13/v0.14 and the visual gate verified nothing).
+for pair in "04-island-media 05-island-media-expanded" \
+            "07-island-peek 08-island-peek-expanded" \
+            "07-island-peek 09-island-timer" \
+            "12-island-call 13-island-live" \
+            "13-island-live 14-island-timer-expanded" \
+            "19-island-collapse-midmorph 20-island-minimal-split" \
+            "20-island-minimal-split 21-island-minimal-restored"; do
+  set -- $pair
+  a=$(md5sum "screenshots/$1.png" | cut -d' ' -f1)
+  b=$(md5sum "screenshots/$2.png" | cut -d' ' -f1)
+  if [ "$a" = "$b" ]; then
+    echo "DUPLICATE screenshots: $1.png == $2.png (state/gesture did nothing)"
+    exit 1
+  fi
+done
+echo "All 23 screenshots captured, verified and distinct where required."

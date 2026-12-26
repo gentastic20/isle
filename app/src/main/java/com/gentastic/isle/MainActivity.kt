@@ -120,7 +120,17 @@ class MainActivity:ComponentActivity(){
  private fun applyDemo(i:Intent?){
   if(!BuildConfig.DEBUG||i==null)return
   if(i.hasExtra("tab")){tab=i.getIntExtra("tab",0).coerceIn(0,2);showOnboarding=false}
-  if(i.getStringExtra("demo")=="onboarding"){showOnboarding=true;return}
+  // Each demo starts from a clean island. Activities stack by
+  // priority and transients preempt, so without this a demo Call
+  // (100) hid every later Live/Timer/Idle demo and a demo Peek
+  // transient hid the Timer demo -- screenshots 07-09 and 12-15
+  // were byte-identical and the visual gate verified nothing.
+  fun clearDemo(){IslandStore.dismissTransient();IslandStore.clearFocus()
+   IslandStore.removeActivity("media");IslandStore.removeActivity("timer")
+   IslandStore.removeActivity("live")
+   IslandStore.removeActivity("call:$packageName")
+   IslandStore.expanded.value=false;IslandStore.minimal.value=false}
+  if(i.getStringExtra("demo")=="onboarding"){clearDemo();showOnboarding=true;return}
   val state:IslandState=when(i.getStringExtra("demo")?.lowercase()){
    "media"->IslandState.Media("Midnight City","M83",playing=true,art=null,pkg="",positionMs=65_000L,durationMs=245_000L)
    "privacy"->IslandState.Idle
@@ -136,7 +146,7 @@ class MainActivity:ComponentActivity(){
     "It's 24 degrees and clear in Durgapur, cooling to 17 tonight.",0.6f)
    else->return}
   IslandService.start(this)
-  IslandStore.expanded.value=false // each demo starts compact
+  clearDemo() // each demo starts compact, nothing left over
   fun showDemo(){when(state){is IslandState.Peek,is IslandState.Assistant,is IslandState.Alert->
     IslandStore.showTransient(state);is IslandState.Idle->IslandStore.dismissTransient()
    else->IslandStore.setActivity(state)}}
