@@ -2,6 +2,7 @@ package com.gentastic.isle
 
 import android.app.usage.UsageEvents
 import com.gentastic.isle.data.Foreground
+import com.gentastic.isle.data.ForegroundArbiter
 import com.gentastic.isle.data.TimerEndPolicy
 import com.gentastic.isle.data.TouchGate
 import org.junit.Assert.assertEquals
