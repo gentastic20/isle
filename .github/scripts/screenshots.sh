@@ -102,8 +102,9 @@ adb shell settings put secure accessibility_enabled 1 || true
 adb shell settings get secure enabled_accessibility_services || true
 
 start_demo 0;            sleep 8; shot 01-tab-island
-start_demo 1;            sleep 2; shot 02-tab-updates
-start_demo 2;            sleep 2; shot 03-tab-about
+start_demo 1;            sleep 2; shot 02-tab-app
+start_demo 2;            sleep 2; shot 03-tab-updates
+start_demo 3;            sleep 2; shot 03b-tab-about
 start_demo 0 media;      sleep 5; shot 04-island-media
 start_demo 0 media expanded; sleep 2; shot 05-island-media-expanded
 start_demo 0 idle;       sleep 3
@@ -120,7 +121,7 @@ start_demo 0 timer expanded; sleep 3; shot 14-island-timer-expanded
 start_demo 0 idle;       sleep 3; key 111; sleep 1
 shot 15-island-idle
 start_demo 0 onboarding; sleep 3; shot 16-onboarding
-start_demo 0 assistant; sleep 3; shot 17-island-assistant
+start_demo 0 hello;     sleep 2; shot 17-island-hello
 # Interaction sequence, captured MID-MORPH (Gen: animation glitches
 # when interacting -- static end states hid them): compact ->
 # expanded -> compact -> minimal -> compact, shot immediately after
@@ -139,7 +140,7 @@ start_demo 0 media;      sleep 2; shot 21-island-minimal-restored
 start_demo 0 timer-unknown expanded; sleep 3
 shot 22-island-timer-unknown-expanded
 # Gen S24 regression: charging was a 371x84 banner. Apple is a
-# compact 320x37 peek: bolt + green battery fill + green percent.
+# compact system pill: Charging left, green percent + battery right.
 start_demo 0 charging;   sleep 3; shot 23-island-charging
 start_demo 0 recording;  sleep 3; shot 24-island-recording
 start_demo 0 flashlight expanded; sleep 3; shot 25-island-flashlight
@@ -151,16 +152,19 @@ start_demo 0 dnd;        sleep 3; shot 30-island-dnd
 start_demo 0 multi;      sleep 3; shot 31-island-multi-compact
 start_demo 0 stack;      sleep 3; shot 32-island-stack
 start_demo 0 recording expanded; sleep 3; shot 33-island-recording-expanded
+start_demo 0 silent;    sleep 3; shot 34-island-silent
+start_demo 0 ring;      sleep 3; shot 35-island-ring
+start_demo 0 live expanded; sleep 3; shot 36-island-live-expanded
 start_demo 0 idle;       sleep 2
 
 adb shell dumpsys activity services "$PKG" | grep -i islandservice || true
 ls -lh screenshots/
-for f in 01-tab-island 02-tab-updates 03-tab-about 04-island-media \
+for f in 01-tab-island 02-tab-app 03-tab-updates 03b-tab-about 04-island-media \
          05-island-media-expanded 06-island-idle-wiggle \
          07-island-peek 08-island-peek-expanded 09-island-timer \
          10-island-privacy 11-island-idle-home 12-island-call \
          13-island-live 14-island-timer-expanded \
-         15-island-idle 16-onboarding 17-island-assistant \
+         15-island-idle 16-onboarding 17-island-hello \
          18-island-expand-midmorph 19-island-collapse-midmorph \
          20-island-minimal-split 21-island-minimal-restored \
          22-island-timer-unknown-expanded 23-island-charging \
@@ -168,7 +172,8 @@ for f in 01-tab-island 02-tab-updates 03-tab-about 04-island-media \
          27-island-timer-picker \
          28-island-voice-recording 29-island-voice-expanded \
          30-island-dnd 31-island-multi-compact 32-island-stack \
-         33-island-recording-expanded; do
+         33-island-recording-expanded 34-island-silent \
+         35-island-ring 36-island-live-expanded; do
   sz=$(stat -c%s "screenshots/$f.png" 2>/dev/null || echo 0)
   echo "$f.png $sz bytes"
   [ "$sz" -gt 20000 ] || { echo "MISSING/BLANK screenshot: $f.png"; exit 1; }
@@ -199,4 +204,4 @@ for pair in "04-island-media 05-island-media-expanded" \
     exit 1
   fi
 done
-echo "All 33 screenshots captured, verified and distinct where required."
+echo "All screenshots captured, verified and distinct where required."

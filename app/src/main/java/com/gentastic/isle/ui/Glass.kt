@@ -46,7 +46,7 @@ import com.kyant.backdrop.effects.blur
  * of chromatic dispersion over whatever shell/card is beneath it,
  * lit from a fixed top-left direction. Where the device supports
  * cross-window blur, Search additionally blurs the real backdrop
- * behind a translucent shell (see IslandService/GlassState); where
+ * behind a translucent shell; where
  * it does not (many Samsung builds), the black shell + this rim is
  * the look. In-app cards are translucent over our own saturated
  * gradient backdrop, so the glass reads clearly there.

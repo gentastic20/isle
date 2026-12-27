@@ -54,8 +54,8 @@
   compact, detached minimal bubble, expanded card, stack, and banner states
 - Content blur transitions everywhere, droplet split and merge for the
   minimal bubble, subtle progressive shadow
-- Tap to open, hold to expand, swipe up to collapse, swipe across the
-  compact island to cycle to the next task, pull down again on an expanded
+- Tap to open, hold to expand, swipe up or across to switch between
+  live activities, pull down again on an expanded
   card to see every active card, swipe a stack card sideways to end it
 - Touch area follows the visual shell only, so nearby taps and shade pulls
   from the top edge still work, even with several activities up
@@ -73,28 +73,25 @@
 - Calls, maps directions, charging, flashlight with continuous drag brightness,
   ringer and silent alerts, and notification peeks that queue behind
   banners instead of rendering across them
-- Screen and voice recording inside the island, with elapsed time and
-  stop/pause where the recording app offers them
+- Screen and voice recording inside the island, with a live waveform,
+  elapsed time and stop/pause where the recording app offers them
 - Privacy and system indicators for camera, microphone, location,
   Bluetooth, Wi-Fi, airplane mode, Do Not Disturb, battery, and silent
   mode, each with its own toggle
 
 **Customisation**
 
-- Calibration for size and position, with camera auto-fit; glyphs scale
-  and re-centre with the pill
+- Per-device fit: Isle sizes itself to your camera on first setup and
+  after every update, with a Fit to This Device button and up to three
+  saved size presets; glyphs scale and re-centre with the pill
 - Hairline width and indicator size
-- Liquid glass in-app UI, with a toggle
+- Liquid glass in-app UI, off by default, with a toggle
   ([why there is one glass engine](docs/LIQUID-GLASS.md))
 - Outside-tap swallow toggle
-- Status-bar replacement and optional accessibility overlay
+- Optional accessibility overlay
 - Animated preview built from the real island itself, cycling its states
   with the same morph, blur and rolling digits as the overlay
 
-**Assistant**
-
-- Set Isle as the default assistant for device commands on-device
-- Questions use your own free AI Studio key
 
 ## Install
 
@@ -105,10 +102,12 @@
    - Notification access
    - Accessibility service (for foreground detection and the optional
      accessibility overlay)
-3. If Android blocks a permission as a restricted setting: open
-   **Settings → Apps → Isle**, tap the three-dot menu, choose
-   **Allow restricted settings**, then return to Isle and grant it.
-   Isle prompts on every open until setup is complete.
+3. If Android blocks a permission as a restricted setting: close Isle
+   completely, open it again, then use the **Allow Restricted Settings**
+   shortcut in the app (or **Settings → Apps → Isle**) and tap the
+   three-dot menu → **Allow restricted settings**. Return to Isle and
+   grant the permission. Isle prompts on every open until setup is
+   complete.
 4. Set Isle's battery usage to **Unrestricted** so the system does not put
    it to sleep (on Samsung, also keep it out of sleeping apps).
 
@@ -126,7 +125,7 @@ Requires Android 12 (API 31) or newer.
   The recording indicator only shows that a recording is happening.
 - Notification content stays on your phone.
 - The only network use is checking GitHub Releases for updates, which can
-  be turned off, plus assistant questions if you add your own API key.
+  be turned off.
 
 ## Support
 

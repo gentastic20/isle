@@ -194,3 +194,45 @@ class ServiceLogicTest {
         assertNull(off.pkg)
     }
 }
+
+class ForegroundArbiterTest {
+    @org.junit.Test fun usageNeverFightsAccessibility() {
+        val d = ForegroundArbiter.decide(
+            ForegroundArbiter.Source.USAGE, "com.music", "com.launcher",
+            accessibilityConnected = true, lastAccessibilityMs = 1000,
+            nowMs = 5000, activityPkgs = setOf("com.music"))
+        org.junit.Assert.assertFalse(d.accept)
+    }
+    @org.junit.Test fun usageHealsAfterLongSilence() {
+        val d = ForegroundArbiter.decide(
+            ForegroundArbiter.Source.USAGE, "com.music", null,
+            accessibilityConnected = true, lastAccessibilityMs = 0,
+            nowMs = 120_000, activityPkgs = setOf("com.music"))
+        org.junit.Assert.assertTrue(d.accept)
+        org.junit.Assert.assertEquals(120L, d.settleMs)
+    }
+    @org.junit.Test fun transientPackagesSettleLongest() {
+        val d = ForegroundArbiter.decide(
+            ForegroundArbiter.Source.ACCESSIBILITY,
+            "com.android.launcher3", "com.music",
+            accessibilityConnected = true, lastAccessibilityMs = 0,
+            nowMs = 1000, activityPkgs = setOf("com.music"))
+        org.junit.Assert.assertTrue(d.accept)
+        org.junit.Assert.assertTrue(d.settleMs >= 400L)
+    }
+    @org.junit.Test fun emptyReseedNeverClearsLatch() {
+        val cur = Foreground.Snapshot("com.music")
+        org.junit.Assert.assertEquals(cur,
+            ForegroundArbiter.heal(cur, Foreground.Snapshot(null)))
+        org.junit.Assert.assertEquals(cur,
+            ForegroundArbiter.heal(cur, null))
+    }
+    @org.junit.Test fun samePackageIsNoOp() {
+        val d = ForegroundArbiter.decide(
+            ForegroundArbiter.Source.ACCESSIBILITY, "com.music",
+            "com.music", accessibilityConnected = true,
+            lastAccessibilityMs = 0, nowMs = 1000,
+            activityPkgs = emptySet())
+        org.junit.Assert.assertFalse(d.accept)
+    }
+}

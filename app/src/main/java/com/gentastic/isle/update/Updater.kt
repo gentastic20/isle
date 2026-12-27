@@ -72,14 +72,47 @@ object Updater {
                         )
                     }
                 }
-                403, 429 -> { checkError.value =
-                    "GitHub rate limit hit — try again in a few minutes."; null }
+                403, 429 -> fallbackLatest()
                 404 -> { checkError.value = "No Isle release published yet."; null }
                 else -> { checkError.value =
                     "GitHub returned HTTP ${conn.responseCode}."; null }
             }
         } catch (e: Exception) {
-            checkError.value = "Couldn't reach GitHub: ${e.message ?: e.javaClass.simpleName}"
+            fallbackLatest()
+        } finally { try { conn?.disconnect() } catch (_: Exception) {} }
+    }
+
+    /** Rate-limit-proof fallback: github.com/releases/latest
+     *  redirects to the newest tag page and is not under the
+     *  60/hour unauthenticated API quota. The APK name is
+     *  deterministic (Isle-<tag>.apk), so the update still
+     *  downloads and verifies by signature as usual. Quiet
+     *  error only if this also fails. */
+    private fun fallbackLatest(): ReleaseInfo? {
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = (URL("https://github.com/gentastic20/isle/releases/latest")
+                .openConnection() as HttpURLConnection).apply {
+                connectTimeout = 8000; readTimeout = 8000
+                instanceFollowRedirects = false
+                setRequestProperty("User-Agent", "Isle-Updater")
+            }
+            val loc = conn.getHeaderField("Location") ?: ""
+            val tag = loc.substringAfterLast("/tag/").substringBefore("?")
+            if (tag.isBlank() || tag == loc) {
+                checkError.value = "Couldn't check just now — Isle will try again later."
+                null
+            } else {
+                checkError.value = null
+                ReleaseInfo(
+                    tag = tag, name = tag, notes = "",
+                    apkUrl = "https://github.com/gentastic20/isle/releases/download/$tag/Isle-$tag.apk",
+                    apkName = "Isle-$tag.apk",
+                    pageUrl = "https://github.com/gentastic20/isle/releases/tag/$tag",
+                )
+            }
+        } catch (e: Exception) {
+            checkError.value = "Couldn't check just now — Isle will try again later."
             null
         } finally { try { conn?.disconnect() } catch (_: Exception) {} }
     }

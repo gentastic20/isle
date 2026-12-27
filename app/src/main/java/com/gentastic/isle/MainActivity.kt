@@ -115,8 +115,7 @@ class MainActivity:ComponentActivity(){
  private fun batteryOk()=try{getSystemService(android.os.PowerManager::class.java)
   .isIgnoringBatteryOptimizations(packageName)}catch(e:Exception){false}
  private fun runtimeMissing():List<String>{
-  val want=mutableListOf(android.Manifest.permission.RECORD_AUDIO,
-   android.Manifest.permission.ANSWER_PHONE_CALLS,
+  val want=mutableListOf(android.Manifest.permission.ANSWER_PHONE_CALLS,
    android.Manifest.permission.ACCESS_FINE_LOCATION,android.Manifest.permission.ACCESS_COARSE_LOCATION)
   if(android.os.Build.VERSION.SDK_INT>=33)
    want.add(android.Manifest.permission.POST_NOTIFICATIONS)
@@ -148,7 +147,7 @@ class MainActivity:ComponentActivity(){
   return b}
  private fun applyDemo(i:Intent?){
   if(!BuildConfig.DEBUG||i==null)return
-  if(i.hasExtra("tab")){tab=i.getIntExtra("tab",0).coerceIn(0,2);showOnboarding=false}
+  if(i.hasExtra("tab")){tab=i.getIntExtra("tab",0).coerceIn(0,3);showOnboarding=false}
   // Each demo starts from a clean island. Activities stack by
   // priority and transients preempt, so without this a demo Call
   // (100) hid every later Live/Timer/Idle demo and a demo Peek
@@ -178,8 +177,10 @@ class MainActivity:ComponentActivity(){
    "locked"->IslandState.Locked(false)
    "picker"->IslandState.TimerPicker(900)
    "stack","multi"->IslandState.Idle
-   "assistant"->IslandState.Assistant("speaking","what's the weather like",
-    "It's 24 degrees and clear in Durgapur, cooling to 17 tonight.",0.6f)
+   "hello"->IslandState.Hello
+   "silent"->IslandState.Alert("Silent","","","silent")
+   "ring"->IslandState.Alert("Ring","","","silent")
+   "vibrate"->IslandState.Alert("Vibrate","","","silent")
    else->return}
   IslandService.start(this)
   clearDemo() // each demo starts compact, nothing left over
@@ -202,7 +203,7 @@ class MainActivity:ComponentActivity(){
      IslandStore.expanded.value=true
      IslandStore.stackShown.value=true}
     return}
-   when(state){is IslandState.Peek,is IslandState.Assistant,is IslandState.Alert,is IslandState.TimerPicker->
+   when(state){is IslandState.Peek,is IslandState.Hello,is IslandState.Alert,is IslandState.TimerPicker->
     IslandStore.showTransient(state);is IslandState.Idle->IslandStore.dismissTransient()
    else->IslandStore.setActivity(state)}
    if(i.getBooleanExtra("expanded",false))IslandStore.expanded.value=true
@@ -226,6 +227,12 @@ class MainActivity:ComponentActivity(){
   if(prefs.enabled&&Settings.canDrawOverlays(this))
    IslandService.start(this)}
  override fun onCreate(b:Bundle?){super.onCreate(b);val prefs=Prefs(this)
+  // Per-device fit runs on first setup and after every update:
+  // the island is sized to this device's camera and that fit
+  // becomes the device default (presets are kept).
+  val ver=Updater.currentVersion(this)
+  if(prefs.lastSeenVersion!=ver){
+   prefs.fitToDevice();prefs.lastSeenVersion=ver}
   // First launch: ask for every required permission up front, in one
   // guided flow. Upgraders who already granted everything skip it.
   showOnboarding=!allRequiredGranted()
@@ -242,7 +249,10 @@ class MainActivity:ComponentActivity(){
    onBackground=Ios.Label,onSurface=Ios.Label)){
    var update by remember{mutableStateOf<ReleaseInfo?>(null)}
    LaunchedEffect(Unit){
-    if(prefs.autoUpdate){
+    // Throttled: unauthenticated GitHub allows 60 checks/hour
+    // per IP, so launch + tab entry must not burn it.
+    if(prefs.autoUpdate&&System.currentTimeMillis()-
+     prefs.lastUpdateCheck>6*3600_000L){
      prefs.lastUpdateCheck=System.currentTimeMillis()
      val r=withContext(Dispatchers.IO){Updater.checkLatest()}
      if(r!=null)update=r}}
@@ -263,15 +273,14 @@ class MainActivity:ComponentActivity(){
    // 3-box offset pager could place pages a full page away
    // from where the pill said they were. Tab taps and pill
    // scrubs drive the pager; pager swipes drive the tab.
-   val pagerState=rememberPagerState(initialPage=tab.coerceIn(0,2)){3}
+   val pagerState=rememberPagerState(initialPage=tab.coerceIn(0,3)){4}
    var dragIndex by remember{mutableStateOf<Int?>(null)}
    var pressed by remember{mutableStateOf(false)}
    var scrubbing by remember{mutableStateOf(false)}
    val barScope=rememberCoroutineScope()
-   val haptics=LocalHapticFeedback.current
    var scrubJob by remember{mutableStateOf<Job?>(null)}
    fun blobPos():Float=(pagerState.currentPage+
-    pagerState.currentPageOffsetFraction).coerceIn(0f,2f)
+    pagerState.currentPageOffsetFraction).coerceIn(0f,3f)
    // Pager -> tab: currentPage flips at the halfway point of a
    // swipe, so the selected tab follows the page under the blob.
    LaunchedEffect(pagerState){
@@ -291,7 +300,7 @@ class MainActivity:ComponentActivity(){
    val squish by animateFloatAsState(if(pressed&&!scrubbing)0.96f else 1f,
     spring(dampingRatio=0.60f,stiffness=500f),label="blobSquish")
    // One scroll state per page, kept across tab switches.
-   val pageScrolls=remember{List(3){ScrollState(0)}}
+   val pageScrolls=remember{List(4){ScrollState(0)}}
    Box(Modifier.fillMaxSize().background(Ios.Bg)){
     if(showLoading)LoadingScreen{showLoading=false}
     else if(showOnboarding){Onboarding(prefs){showOnboarding=false}}
@@ -302,14 +311,19 @@ class MainActivity:ComponentActivity(){
       when(page){
        0->PageColumn(pageScrolls[0]){
         IosLargeTitle("Island")
+        IsleWordmark(26.sp,modifier=Modifier.padding(bottom=6.dp))
         update?.takeIf{Updater.isNewer(it.version,
          Updater.currentVersion(this@MainActivity))}
-         ?.let{r->UpdateBanner(r){tab=1}}
-        SettingsTab(prefs,active=tab==0,liquidGlass){liquidGlass=it}}
+         ?.let{r->UpdateBanner(r){tab=2}}
+        IslandTab(prefs,active=tab==0)}
        1->PageColumn(pageScrolls[1]){
+        IosLargeTitle("App")
+        IsleWordmark(26.sp,modifier=Modifier.padding(bottom=6.dp))
+        AppTab(prefs,liquidGlass){liquidGlass=it}}
+       2->PageColumn(pageScrolls[2]){
         IosLargeTitle("Updates")
-        UpdatesTab(prefs,update,active=tab==1){update=it}}
-       else->PageColumn(pageScrolls[2]){
+        UpdatesTab(prefs,update,active=tab==2){update=it}}
+       else->PageColumn(pageScrolls[3]){
         IosLargeTitle("About")
         AboutTab()}}}
      // Progressive blur scroll edges, top and bottom. Intensity
@@ -320,7 +334,7 @@ class MainActivity:ComponentActivity(){
       56.dp.toPx()}
      fun edgeIntensity(top:Boolean):Float{
       val pos=blobPos()
-      val i=pos.toInt().coerceIn(0,1);val f=(pos-i).coerceIn(0f,1f)
+      val i=pos.toInt().coerceIn(0,2);val f=(pos-i).coerceIn(0f,1f)
       fun one(sc:ScrollState)=if(top)(sc.value/edgePx).coerceIn(0f,1f)
        else if(sc.maxValue==Int.MAX_VALUE)0f
        else ((sc.maxValue-sc.value)/edgePx).coerceIn(0f,1f)
@@ -357,8 +371,8 @@ class MainActivity:ComponentActivity(){
        Color.White.copy(alpha=0.14f))),barShape)
       .padding(5.dp)){
       BoxWithConstraints(Modifier.fillMaxSize()){
-       val itemW=maxWidth/3
-       val itemWPx=constraints.maxWidth/3f
+       val itemW=maxWidth/4
+       val itemWPx=constraints.maxWidth/4f
        // The blob itself: brighter glass lens over the same backdrop,
        // so content refracts through it as it travels. Position is a
        // layout-phase offset derived from the pager, stretch a
@@ -389,8 +403,9 @@ class MainActivity:ComponentActivity(){
         verticalAlignment=Alignment.CenterVertically){
         val items=listOf(
          Triple("Island",IosIconKind.Island,0),
-         Triple("Updates",IosIconKind.Download,1),
-         Triple("About",IosIconKind.Heart,2))
+         Triple("App",IosIconKind.Gear,1),
+         Triple("Updates",IosIconKind.Download,2),
+         Triple("About",IosIconKind.Heart,3))
         items.forEach{(label,kind,i)->
          val sel=(dragIndex?:tab)==i
          val tint by animateColorAsState(
@@ -424,9 +439,9 @@ class MainActivity:ComponentActivity(){
             .firstOrNull{it.id==down.id}?:break
            if(!change.pressed){
             val target=if(dragging)(dragIndex?:tab)
-             else (startX/itemWPx).toInt().coerceIn(0,2)
-            if(target!=tab)haptics.performHapticFeedback(
-             HapticFeedbackType.TextHandleMove)
+             else (startX/itemWPx).toInt().coerceIn(0,3)
+            if(target!=tab)IsleHaptics.play(this@MainActivity,
+             IsleHaptics.Kind.SELECT)
             tab=target;dragIndex=null;pressed=false;scrubbing=false
             scrubJob?.cancel()
             scrubJob=barScope.launch{
@@ -438,13 +453,13 @@ class MainActivity:ComponentActivity(){
             dragging=true;scrubbing=true}
            if(dragging){
             change.consume()
-            val pos=(x/itemWPx-0.5f).coerceIn(0f,2f)
+            val pos=(x/itemWPx-0.5f).coerceIn(0f,3f)
             val idx=kotlin.math.round(pos).toInt()
-            if(idx!=dragIndex)haptics.performHapticFeedback(
-             HapticFeedbackType.TextHandleMove)
+            if(idx!=dragIndex)IsleHaptics.play(this@MainActivity,
+             IsleHaptics.Kind.SELECT)
             dragIndex=idx
             // scrollToPage takes page + offset in [-0.5, 0.5].
-            val page=idx.coerceIn(0,2)
+            val page=idx.coerceIn(0,3)
             scrubJob?.cancel()
             scrubJob=barScope.launch{
              pagerState.scrollToPage(page,pos-page)}}}}}})}}}}}}}
@@ -581,7 +596,7 @@ class MainActivity:ComponentActivity(){
    !overlayOk->"Allow Display Over Other Apps" to {grantOverlay()}
    !listenOk->"Allow Notification Access" to {grantListener()}
    !accessOk->"Allow Accessibility Overlay" to {grantAccessibility()}
-   !runtimeOk->"Allow Microphone, Calls & Notifications" to {grantRuntime()}
+   !runtimeOk->"Allow Calls & Notifications" to {grantRuntime()}
    !installOk->"Allow Isle to Install Updates" to {grantInstall()}
    !battOk->"Allow Unrestricted Battery" to {grantBattery()}
    !usageOkS->"Allow Usage Access" to {grantUsage()}
@@ -619,8 +634,8 @@ class MainActivity:ComponentActivity(){
      PermRow(IosIconKind.Accessibility,Ios.Teal,"Accessibility Overlay",
       "Island above shade, lockscreen and status bar. No screen reading.",accessOk){grantAccessibility()}
      IosDivider()
-     PermRow(IosIconKind.Mic,Ios.Orange,"Microphone, Calls & Notifications",
-      "Voice search, answering calls from the island, and its lockscreen presence.",runtimeOk){grantRuntime()}
+     PermRow(IosIconKind.Phone,Ios.Orange,"Calls & Notifications",
+      "Answering calls from the island, and its lockscreen presence.",runtimeOk){grantRuntime()}
      IosDivider()
      PermRow(IosIconKind.Install,Ios.Blue,"Install Updates",
       "So Isle can update itself in-app.",installOk){grantInstall()}
@@ -637,11 +652,11 @@ class MainActivity:ComponentActivity(){
       verticalArrangement=Arrangement.spacedBy(10.dp)){
       Text("Sideloaded apps can be blocked at first. If Android says \u201CRestricted setting\u201D:",
        color=Ios.Label,fontSize=15.sp,lineHeight=20.sp)
-      Text("1. Tap Notification Access or Accessibility above, tap Isle's toggle once, then tap OK on the warning.",
+      Text("1. Close Isle completely (swipe it away from Recents), then open Isle again. Restricted settings only unlock after that open, close, reopen.",
        color=Ios.Secondary,fontSize=15.sp,lineHeight=20.sp)
-      Text("2. Open App Info below, tap the three dots at the top right, then Allow restricted settings and confirm.",
+      Text("2. Tap the button below to open App Info, tap the three dots at the top right, then Allow restricted settings and confirm.",
        color=Ios.Secondary,fontSize=15.sp,lineHeight=20.sp)
-      Text("3. Come back here and turn the toggle on.",
+      Text("3. Come back here and turn Notification Access / Accessibility on.",
        color=Ios.Secondary,fontSize=15.sp,lineHeight=20.sp)}
      IosDivider(inset=16.dp)
      IosPlainButton("Open App Info — Allow Restricted Settings"){openAppInfo()}}}
@@ -651,23 +666,22 @@ class MainActivity:ComponentActivity(){
     else IosButton("Done — Start Isle"){finish()}
     IosPlainButton("Skip for Now",color=Ios.Secondary,inset=0.dp){finish()}}}}
 
- @Composable private fun SettingsTab(prefs:Prefs,active:Boolean,liquidGlass:Boolean,onGlass:(Boolean)->Unit){
+ @Composable private fun IslandTab(prefs:Prefs,active:Boolean){
   // Glass search, Settings-style: filters the groups below by
   // section/row keywords. Empty query = the full page.
   var query by remember{mutableStateOf("")}
   fun show(vararg keys:String)=query.isBlank()||
    keys.any{it.contains(query.trim(),ignoreCase=true)}
-  val showIsland=show("island","media","notification peeks","assistant blob",
+  val showIsland=show("island","media","notification peeks",
    "flashlight","torch")
   val showPreview=show("preview","customisation","customization","calibration",
-   "appearance","indicator","hairline","glass","status bar","size","camera")
+   "appearance","indicator","hairline","size","camera","preset","fit")
   val showCustomisation=show("customisation","customization","priority",
    "order","indicator",
    "microphone","camera","location","bluetooth","wi-fi","wifi","airplane",
-   "do not disturb","battery","silent","hairline","status bar","size")
-  val showAssistant=show("assistant","gemini","api key","default assistant")
+   "do not disturb","battery","silent","hairline","size")
   val showAppearance=show("appearance","idle size","fit camera",
-   "dynamic island","liquid glass","backdrop blur","search")
+   "dynamic island")
   val showPermissions=show("permissions","overlay","notification access",
    "microphone","install updates","battery","restart","accessibility",
    "shade","lock screen")
@@ -707,7 +721,7 @@ class MainActivity:ComponentActivity(){
        color=Ios.Secondary,fontSize=13.sp)}
      Text("●",color=Ios.Green,fontSize=12.sp)}}}
   if(showIsland)IosGroup(header="Island",
-   footer="The island is flat opaque black with a hairline edge. Glass lives only on the tab bar and Search, no screen capture, ever."){
+   footer="The island is flat opaque black with a hairline edge. No screen capture, ever."){
    IosToggleRow(IosIconKind.Island,Color(0xFF000000),"Island",null,prefs.enabled){prefs.enabled=it
     if(it&&Settings.canDrawOverlays(this@MainActivity))
      IslandService.start(this@MainActivity)
@@ -716,9 +730,6 @@ class MainActivity:ComponentActivity(){
    IosToggleRow(IosIconKind.Music,Ios.Pink,"Media",null,prefs.media){prefs.media=it}
    IosDivider()
    IosToggleRow(IosIconKind.Bell,Ios.Red,"Notification Peeks",null,prefs.peeks){prefs.peeks=it}
-   IosDivider()
-   IosToggleRow(IosIconKind.Sparkle,Ios.Purple,"Assistant Blob",
-    "Replace the Gemini pill with the blob",prefs.assistant){prefs.assistant=it}
    IosDivider()
    IosRow(IosIconKind.Flashlight,Ios.Yellow,"Flashlight",
     "Tap to switch the torch; drag in the island for brightness",value=if(torch)"On" else "Off",
@@ -730,12 +741,8 @@ class MainActivity:ComponentActivity(){
     "Scrub the ruler in the island to start a timer",chevron=true){
     IslandService.start(this@MainActivity)
     IslandStore.showTransient(IslandState.TimerPicker(900))}
-  if(showAssistant)AssistantCard(prefs,active)
   if(showAppearance)IosGroup(header="Appearance",
-   footer=if(try{getSystemService(android.view.WindowManager::class.java)
-     .isCrossWindowBlurEnabled}catch(e:Exception){false})
-    "Cross-window blur is on — Search also blurs the real backdrop behind the glass."
-    else "Cross-window blur is off on this device (common on Samsung / Battery Saver) — Search uses the black glass shell instead. Liquid glass itself is unaffected."){
+   footer="Fit Camera hugs your camera hole; Dynamic Island is the full-size pill."){
    Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
     Text("Idle Size",color=Ios.Label,fontSize=17.sp)
     IosSegmented(listOf("Fit Camera","Dynamic Island"),
@@ -744,13 +751,7 @@ class MainActivity:ComponentActivity(){
     Text(if(mode=="camera")"Black capsule hugging your camera. Grows when something happens."
      else "Normal Dynamic Island size, flat black, always visible.",
      color=Ios.Secondary,fontSize=13.sp,lineHeight=18.sp)}
-   IosDivider(inset=16.dp)
-   IosToggleRow(IosIconKind.Drop,Ios.Teal,"Liquid Glass",
-    "Refracting tab bar and selection blob",liquidGlass){
-    prefs.liquidGlass=it;onGlass(it)}
-   IosDivider()
-   IosToggleRow(IosIconKind.Waveform,Ios.Blue,"Real Backdrop Blur",
-    "Blur behind Search where supported",prefs.glassBlur){prefs.glassBlur=it}}
+}
   if(showCustomisation)CustomisationCard(prefs)
   if(showPermissions)IosGroup(header="Permissions",
    footer=if(allPerms)
@@ -765,8 +766,8 @@ class MainActivity:ComponentActivity(){
     "Media, calls, timers and live activities come from here.",listenOk){
     startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))}
    IosDivider()
-   PermRow(IosIconKind.Mic,Ios.Orange,"Microphone, Calls & Notifications",
-    "Voice search, answering calls, lockscreen presence.",runtimeOk){
+   PermRow(IosIconKind.Phone,Ios.Orange,"Calls & Notifications",
+    "Answering calls, lockscreen presence.",runtimeOk){
     requestPermissions(runtimeMissing().toTypedArray(),7)}
    IosDivider()
    PermRow(IosIconKind.Install,Ios.Blue,"Install Updates",
@@ -793,6 +794,13 @@ class MainActivity:ComponentActivity(){
     catch(e:Exception){
      try{startActivity(Intent(Settings.ACTION_SETTINGS))}
      catch(e2:Exception){}}}
+   IosDivider()
+   IosRow(IosIconKind.Shield,Ios.Gray,"Allow Restricted Settings",
+    "Close Isle, reopen it, then: App Info \u2192 three dots \u2192 Allow restricted settings.",
+    chevron=true){
+    try{startActivity(Intent(
+     Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+     Uri.fromParts("package",packageName,null)))}catch(e:Exception){}}}
    IosDivider(inset=16.dp)
    // Real restart: ACTION_RESTART makes the service tear down and
    // rebuild the overlay (plain startService on the
@@ -812,15 +820,34 @@ class MainActivity:ComponentActivity(){
        {restartLabel="Restart Island"},2000)}
      catch(e:Exception){restartLabel="Restart Failed"}}}}
   if(showCalibration)CalibrationCard(prefs)
-  if(query.isNotBlank()&&!showIsland&&!showAssistant&&!showAppearance&&
+  if(query.isNotBlank()&&!showIsland&&!showAppearance&&
    !showPermissions&&!showCalibration&&!showCustomisation&&!showPreview)
    IosGroup{
     IosRow(IosIconKind.Search,Ios.Gray,"No Results",
      "Nothing matches \u201C${query.trim()}\u201D")}
-  if(query.isBlank())Text("Long-press the island for Search or Ask.",
+  if(query.isBlank())Text("Tap the island to expand. Swipe across or up to switch activities; pull down for all of them.",
    color=Ios.Secondary,fontSize=13.sp,lineHeight=18.sp,
    modifier=Modifier.padding(horizontal=16.dp))}
 
+ /** App-level settings: in-app appearance and setup shortcuts.
+  * Island behaviour lives on the Island tab. */
+ @Composable private fun AppTab(prefs:Prefs,liquidGlass:Boolean,
+  onGlass:(Boolean)->Unit){
+  IosGroup(header="Appearance",
+   footer="Liquid Glass refracts the tab bar and selection blob. Off is the flat dark bar."){
+   IosToggleRow(IosIconKind.Drop,Ios.Teal,"Liquid Glass",
+    "Refracting tab bar and selection blob",liquidGlass){
+    prefs.liquidGlass=it;onGlass(it)}}
+  IosGroup(header="Setup",
+   footer="Restricted settings unlock only after Isle has been opened, closed and opened again. Then App Info \u2192 three dots \u2192 Allow restricted settings."){
+   IosRow(IosIconKind.Shield,Ios.Gray,"Allow Restricted Settings",
+    "Opens App Info for the three-dot menu",chevron=true){
+    try{startActivity(Intent(
+     Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+     Uri.fromParts("package",packageName,null)))}catch(e:Exception){}}}
+  IosGroup(header="About This App"){
+   IosRow(IosIconKind.Info,Ios.Blue,"Version",
+    value=Updater.currentVersion(this@MainActivity))}}
  // Live preview at the top of the Island page: the real
  // IslandPill (ui/IslandPill.kt IslandPreview) cycling its
  // scenes on a maximised stage -- full page width, no
@@ -890,6 +917,7 @@ class MainActivity:ComponentActivity(){
       else Ios.Blue,fontSize=19.sp,
       modifier=Modifier.clip(RoundedCornerShape(8.dp))
        .clickable(enabled=i>0){
+        IsleHaptics.play(this@MainActivity,IsleHaptics.Kind.SELECT)
         val next=order.toMutableList()
         val t=next[i-1];next[i-1]=next[i];next[i]=t
         apply(next)}
@@ -899,6 +927,7 @@ class MainActivity:ComponentActivity(){
       fontSize=19.sp,
       modifier=Modifier.clip(RoundedCornerShape(8.dp))
        .clickable(enabled=i<order.lastIndex){
+        IsleHaptics.play(this@MainActivity,IsleHaptics.Kind.SELECT)
         val next=order.toMutableList()
         val t=next[i+1];next[i+1]=next[i];next[i]=t
         apply(next)}
@@ -961,77 +990,7 @@ class MainActivity:ComponentActivity(){
     CalibSlider("Hairline Width",
      "%.2fdp".format(hairline),hairline,0.5f..2.0f){
      hairline=it.coerceIn(0.5f,2.0f);prefs.hairline=hairline}}
-   IosDivider(inset=16.dp)
-   IosToggleRow(IosIconKind.StatusBar,Ios.Indigo,"Status Bar Replacement",
-    "Time and system indicators move around the island. The "+
-     "system bar can still appear in some apps and the shade -- "+
-     "the system does not let Isle hide it everywhere.",
-    prefs.statusBar){prefs.statusBar=it}}}
-
- @Composable private fun AssistantCard(prefs:Prefs,active:Boolean){
-  var key by remember{mutableStateOf(prefs.geminiKey)}
-  // ROLE_ASSISTANT is requestable=false in roles.xml, so
-  // createRequestRoleIntent() silently finishes RESULT_CANCELED
-  // with zero UI -- the old button literally did nothing on
-  // Gen's S24. The only route is the system picker: voice-input
-  // settings lands on the Digital assistant chooser (Samsung
-  // handles it), default-apps list is the fallback. Status is
-  // polled like permissions so the row flips to Isle on return.
-  fun checkDefault():Boolean=try{
-   getSystemService(android.app.role.RoleManager::class.java)
-    ?.isRoleHeld(android.app.role.RoleManager.ROLE_ASSISTANT)==true||
-   Settings.Secure.getString(contentResolver,"voice_interaction_service")
-    ?.startsWith(packageName)==true}catch(e:Exception){false}
-  var tick by remember{mutableStateOf(0)}
-  val isDefault=remember(tick){checkDefault()}
-  LaunchedEffect(active,isDefault){if(active&&!isDefault)while(true){
-   tick++;kotlinx.coroutines.delay(1000)}}
-  var hint by remember{mutableStateOf<String?>(null)}
-  IosGroup(header="Assistant",
-   footer="Isle answers from the island: timers, alarms, flashlight, apps, music, navigation and volume run on-device. Questions go to Gemini with your own free API key (aistudio.google.com/apikey) — Isle can't borrow the Gemini app's account. Trade-off of being default assistant: no Hey Google hotword.") {
-   IosRow(IosIconKind.Sparkle,Ios.Indigo,"Default Assistant",
-    value=if(isDefault)"Isle" else "Choose Isle below")
-   IosDivider(inset=16.dp)
-   IosPlainButton(if(isDefault)"Assistant Settings" else "Make Isle the Assistant"){
-    var opened=false
-    for(a in listOf(Settings.ACTION_VOICE_INPUT_SETTINGS,
-     Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS,
-     Settings.ACTION_SETTINGS)){
-     try{startActivity(Intent(a));opened=true;break}
-     catch(e:Exception){}}
-    hint=when{
-     !opened->"Couldn't open Settings — go to Settings → Apps → "+
-      "Choose default apps → Digital assistant app → Isle."
-     isDefault->null
-     else->"In Settings, tap Digital assistant app and pick Isle. "+
-      "This row flips to Isle when it's done."}}
-   if(hint!=null)Text(hint!!,color=Ios.Secondary,fontSize=13.sp,
-    lineHeight=18.sp,
-    modifier=Modifier.padding(horizontal=16.dp,vertical=4.dp))
-   IosDivider(inset=16.dp)
-   Column(Modifier.padding(horizontal=16.dp,vertical=12.dp),
-    verticalArrangement=Arrangement.spacedBy(8.dp)){
-    Text("Gemini API Key",color=Ios.Label,fontSize=17.sp)
-    androidx.compose.foundation.text.BasicTextField(value=key,
-     onValueChange={key=it.trim();prefs.geminiKey=key},singleLine=true,
-     textStyle=TextStyle(color=Ios.Label,fontFamily=Inter,fontSize=15.sp),
-     visualTransformation=
-      androidx.compose.ui.text.input.PasswordVisualTransformation(),
-     decorationBox={inner->
-      Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-       .background(Ios.GroupElevated)
-       .border(0.5.dp,Color.White.copy(alpha=0.08f),RoundedCornerShape(12.dp))
-       .padding(horizontal=12.dp,vertical=10.dp)){
-       if(key.isEmpty())Text("Paste key — free from AI Studio",
-        color=Ios.Secondary,fontSize=15.sp)
-       inner()}})
-    Text(if(key.isBlank())"No key yet: questions open the Gemini app instead."
-     else "Key saved. Questions are answered in the island and spoken.",
-     color=Ios.Secondary,fontSize=13.sp,lineHeight=18.sp)}
-   IosDivider(inset=16.dp)
-   IosPlainButton("Get a Free Gemini API Key"){
-    try{startActivity(Intent(Intent.ACTION_VIEW,
-     Uri.parse("https://aistudio.google.com/apikey")))}catch(e:Exception){}}}}
+}}
 
  @Composable private fun CalibrationCard(prefs:Prefs){
   val cut by CutoutStore.info.collectAsState()
@@ -1102,6 +1061,33 @@ class MainActivity:ComponentActivity(){
      IosSegmented(listOf("Auto","Left","Right","Centre"),
       listOf("auto","left","right","centre").indexOf(opening).coerceAtLeast(0)){i->
       opening=listOf("auto","left","right","centre")[i];prefs.opening=opening}}
+    IosButton("Fit to This Device"){
+     // Size the island to this device's camera and make that
+     // fit the default for this device.
+     cx=0f;cy=0f;csx=1f;csy=1f;done=true
+     prefs.fitToDevice()
+     IsleHaptics.play(this@MainActivity,IsleHaptics.Kind.SUCCESS)}
+    // Up to three saved size/dimension presets.
+    var presetTick by remember{mutableStateOf(0)}
+    @Suppress("UNUSED_EXPRESSION") presetTick
+    Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+     Text("Size Presets",color=Ios.Label,fontSize=17.sp)
+     for(slot in 1..3){
+      Row(verticalAlignment=Alignment.CenterVertically,
+       horizontalArrangement=Arrangement.spacedBy(10.dp)){
+       Text("Preset $slot",color=Ios.Secondary,fontSize=15.sp,
+        modifier=Modifier.weight(1f))
+       Box(Modifier.width(92.dp)){IosSecondaryButton("Save"){
+        prefs.savePreset(slot,key);presetTick++
+        IsleHaptics.play(this@MainActivity,IsleHaptics.Kind.SUCCESS)}}
+       Box(Modifier.width(92.dp)){
+        IosButton(if(prefs.hasPreset(slot))"Load" else "Empty"){
+         if(prefs.applyPreset(slot,key)){
+          cx=prefs.calibX(key);cy=prefs.calibY(key)
+          csx=prefs.calibScaleX(key);csy=prefs.calibScaleY(key)
+          shape=prefs.calibShape;done=true;presetTick++
+          IsleHaptics.play(this@MainActivity,
+           IsleHaptics.Kind.SELECT)}}}}}}
     Row(horizontalArrangement=Arrangement.spacedBy(12.dp)){
      Box(Modifier.weight(1f)){IosSecondaryButton("Auto Reset"){
       // Back to the exact detected camera geometry: centre on
@@ -1157,7 +1143,9 @@ class MainActivity:ComponentActivity(){
   // slide, so "entering" is becoming the selected tab, not
   // first composition -- otherwise this would fire at launch
   // and never again.
-  LaunchedEffect(active){if(active)check()}
+  LaunchedEffect(active){
+   if(active&&System.currentTimeMillis()-
+    prefs.lastUpdateCheck>3600_000L)check()}
   val newer=release!=null&&
    Updater.isNewer(release.version,Updater.currentVersion(ctx))
   val checkErr by Updater.checkError.collectAsState()
@@ -1225,9 +1213,6 @@ class MainActivity:ComponentActivity(){
     textAlign=TextAlign.Center,modifier=Modifier.padding(horizontal=8.dp))}
   IosGroup{
    IosRow(IosIconKind.Info,Ios.Blue,"Developer",value="Gen")
-   IosDivider()
-   IosRow(IosIconKind.Info,Ios.Gray,"Last Island Touch",
-    Prefs(this@MainActivity).touchDiagnostic)
    IosDivider()
    IosRow(IosIconKind.Globe,Ios.Gray,"GitHub",value="gentastic20",chevron=true){
     startActivity(Intent(Intent.ACTION_VIEW,

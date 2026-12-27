@@ -173,7 +173,6 @@ class LockPillActivity:ComponentActivity(){
    LaunchedEffect(minimal){
     if(minimal)IslandStore.minimal.value=false}
    // Only the primary live activity renders here. Peeks,
-   // transient alerts and the assistant never render over the
    // keyguard, so no banner card can cover the clock or
    // widgets; idle renders nothing at all.
    val raw=primary
@@ -211,7 +210,7 @@ class LockPillActivity:ComponentActivity(){
      y=(centerY-IslandGeom.TOUCH_TOP_DP-pillH/2f).dp)){
      IslandPill(shown,prefs.idleMode,cut?.widthDp?:18f,
       cut?.heightDp?:18f,scaleX2,scaleY2,maxW,prefs.calibShape,
-      prefs.glassBlur,anchor,centerY,screenWDp)}}}}
+      anchor,centerY,screenWDp)}}}}
  override fun onTouchEvent(e:android.view.MotionEvent):Boolean{
   if(e.action==android.view.MotionEvent.ACTION_OUTSIDE){
    IslandStore.expanded.value=false;return true}

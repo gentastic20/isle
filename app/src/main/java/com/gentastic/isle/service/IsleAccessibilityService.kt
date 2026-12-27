@@ -4,14 +4,11 @@ import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 
 /**
- * Optional top-layer hosting for the island and the status
- * strip.
+ * Optional top-layer hosting for the island.
  *
  * Why this exists: TYPE_APPLICATION_OVERLAY windows layer
  * below the notification shade and below the keyguard, so
- * the island cannot draw over either, and a status-bar
- * replacement strip sits under the real status bar.
- * TYPE_ACCESSIBILITY_OVERLAY windows, available only to a
+ * the island cannot draw over either,  TYPE_ACCESSIBILITY_OVERLAY windows, available only to a
  * connected accessibility service, layer above the status
  * bar, the shade and the lockscreen. When the user enables
  * this service, IslandService hosts its windows through
@@ -53,12 +50,14 @@ class IsleAccessibilityService:AccessibilityService(){
  override fun onServiceConnected(){
   super.onServiceConnected()
   instance=this
+  com.gentastic.isle.data.IslandStore.accessibilityConnected=true
   // Rebuild the island windows at the top layer. The start
   // is a no-op beyond window hosting when the island is
   // disabled (IslandService checks its preference first).
   IslandService.start(this,IslandService.ACTION_HOSTING_CHANGED)}
  override fun onUnbind(intent:android.content.Intent?):Boolean{
   if(instance==this)instance=null
+  com.gentastic.isle.data.IslandStore.accessibilityConnected=false
   // Fall back to the application overlay (and the lock pill
   // activity) so disabling this service never strands the
   // island on a layer that no longer exists.
@@ -66,6 +65,7 @@ class IsleAccessibilityService:AccessibilityService(){
   return super.onUnbind(intent)}
  override fun onDestroy(){
   if(instance==this)instance=null
+  com.gentastic.isle.data.IslandStore.accessibilityConnected=false
   super.onDestroy()}
  /** Window-state events only: the foreground package name
   * (no content, no text) feeds activity suppression, so
@@ -76,5 +76,6 @@ class IsleAccessibilityService:AccessibilityService(){
   if(event?.eventType!=AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED)return
   val pkg=event.packageName?.toString()?:return
   if(pkg==packageName||pkg=="com.android.systemui")return
-  com.gentastic.isle.data.IslandStore.setForegroundPkg(pkg)}
+  com.gentastic.isle.data.IslandStore.setForegroundPkg(pkg,
+   com.gentastic.isle.data.ForegroundArbiter.Source.ACCESSIBILITY)}
  override fun onInterrupt(){}}

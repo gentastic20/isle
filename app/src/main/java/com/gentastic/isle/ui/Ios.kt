@@ -1,6 +1,11 @@
 package com.gentastic.isle.ui
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -22,6 +27,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
@@ -41,7 +47,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -53,6 +59,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.gentastic.isle.R
+import com.gentastic.isle.data.IsleHaptics
 import com.kyant.backdrop.Backdrop
 import kotlin.math.PI
 import kotlin.math.cos
@@ -669,16 +676,17 @@ fun IosRow(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val haptics = LocalHapticFeedback.current
+    val ctx = LocalContext.current
     val highlight by animateColorAsState(
         if (pressed && onClick != null) Ios.GroupElevated else Color.Transparent,
         spring(dampingRatio = 0.92f, stiffness = 460f), label = "rowHighlight")
     Row(
         Modifier.fillMaxWidth().background(highlight)
+            .blur(if (pressed && onClick != null) 1.2.dp else 0.dp)
             .then(if (onClick != null) Modifier.clickable(
                 interactionSource = interaction,
                 indication = null, onClick = {
-                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                IsleHaptics.play(ctx, IsleHaptics.Kind.TAP)
                 onClick?.invoke()
             }) else Modifier)
             .padding(horizontal = 16.dp, vertical = if (subtitle == null) 11.dp else 10.dp),
@@ -713,7 +721,7 @@ fun IosRow(
 /** Switch: 51x31, green on, white knob. */
 @Composable
 fun IosSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
-    val haptics = LocalHapticFeedback.current
+    val ctx = LocalContext.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val swell = animateFloatAsState(if (pressed) 1.03f else 1f,
@@ -730,7 +738,8 @@ fun IosSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
             .clickable(
                 interactionSource = interaction,
                 indication = null, role = Role.Switch) {
-                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                IsleHaptics.play(ctx, if (!checked)
+                    IsleHaptics.Kind.TOGGLE_ON else IsleHaptics.Kind.TOGGLE_OFF)
                 onChange(!checked)
             },
     ) {
@@ -774,11 +783,11 @@ fun IosToggleRow(
  */
 @Composable
 fun IosSegmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
-    val haptics = LocalHapticFeedback.current
+    val ctx = LocalContext.current
     val sel = selected.coerceIn(0, options.lastIndex)
     val pos = remember { Animatable(sel.toFloat()) }
     LaunchedEffect(sel) {
-        pos.animateTo(sel.toFloat(), spring(dampingRatio = 0.86f, stiffness = 290f))
+        pos.animateTo(sel.toFloat(), spring(dampingRatio = 0.84f, stiffness = 230f))
     }
     BoxWithConstraints(
         Modifier.fillMaxWidth().clip(CircleShape).background(Ios.Fill)
@@ -804,8 +813,8 @@ fun IosSegmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit) 
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null) {
-                            if (i != sel) haptics.performHapticFeedback(
-                                HapticFeedbackType.TextHandleMove)
+                            if (i != sel) IsleHaptics.play(ctx,
+                                IsleHaptics.Kind.SELECT)
                             onSelect(i)
                         }
                         .padding(horizontal = 4.dp),
@@ -850,7 +859,7 @@ private fun FlatIosButton(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val haptics = LocalHapticFeedback.current
+    val ctx = LocalContext.current
     val press = animateFloatAsState(if (pressed && enabled) 1f else 0f,
         spring(dampingRatio = 0.68f, stiffness = 360f), label = "buttonPress")
     val shape = RoundedCornerShape(percent = 50)
@@ -875,18 +884,32 @@ private fun FlatIosButton(
             .clickable(
                 interactionSource = interaction,
                 indication = null, enabled = enabled) {
-                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                IsleHaptics.play(ctx, IsleHaptics.Kind.TAP)
                 onClick()
             },
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text, color = if (enabled) textColor else Ios.Secondary,
-            fontFamily = Inter,
-            fontSize = 17.sp, lineHeight = 22.sp,
-            letterSpacing = (-0.41).sp, fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-        )
+        // Signature blur: label dissolves/resolves on change
+        // and softens under the finger, like the island morph.
+        AnimatedContent(text, transitionSpec = {
+            fadeIn(tween(650)) togetherWith fadeOut(tween(420))
+        }, label = "buttonText") { label ->
+            val entry = remember(label) { Animatable(8f) }
+            LaunchedEffect(label) {
+                entry.animateTo(0f, tween(700,
+                    easing = androidx.compose.animation.core
+                        .CubicBezierEasing(0.22f, 1f, 0.36f, 1f)))
+            }
+            Text(
+                label, color = if (enabled) textColor else Ios.Secondary,
+                fontFamily = Inter,
+                fontSize = 17.sp, lineHeight = 22.sp,
+                letterSpacing = (-0.41).sp, fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                modifier = Modifier.blur(
+                    (entry.value + press.value * 1.6f).dp),
+            )
+        }
     }
 }
 
@@ -915,7 +938,7 @@ fun IosSecondaryButton(
 }
 
 /**
- * In-group action (Restart Island, Make Isle the Assistant):
+ * In-group action (Restart Island):
  * flat #2C2C2E capsule inset to the group's 16dp padding so it
  * reads as a button inside the #1C1C1E card. Pass inset = 0.dp
  * where the caller already pads (onboarding Skip). Default
@@ -949,7 +972,7 @@ fun IosSlider(
     onChange: (Float) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val haptics = LocalHapticFeedback.current
+    val ctx = LocalContext.current
     val latestOnChange by rememberUpdatedState(onChange)
     var dragging by remember { mutableStateOf(false) }
     var atEnd by remember { mutableStateOf(false) }
@@ -962,11 +985,17 @@ fun IosSlider(
         val widthPx = constraints.maxWidth.toFloat()
         val thumbPx = with(LocalDensity.current) { thumbW.toPx() }
         val usablePx = (widthPx - thumbPx).coerceAtLeast(1f)
+        var lastTickStep = -1
         fun setFromX(x: Float) {
             val f = ((x - thumbPx / 2f) / usablePx).coerceIn(0f, 1f)
             val end = f <= 0f || f >= 1f
-            if (end && !atEnd) haptics.performHapticFeedback(
-                HapticFeedbackType.TextHandleMove)
+            // Selection tick per 2% step, rigid tick at the ends.
+            val step = (f * 50f).toInt()
+            if (end && !atEnd) IsleHaptics.play(ctx,
+                IsleHaptics.Kind.SLIDER_END)
+            else if (step != lastTickStep && lastTickStep >= 0)
+                IsleHaptics.play(ctx, IsleHaptics.Kind.SLIDER)
+            lastTickStep = step
             atEnd = end
             latestOnChange(range.start + f * span)
         }
@@ -1002,8 +1031,7 @@ fun IosSlider(
                     detectHorizontalDragGestures(
                         onDragStart = { offset ->
                             dragging = true
-                            haptics.performHapticFeedback(
-                                HapticFeedbackType.TextHandleMove)
+                            IsleHaptics.play(ctx, IsleHaptics.Kind.SELECT)
                             setFromX(offset.x)
                         },
                         onDragEnd = { dragging = false; atEnd = false },

@@ -1,5 +1,0 @@
-<voice-interaction-service xmlns:android="http://schemas.android.com/apk/res/android"
- android:sessionService="com.gentastic.isle.assistant.IsleSessionService"
- android:recognitionService="com.gentastic.isle.assistant.IsleRecognitionService"
- android:settingsActivity="com.gentastic.isle.MainActivity"
- android:supportsAssist="true" android:supportsLaunchVoiceAssistFromKeyguard="true"/>

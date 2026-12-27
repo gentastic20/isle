@@ -14,7 +14,6 @@ class Prefs(c:Context){private val p=c.getSharedPreferences("isle",0)
  var enabled get()=p.getBoolean("enabled",true); set(v)=p.edit().putBoolean("enabled",v).apply()
  var media get()=p.getBoolean("media",true); set(v)=p.edit().putBoolean("media",v).apply()
  var peeks get()=p.getBoolean("peeks",true); set(v)=p.edit().putBoolean("peeks",v).apply()
- var assistant get()=p.getBoolean("assistant",false); set(v)=p.edit().putBoolean("assistant",v).apply()
  var size get()=p.getFloat("size",1f); set(v)=p.edit().putFloat("size",v).apply()
  // Calibration offset on top of the automatic cutout centre,
  // per display+rotation via key suffix. Zero = exact auto fit;
@@ -40,8 +39,7 @@ class Prefs(c:Context){private val p=c.getSharedPreferences("isle",0)
  // stored choice is respected; only the fresh-install default
  // changed.
  var idleMode get()=p.getString("idleMode","camera")?:"camera"; set(v)=p.edit().putString("idleMode",v).apply()
- var glassBlur get()=p.getBoolean("glassBlur",true); set(v)=p.edit().putBoolean("glassBlur",v).apply()
- var liquidGlass get()=p.getBoolean("liquidGlass",true); set(v)=p.edit().putBoolean("liquidGlass",v).apply()
+ var liquidGlass get()=p.getBoolean("liquidGlass",false); set(v)=p.edit().putBoolean("liquidGlass",v).apply()
  // Indicator customisation: one switch per indicator the
  // island can show (privacy first, then system state). All
  // default on; off hides that indicator everywhere. The
@@ -56,14 +54,10 @@ class Prefs(c:Context){private val p=c.getSharedPreferences("isle",0)
  var indDnd get()=p.getBoolean("indDnd",true); set(v)=p.edit().putBoolean("indDnd",v).apply()
  var indBattery get()=p.getBoolean("indBattery",true); set(v)=p.edit().putBoolean("indBattery",v).apply()
  var indSilent get()=p.getBoolean("indSilent",true); set(v)=p.edit().putBoolean("indSilent",v).apply()
- // Status-bar replacement: time and system indicators move
- // around the island. Default off -- it changes what the top
- // of every screen looks like, so it is opt-in only.
  var landscapeAtCamera get()=p.getBoolean("landscapeAtCamera",true); set(v)=p.edit().putBoolean("landscapeAtCamera",v).apply()
  var swallowOutsideTap get()=p.getBoolean("swallowOutsideTap",true); set(v)=p.edit().putBoolean("swallowOutsideTap",v).apply()
  var indRecording get()=p.getBoolean("indRecording",true); set(v)=p.edit().putBoolean("indRecording",v).apply()
  var indFlashlight get()=p.getBoolean("indFlashlight",true); set(v)=p.edit().putBoolean("indFlashlight",v).apply()
- var statusBar get()=p.getBoolean("statusBar",false); set(v)=p.edit().putBoolean("statusBar",v).apply()
  // Indicator scale and shell hairline width, clamped on read
  // and write like the calibration scales so a stored value
  // can never sit outside the slider range.
@@ -79,10 +73,8 @@ class Prefs(c:Context){private val p=c.getSharedPreferences("isle",0)
   set(v)=p.edit().putString("priorityOrder",
    PriorityOrder.serialize(v)).apply()
  var onboarded get()=p.getBoolean("onboarded",false); set(v)=p.edit().putBoolean("onboarded",v).apply()
- var geminiKey get()=p.getString("geminiKey","")?:""; set(v)=p.edit().putString("geminiKey",v).apply()
  var autoUpdate get()=p.getBoolean("autoUpdate",true); set(v)=p.edit().putBoolean("autoUpdate",v).apply()
  var lastUpdateCheck get()=p.getLong("lastUpdateCheck",0L); set(v)=p.edit().putLong("lastUpdateCheck",v).apply()
- var touchDiagnostic get()=p.getString("touchDiagnostic","No island touch recorded yet")?:"No island touch recorded yet"; set(v)=p.edit().putString("touchDiagnostic",v).apply()
  // Realtime change feed: apply() updates memory synchronously and
  // fires listeners immediately, so the overlay can react to slider
  // drags frame-by-frame instead of polling (old 1s poll compared
@@ -95,4 +87,30 @@ class Prefs(c:Context){private val p=c.getSharedPreferences("isle",0)
   p.unregisterOnSharedPreferenceChangeListener(l)
  fun resetCalibration(k:String=""){p.edit().remove("calibX$k").remove("calibY$k")
   .remove("calibScale$k").remove("calibScaleX$k").remove("calibScaleY$k")
-  .putBoolean("calibrated",false).apply()}}
+  .putBoolean("calibrated",false).apply()}
+ // Per-device fit + up to three saved size/dimension presets.
+ // A preset is the full calibration tuple for one display key;
+ // applying one writes it back through the same keys the
+ // sliders use, so preview and overlay move together.
+ /** Fit to this device: clear every calibration override so
+  * the exact detected camera geometry is the default again.
+  * Saved presets survive. */
+ fun fitToDevice(){val e=p.edit()
+  for(k in p.all.keys)if(k.startsWith("calib"))e.remove(k)
+  e.putBoolean("calibrated",true).apply()}
+ var lastSeenVersion get()=p.getString("lastSeenVersion","")?:""
+  set(v)=p.edit().putString("lastSeenVersion",v).apply()
+ fun hasPreset(slot:Int)=p.contains("preset${slot}X")
+ fun savePreset(slot:Int,k:String=""){p.edit()
+  .putFloat("preset${slot}X",calibX(k)).putFloat("preset${slot}Y",calibY(k))
+  .putFloat("preset${slot}SX",calibScaleX(k))
+  .putFloat("preset${slot}SY",calibScaleY(k))
+  .putString("preset${slot}Shape",calibShape).apply()}
+ fun applyPreset(slot:Int,k:String=""):Boolean{
+  if(!hasPreset(slot))return false
+  setCalibX(p.getFloat("preset${slot}X",0f),k)
+  setCalibY(p.getFloat("preset${slot}Y",0f),k)
+  setCalibScaleX(p.getFloat("preset${slot}SX",1f),k)
+  setCalibScaleY(p.getFloat("preset${slot}SY",1f),k)
+  calibShape=p.getString("preset${slot}Shape","circle")?:"circle"
+  calibrated=true;return true}}

@@ -785,7 +785,7 @@ class IsleNotificationListener:NotificationListenerService(){
  *  - AppOpsManager.startWatchingActive for camera / record-audio /
  *    fine+coarse location ops (best-effort: some builds restrict
  *    watching other apps' ops, hence the fallbacks below; own
- *    package is excluded so Isle's own assistant mic stays dark).
+ *    package is excluded so Isle's own mic stays dark).
  *  - CameraManager availability: a camera another app holds is
  *    unavailable. (Also fires if the sensor-privacy toggle blocks
  *    the camera -- a false dot there is the known cost.)

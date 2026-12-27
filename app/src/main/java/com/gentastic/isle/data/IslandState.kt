@@ -106,8 +106,6 @@ sealed interface IslandState{
   override val key:String="timer"
   override val priority:Int=80
   override val category:String="timer"}
- /** Assistant session: phase listening|thinking|speaking|error,
-  * live transcript, spoken answer, mic level 0..1 for the wave. */
  /** Screen recording indicator only: countdown 3..1, then 0 = recording.
   * Isle never captures the screen; detection is notification based. */
  data class Recording(val countdown:Int=0,
@@ -135,9 +133,10 @@ sealed interface IslandState{
  data class TimerPicker(val seconds:Int=300):IslandState{
   override val key:String="timerpicker"
   override val priority:Int=0}
- data class Assistant(val phase:String="listening",val transcript:String="",
-  val response:String="",val level:Float=0.3f):IslandState{
-  override val key:String="Assistant"
+ /** Start/restart greeting: grows from the camera, says
+  * hello in the Isle font, blurs out to normal size. */
+ data object Hello:IslandState{
+  override val key:String="hello"
   override val priority:Int=0}
 }
 
@@ -150,8 +149,8 @@ data class PrivacyState(val camera:Boolean=false,
 
 /** Flashlight state: on/off plus the strength level where the
  * hardware exposes one (level 1..maxLevel; maxLevel 1 means a
- * plain on/off torch). Kept in the store so the island, the
- * assistant and any settings surface read one truth, updated
+ * plain on/off torch). Kept in the store so the island and any
+ * settings surface read one truth, updated
  * from the platform torch callback as well as our own toggles. */
 data class TorchInfo(val on:Boolean=false,val level:Int=0,
  val maxLevel:Int=1)
@@ -443,9 +442,38 @@ object IslandStore{
   * a duplicate. It returns the moment the user leaves for
   * home/recents/another app. Incoming calls always show. */
  val foregroundPkg=MutableStateFlow<String?>(null)
- @Synchronized fun setForegroundPkg(pkg:String?){
-  if(foregroundPkg.value==pkg)return
-  foregroundPkg.value=pkg;recompute()}
+ @Volatile var accessibilityConnected=false
+ private var lastAccessibilityMs=0L
+ private var pendingFg:String?=null
+ private var pendingFgSet=false
+ private val fgHandler=android.os.Handler(
+  android.os.Looper.getMainLooper())
+ private val applyPendingFg=Runnable{
+  synchronized(this@IslandStore){
+   if(!pendingFgSet)return@Runnable
+   val pkg=pendingFg;pendingFgSet=false;pendingFg=null
+   if(foregroundPkg.value!=pkg){
+    foregroundPkg.value=pkg;recompute()}}}
+ /** One writer, arbitrated (ForegroundArbiter): accessibility
+  * is authoritative while connected, usage is fallback/heal,
+  * and every accepted change settles before suppression
+  * reacts, so one app switch is exactly one morph. */
+ @Synchronized fun setForegroundPkg(pkg:String?,
+  source:ForegroundArbiter.Source=
+   ForegroundArbiter.Source.USAGE){
+  val now=System.currentTimeMillis()
+  if(source==ForegroundArbiter.Source.ACCESSIBILITY)
+   lastAccessibilityMs=now
+  val d=ForegroundArbiter.decide(source,pkg,foregroundPkg.value,
+   accessibilityConnected,lastAccessibilityMs,now,
+   activities.map{pkgOf(it)}.filter{it.isNotBlank()}.toSet())
+  if(!d.accept)return
+  fgHandler.removeCallbacks(applyPendingFg)
+  if(d.settleMs<=0L){pendingFgSet=false
+   if(foregroundPkg.value!=pkg){
+    foregroundPkg.value=pkg;recompute()};return}
+  pendingFg=pkg;pendingFgSet=true
+  fgHandler.postDelayed(applyPendingFg,d.settleMs)}
  private fun pkgOf(s:IslandState):String=when(s){
   is IslandState.Media->s.pkg;is IslandState.Live->s.pkg
   is IslandState.Timer->s.pkg;is IslandState.Call->s.pkg
@@ -547,7 +575,15 @@ object IslandStore{
   primary.value=vis.maxByOrNull{score(it)}
   allActivities.value=sorted
   val shownTransient=transient?.takeIf{!suppressed(it)}
-  state.value=shownTransient?:sorted.firstOrNull()?:IslandState.Idle
+  val nextState=shownTransient?:sorted.firstOrNull()?:IslandState.Idle
+  // Expanded belongs to the activity it was opened on. A
+  // different activity arriving (or returning from its app)
+  // starts compact -- music must never auto-pop expanded --
+  // while the same activity hidden/shown by suppression
+  // keeps its tier in one morph.
+  if(nextState.key!=state.value.key&&shownTransient==null&&
+   !stackShown.value)expanded.value=false
+  state.value=nextState
   secondary.value=if(shownTransient==null)sorted.getOrNull(1) else sorted.firstOrNull()}
  /** Back-swipe dismissed the lock pill for THIS lock session:
   * the normal lockscreen (clock/widgets/Now Bar, no pill) must
@@ -687,9 +723,9 @@ object IslandStore{
   recompute()
   if(state.value.key!=before){expanded.value=false;minimal.value=false}}
  @Synchronized fun hasActivity(key:String)=activities.any{it.key==key}
- /** Peek/alert/Assistant. A peek queues behind an expanded
+ /** Peek/alert/hello. A peek queues behind an expanded
   * card, the stack, or a banner already showing instead of
-  * rendering across it; alerts and the assistant preempt a
+  * rendering across it; alerts preempt a
   * peek (which re-queues at the front). Previous activity
   * returns after the queue drains. */
  @Synchronized fun showTransient(s:IslandState){

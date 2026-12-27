@@ -29,8 +29,10 @@ import com.gentastic.isle.MainActivity
 import com.gentastic.isle.R
 import com.gentastic.isle.data.*
 import com.gentastic.isle.ui.IslandPill
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import android.media.AudioManager
 import kotlin.math.roundToInt
 
@@ -163,8 +165,6 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
  private fun canHost():Boolean=
   IsleAccessibilityService.connected||
    android.provider.Settings.canDrawOverlays(this)
- private var statusView:ComposeView?=null
- private var statusParams:WindowManager.LayoutParams?=null
  private var prefsListener:
   android.content.SharedPreferences.OnSharedPreferenceChangeListener?=null
  private var foregroundReseedDue=true
@@ -498,12 +498,8 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
   catch(e:Exception){
    try{registerReceiver(systemEvents,systemFilter(false))}
    catch(e2:Exception){}}
-  // Status strip follows its preference live, and indicator
-  // toggles repaint it without waiting for its poll tick.
   IslandStore.setPriorityOrder(Prefs(this).priorityOrder)
   prefsListener=Prefs(this).listen{k->
-   if(k==null||k=="statusBar"||k.startsWith("ind"))
-    Handler(Looper.getMainLooper()).post{applyStatusBar()}
    if(k==null||k=="priorityOrder")
     IslandStore.setPriorityOrder(Prefs(this).priorityOrder)}
   val cam=getSystemService(CameraManager::class.java)
@@ -568,61 +564,52 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
   //    locked=true was the island "randomly disappearing"
   //    until the app was opened again.
   lifecycleScope.launch{
-   // Foreground latch (Foreground): poll a short overlapping
-   // window, clear on pause, unknown means no suppression,
-   // and reseed with a long lookback on start, after unlock,
-   // when the latch ages past its TTL, and once a minute as
-   // a self-heal for missed events. The old loop only ever
-   // set the package, so one missed transition latched a
-   // stale app and suppressed its activity indefinitely.
+   // Foreground suppression, arbitrated: accessibility window
+   // events are authoritative while connected (they write
+   // through IslandStore's arbiter directly); this loop is
+   // only the usage-stats fallback/heal, queries run off the
+   // main thread, and a reseed can never clear a known latch
+   // on an empty fold. The old loop overwrote the instant
+   // accessibility value with a stale latch every 350ms on
+   // the main thread -- that fight was the island jumping on
+   // every app switch, and the queries stole morph frames.
    var fg=Foreground.Snapshot(null)
    var since=System.currentTimeMillis()-Foreground.SEED_LOOKBACK_MS
    var lastReseedMs=0L
    while(true){
-    delay(350)
+    delay(if(IsleAccessibilityService.connected)2500 else 600)
     val now=System.currentTimeMillis()
     if(locked){
-     // Nothing is "foreground" over the keyguard: a stale
-     // Clock/Maps package would suppress the lock pill.
      fg=Foreground.Snapshot(null)
-     IslandStore.setForegroundPkg(null)
+     IslandStore.setForegroundPkg(null,
+      ForegroundArbiter.Source.LOCK)
      foregroundReseedDue=true}
-    else{
+    else if(!IsleAccessibilityService.connected){
      val reseedDue=foregroundReseedDue||
-      Foreground.needsReseed(fg,now)||now-lastReseedMs>15_000L
-     if(reseedDue){
-      foregroundReseedDue=false;lastReseedMs=now
-      val lookback=if(Foreground.needsReseed(fg,now))
-       Foreground.RESEED_LOOKBACK_MS
-       else Foreground.SEED_LOOKBACK_MS
-      val seeded=Foreground.reseed(this@IslandService,lookback)
-      // No access / query failure: unknown, no suppression.
-      fg=seeded?:Foreground.Snapshot(null)}
-     else{
-      val polled=Foreground.poll(this@IslandService,fg,since)
-      fg=polled?:Foreground.Snapshot(null)}
-     // Our own surfaces must never count as foreground.
+      Foreground.needsReseed(fg,now)||now-lastReseedMs>60_000L
+     fg=withContext(Dispatchers.IO){
+      if(reseedDue){
+       foregroundReseedDue=false;lastReseedMs=now
+       val lookback=if(Foreground.needsReseed(fg,now))
+        Foreground.RESEED_LOOKBACK_MS
+        else Foreground.SEED_LOOKBACK_MS
+       ForegroundArbiter.heal(fg,
+        Foreground.reseed(this@IslandService,lookback))}
+      else ForegroundArbiter.heal(fg,
+       Foreground.poll(this@IslandService,fg,since))}
      IslandStore.setForegroundPkg(
-      fg.pkg?.takeIf{it!=packageName})}
+      fg.pkg?.takeIf{it!=packageName},
+      ForegroundArbiter.Source.USAGE)}
     since=System.currentTimeMillis()-2_000
-    // Pre-attached in every state, locked included: at the
-    // application layer the window sits behind the keyguard
-    // and is revealed on unlock; at the accessibility layer
-    // it draws over the keyguard as the compact pill. Either
-    // way there is no attach or app-open needed.
     if(view?.parent==null)ensureOverlay()
-    if((Prefs(this@IslandService).statusBar&&statusView?.parent==null)||(locked&&statusView?.parent!=null))applyStatusBar()
     val kg=getSystemService(KeyguardManager::class.java).isKeyguardLocked
     if(!kg&&locked)handback()}}
   media=MediaRepo(this).also{it.start()}
-  updateCutout();applyStatusBar();showOverlay()
+  updateCutout();showOverlay();showHello()
   lifecycleRegistry.currentState=Lifecycle.State.STARTED}
  override fun onConfigurationChanged(c:android.content.res.Configuration){
   super.onConfigurationChanged(c);updateCutout();configTick++
-  // Status strip spans the display: resize it with the new
-  // width/height, island stays above it (no re-add needed
-  // for a layout update, layer order is by add order).
-  applyStatusBar()}
+}
  /** Refresh cutout geometry. A probe that finds nothing (service
   * context insets can lag a rotation) must not overwrite a good
   * path-derived centre with the status-bar fallback, or the
@@ -878,17 +865,16 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     // mirroring the renderer exactly keeps the gate rect
     // and window on the visual shell.
     s.headingText.isNotBlank()||s.etaText.isNotBlank()||
-     s.routeProgress>=0->Pair(maxW,128f)
+     s.routeProgress>=0->Pair(maxW,140f)
     s.progress>=0->Pair(maxW,140f)
     s.text.isBlank()->Pair(maxW,96f)
     else->Pair(maxW,124f)}
    is IslandState.Call->
     if(s.incoming||expanded)Pair(maxW,108f)
     else Pair(compactW,compactH)
-   is IslandState.Assistant->Pair(maxW,
-    if(s.response.isNotBlank())200f else 150f)
+   is IslandState.Hello->Pair(minOf(300f,maxW),104f)
    is IslandState.Peek->Pair(maxW,when{
-    !expanded->76f
+    !expanded->84f
     s.actions.isNotEmpty()->140f
     s.text.isBlank()->96f
     else->116f})
@@ -900,9 +886,13 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
    // banner size around an idle shell.
    is IslandState.Alert->when{
     !alertAllowed(s,prefs)->Pair(idleW,idleH)
-    s.label=="Charging"->Pair(320f,compactH)
+    s.label=="Charging"||s.label=="Silent"||
+     s.label=="Vibrate"->Pair(
+      IslandGeom.systemPillWidthDp("silent",maxW+22f),compactH)
+    s.label=="Ring"->Pair(
+      IslandGeom.systemPillWidthDp("ring",maxW+22f),compactH)
     s.kind=="flashlight"&&expanded->Pair(maxW,156f)
-    else->Pair(maxW,76f)}
+    else->Pair(maxW,84f)}
    is IslandState.Recording->if(expanded)Pair(maxW,100f) else Pair(compactW,compactH)
    is IslandState.Locked->Pair(compactW,compactH)
    is IslandState.TimerPicker->Pair(maxW,140f)
@@ -925,9 +915,6 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
      val x=ev.x.toInt();val y=ev.y.toInt()
      gestureOnIsland=touchOnIsland(x,y);gestureTracked=true
      downAtMs=ev.eventTime;downX=ev.x;downY=ev.y
-     val host=if(IsleAccessibilityService.connected)"accessibility" else "overlay"
-     Prefs(this@IslandService).touchDiagnostic=
-      "down x=$x y=$y onIsland=$gestureOnIsland host=$host locked=$locked expanded=${IslandStore.expanded.value} state=${IslandStore.state.value.key}"
      if(!gestureOnIsland){IslandStore.collapseExpanded();return true}}
     MotionEvent.ACTION_MOVE->if(gestureTracked&&!gestureOnIsland)return true}
    val handled=super.dispatchTouchEvent(ev)
@@ -1016,7 +1003,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     val displayWidthPxNow=getSystemService(WindowManager::class.java)
      .maximumWindowMetrics.bounds.width()
     val screenWDp=displayWidthPxNow/densityNow
-    val maxW=minOf(371f,(screenWDp-45f).coerceAtLeast(240f))
+    val maxW=IslandGeom.expandedWidthDp(screenWDp)
     val s by IslandStore.state.collectAsState()
     val expanded by IslandStore.expanded.collectAsState()
     val minimal by IslandStore.minimal.collectAsState()
@@ -1031,8 +1018,8 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     DisposableEffect(prefs){
      val l=prefs.listen{k->
       if(k==null||k.startsWith("calib")||k=="idleMode"||
-       k=="glassBlur"||k=="opening"||k.startsWith("ind")||
-       k=="hairline"||k=="statusBar"||k=="swallowOutsideTap")prefTick++}
+       k=="opening"||k.startsWith("ind")||
+       k=="hairline"||k=="swallowOutsideTap")prefTick++}
      onDispose{prefs.unlisten(l)}}
     @Suppress("UNUSED_EXPRESSION") prefTick
     val key=cut?.let{"_${it.displayId}_${it.rotation}"}?: ""
@@ -1080,9 +1067,10 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
      (shownState is IslandState.Media||
       shownState is IslandState.Timer)
     val big=effExpanded||shownState is IslandState.TimerPicker||shownState is IslandState.Peek||
-     shownState is IslandState.Assistant||
+     shownState is IslandState.Hello||
      (shownState as? IslandState.Alert)?.let{
-      it.label!="Charging"&&alertAllowed(it,prefs)}==true||
+      it.label !in listOf("Charging","Silent","Vibrate","Ring")&&
+       alertAllowed(it,prefs)}==true||
      (shownState as? IslandState.Call)?.incoming==true
     val (presetW,presetH0)=presetDp(shownState,effExpanded,
      effMinimal,prefs,holeW,holeH,scaleX,scaleY,maxW,privacyActive)
@@ -1163,263 +1151,16 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
        densityNow)}}
     Box(Modifier.fillMaxSize(),contentAlignment=Alignment.TopCenter){
      IslandPill(shownState,prefs.idleMode,holeW,holeH,scaleX,scaleY,maxW,prefs.calibShape,
-      prefs.glassBlur,anchor,centerY,screenWDp)}
+      anchor,centerY,screenWDp)}
     LaunchedEffect(s){if(s is IslandState.Idle)media?.refresh()}}}
   if(canHost())
    try{wm.addView(view,params);attached=true}catch(e:Exception){attached=false}}
- /** Status-bar replacement strip (Prefs.statusBar): a
-  * separate non-touchable window across the top strip --
-  * clock left, system indicators right -- with the island
-  * window layered above it.
-  *
-  * Honest limits: no app can hide or replace the real
-  * status bar. This strip draws OVER it, opaque black, so
-  * the real clock/icons are covered rather than removed.
-  * At the application-overlay layer the real status bar
-  * still draws above the strip (the strip is then mostly
-  * hidden and the island remains the visible part); the
-  * replacement only truly covers the bar at the
-  * accessibility layer. Fullscreen apps, the shade and
-  * the lockscreen keep their own system surfaces: at the
-  * accessibility layer the strip draws over those too,
-  * which is the point of the feature, but it cannot react
-  * to per-app status-bar styling (light/dark icons) --
-  * it is always the black strip. Signal strength is the
-  * network-capabilities estimate where the platform
-  * reports one; there is no carrier name, no notification
-  * icons, and no exact radio state without permissions
-  * this app does not ask for.
-  *
-  * Layer order is add order within a window type, so the
-  * strip is added first and the island re-added after it
-  * whenever the strip (re)appears. */
- private fun statusBarHeightPx():Int{
-  val density=resources.displayMetrics.density
-  val id=resources.getIdentifier(
-   "status_bar_height","dimen","android")
-  val platform=if(id>0)resources.getDimensionPixelSize(id)
-   else (24f*density).roundToInt()
-  val cutout=CutoutStore.info.value
-  val lens=(cutout?.let{it.centerYDp*2f}?:0f)*density
-  return platform}
- private fun applyStatusBar(){
-  val prefs=Prefs(this)
-  if(!prefs.statusBar||!canHost()||locked){
-   statusView?.let{v->
-    if(v.parent!=null)try{hostWm().removeView(v)}
-     catch(e:Exception){}
-    try{v.disposeComposition()}catch(e:Exception){}}
-   statusView=null;statusParams=null;return}
-  val wm=hostWm()
-  val width=wm.maximumWindowMetrics.bounds.width()
-  val height=statusBarHeightPx()
-  val existing=statusView;val existingParams=statusParams
-  if(existing!=null&&existingParams!=null){
-   if(existing.parent==null){
-    try{wm.addView(existing,existingParams);raiseIsland()}
-    catch(e:Exception){}}
-   else if(existingParams.width!=width||
-    existingParams.height!=height||
-    existingParams.type!=windowType()){
-    existingParams.width=width;existingParams.height=height
-    existingParams.type=windowType()
-    try{wm.updateViewLayout(existing,existingParams)}
-    catch(e:Exception){}}
-   return}
-  val params=WindowManager.LayoutParams(width,height,
-   windowType(),
-   WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-   PixelFormat.TRANSLUCENT).apply{
-    gravity=Gravity.TOP or Gravity.LEFT;x=0;y=0;alpha=1f
-    dimAmount=0f;setBlurBehindRadius(0);windowAnimations=0
-    if(Build.VERSION.SDK_INT>=30)layoutInDisplayCutoutMode=
-     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS}
-  statusParams=params
-  statusView=ComposeView(hostContext()).apply{
-   setViewTreeLifecycleOwner(this@IslandService)
-   setViewTreeViewModelStoreOwner(this@IslandService)
-   setViewTreeSavedStateRegistryOwner(this@IslandService)
-   setContent{StatusStrip()}}
-  try{wm.addView(statusView,params);raiseIsland()}
-  catch(e:Exception){statusView=null;statusParams=null}}
- /** Re-add the island window so it layers above the status
-  * strip. Same view and params; only the add order (and
-  * therefore the z-order) changes. */
- private fun raiseIsland(){
-  val v=view?:return;val p=overlayParams?:return
-  if(v.parent==null)return
-  try{hostWm().removeView(v);hostWm().addView(v,p);attached=true}
-  catch(e:Exception){attached=false}}
- private data class StripState(val clock:String="",
-  val batteryPct:Int=-1,val charging:Boolean=false,
-  val wifiOn:Boolean=false,val wifiLevel:Int=-1,
-  val signalLevel:Int=-1,val airplane:Boolean=false,
-  val bluetoothOn:Boolean=false,val dnd:Boolean=false,
-  val silent:Boolean=false)
- private fun readStripState():StripState{
-  val prefs=Prefs(this)
-  val cal=java.util.Calendar.getInstance()
-  val is24=android.text.format.DateFormat.is24HourFormat(this)
-  val clock=java.text.SimpleDateFormat(
-   if(is24)"HH:mm" else "h:mm",java.util.Locale.getDefault())
-   .format(cal.time)
-  var pct=-1;var charging=false
-  try{registerReceiver(null,
-    IntentFilter(Intent.ACTION_BATTERY_CHANGED))?.let{b->
-    val level=b.getIntExtra(BatteryManager.EXTRA_LEVEL,-1)
-    val scale=b.getIntExtra(BatteryManager.EXTRA_SCALE,100)
-    if(level>=0&&scale>0)pct=level*100/scale
-    charging=b.getIntExtra(BatteryManager.EXTRA_PLUGGED,0)!=0}}
-  catch(e:Exception){}
-  var wifiOn=false;var wifiLevel=-1
-  try{val wifi=getSystemService(
-    android.net.wifi.WifiManager::class.java)
-   wifiOn=wifi?.isWifiEnabled==true
-   @Suppress("DEPRECATION")
-   val rssi=wifi?.connectionInfo?.rssi?:-127
-   if(wifiOn&&rssi>-127)wifiLevel=
-    android.net.wifi.WifiManager.calculateSignalLevel(rssi,4)}
-  catch(e:Exception){}
-  var signal=-1
-  try{val cm=getSystemService(
-    android.net.ConnectivityManager::class.java)
-   val caps=cm?.allNetworks?.firstNotNullOfOrNull{net->
-    cm.getNetworkCapabilities(net)?.takeIf{it.hasTransport(
-     android.net.NetworkCapabilities.TRANSPORT_CELLULAR)}}
-   if(caps!=null){
-    val dbm=caps.signalStrength
-    if(dbm!=Int.MIN_VALUE)signal=when{
-     dbm>=-85->4;dbm>=-95->3;dbm>=-105->2;dbm>=-115->1
-     else->0}}}
-  catch(e:Exception){}
-  fun global(key:String)=try{
-   android.provider.Settings.Global.getInt(
-    contentResolver,key,0)!=0}catch(e:Exception){false}
-  return StripState(clock,
-   if(prefs.indBattery)pct else -1,charging,
-   prefs.indWifi&&wifiOn,wifiLevel,signal,
-   prefs.indAirplane&&global(
-    android.provider.Settings.Global.AIRPLANE_MODE_ON),
-   prefs.indBluetooth&&global("bluetooth_on"),
-   prefs.indDnd&&getSystemService(NotificationManager::class.java)
-    .currentInterruptionFilter!=
-    NotificationManager.INTERRUPTION_FILTER_ALL,
-   prefs.indSilent&&getSystemService(AudioManager::class.java)
-    .ringerMode!=AudioManager.RINGER_MODE_NORMAL)}
- /** The strip itself: black ground, clock left, indicators
-  * right, centre left clear for the island shell. Polls on
-  * a slow tick; the clock only changes on the minute and
-  * the radios have no single callback covering all of
-  * them, so a five-second read of cheap platform state is
-  * the honest simple route. */
- @Composable private fun StatusStrip(){
-  var strip by remember{mutableStateOf(readStripState())}
-  LaunchedEffect(Unit){while(true){
-   delay(1000);strip=readStripState()}}
-  Row(Modifier.fillMaxSize().background(Color.Black)
-   .padding(horizontal=18.dp),
-   verticalAlignment=Alignment.CenterVertically){
-   Text(strip.clock,color=Color.White,fontSize=14.sp,
-    fontWeight=FontWeight.SemiBold)
-   Spacer(Modifier.weight(1f))
-   if(strip.airplane)StripGlyph("airplane")
-   if(strip.dnd)StripGlyph("dnd")
-   if(strip.silent)StripGlyph("silent")
-   if(strip.bluetoothOn)StripGlyph("bluetooth")
-   if(strip.signalLevel>=0&&!strip.airplane)
-    StripBars(strip.signalLevel)
-   if(strip.wifiOn)StripWifi(strip.wifiLevel)
-   if(strip.batteryPct>=0){
-    Text("${strip.batteryPct}%",color=Color.White,
-     fontSize=12.sp,fontWeight=FontWeight.Medium)
-    Spacer(Modifier.width(4.dp))
-    StripBattery(strip.batteryPct,strip.charging)}}}
- @Composable private fun StripBars(level:Int){
-  Canvas(Modifier.size(width=18.dp,height=12.dp)
-   .padding(horizontal=2.dp)){
-   val bw=size.width/5f
-   for(i in 0 until 4){
-    val h=size.height*(0.35f+0.65f*i/3f)
-    drawRect(
-     if(i<level)Color.White else Color.White.copy(alpha=0.3f),
-     Offset(i*bw*1.25f,size.height-h),Size(bw,h))}}}
- @Composable private fun StripWifi(level:Int){
-  Canvas(Modifier.size(width=18.dp,height=12.dp)
-   .padding(horizontal=2.dp)){
-   val cx=size.width/2f;val cy=size.height*0.95f
-   for(i in 0 until 3){
-    val r=size.height*(0.35f+0.3f*i)
-    drawArc(
-     if(level<0||i<((level+1)*3+3)/4)Color.White
-     else Color.White.copy(alpha=0.3f),
-     startAngle=-140f,sweepAngle=100f,useCenter=false,
-     topLeft=Offset(cx-r,cy-r),size=Size(r*2,r*2),
-     style=Stroke(width=1.6f,cap=StrokeCap.Round))}
-   drawCircle(Color.White,1.6f,Offset(cx,cy))}}
- @Composable private fun StripBattery(pct:Int,charging:Boolean){
-  Canvas(Modifier.size(width=26.dp,height=12.dp)){
-   val bodyW=size.width-3f
-   drawRoundRect(Color.White.copy(alpha=0.5f),
-    Offset(0f,0f),Size(bodyW,size.height),
-    androidx.compose.ui.geometry.CornerRadius(3f,3f),
-    style=Stroke(1f))
-   drawRect(Color.White.copy(alpha=0.5f),
-    Offset(bodyW+1f,size.height*0.3f),Size(2f,size.height*0.4f))
-   val fill=(bodyW-3f)*pct.coerceIn(0,100)/100f
-   if(fill>0f)drawRoundRect(
-    if(charging)Color(0xFF30D158)
-    else if(pct<=20)Color(0xFFFF453A) else Color.White,
-    Offset(1.5f,1.5f),Size(fill,size.height-3f),
-    androidx.compose.ui.geometry.CornerRadius(2f,2f))}}
- @Composable private fun StripGlyph(kind:String){
-  // Small drawn marks, no icon font: airplane, moon (focus),
-  // bell-off (silent), bluetooth rune.
-  Canvas(Modifier.size(14.dp).padding(horizontal=2.dp)){
-   val w=size.width;val h=size.height
-   when(kind){
-    "dnd"->drawArc(Color.White,startAngle=60f,sweepAngle=240f,
-     useCenter=false,topLeft=Offset(w*0.15f,h*0.1f),
-     size=Size(w*0.7f,h*0.8f),
-     style=Stroke(width=1.8f,cap=StrokeCap.Round))
-    "bluetooth"->{
-     drawLine(Color.White,Offset(w*0.35f,h*0.15f),
-      Offset(w*0.7f,h*0.38f),strokeWidth=1.6f,cap=StrokeCap.Round)
-     drawLine(Color.White,Offset(w*0.7f,h*0.38f),
-      Offset(w*0.35f,h*0.62f),strokeWidth=1.6f,cap=StrokeCap.Round)
-     drawLine(Color.White,Offset(w*0.35f,h*0.62f),
-      Offset(w*0.7f,h*0.85f),strokeWidth=1.6f,cap=StrokeCap.Round)
-     drawLine(Color.White,Offset(w*0.5f,h*0.05f),
-      Offset(w*0.5f,h*0.95f),strokeWidth=1.6f,cap=StrokeCap.Round)}
-    "airplane"->{
-     drawLine(Color.White,Offset(w*0.1f,h*0.85f),
-      Offset(w*0.9f,h*0.15f),strokeWidth=2f,cap=StrokeCap.Round)
-     drawLine(Color.White,Offset(w*0.45f,h*0.55f),
-      Offset(w*0.2f,h*0.35f),strokeWidth=2f,cap=StrokeCap.Round)
-     drawLine(Color.White,Offset(w*0.65f,h*0.4f),
-      Offset(w*0.85f,h*0.65f),strokeWidth=2f,cap=StrokeCap.Round)}
-    else->{ // silent: bell with a slash
-     drawArc(Color.White,startAngle=180f,sweepAngle=180f,
-      useCenter=false,topLeft=Offset(w*0.2f,h*0.15f),
-      size=Size(w*0.6f,h*0.7f),
-      style=Stroke(width=1.8f,cap=StrokeCap.Round))
-     drawLine(Color.White,Offset(w*0.15f,h*0.85f),
-      Offset(w*0.85f,h*0.15f),strokeWidth=1.8f,
-      cap=StrokeCap.Round)}}}
-  Spacer(Modifier.width(2.dp))}
  /** Hosting layer changed (accessibility service connected
   * or disconnected): tear both windows down and rebuild at
   * the layer that now applies, status strip first, island
   * above it. Island state is in the shared store, so the
   * rebuild loses nothing but the composition. */
  private fun rebuildHosting(){
-  statusView?.let{v->
-   if(v.parent!=null)try{hostWm().removeView(v)}
-    catch(e:Exception){}
-   try{v.disposeComposition()}catch(e:Exception){}}
-  statusView=null;statusParams=null
   view?.let{v->
    if(v.parent!=null)try{hostWm().removeView(v)}
     catch(e:Exception){}
@@ -1429,7 +1170,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
   touchRects=null;touchUnion=null
   updateCutout()
   if(locked)launchLockPill()
-  applyStatusBar();showOverlay()}
+  showOverlay()}
  /** Re-attach the overlay if it never attached (permission granted
   * after first start -- v0.5 silently stayed invisible) or detached
   * under the keyguard. Parent check catches system-removed views
@@ -1437,6 +1178,14 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
  private fun ensureOverlay(){
   if(view?.parent==null)attached=false
   if(!attached)showOverlay()}
+ /** Start/restart greeting: blur-in from nothing, grow from
+  * the camera, "hello" in the Isle font, blur out to normal.
+  * Both first start and every restart run it. */
+ private fun showHello(){
+  if(locked)return
+  IslandStore.showTransient(IslandState.Hello)
+  Handler(Looper.getMainLooper()).postDelayed(
+   {IslandStore.dismissTransient(IslandState.Hello)},2400)}
  /** Real restart (Settings > Restart Island): tear the overlay
   * window + composition down completely and rebuild it fresh.
   * The old button only called startForegroundService on the
@@ -1457,11 +1206,8 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
   updateCutout()
   // Island re-added after the status strip, so it stays on
   // the top layer of the two.
-  media?.refresh();applyStatusBar();showOverlay()
-  val alert=IslandState.Alert("Island restarted")
-  IslandStore.showTransient(alert)
-  Handler(Looper.getMainLooper()).postDelayed(
-   {IslandStore.dismissTransient(alert)},1800)}
+  media?.refresh();showOverlay()
+  showHello()}
  // Re-start (app launch / boot / listener connect):
  // recover the overlay and refresh media (sessions go stale while
  // the service sits idle/locked). ACTION_RESTART = full rebuild.
@@ -1485,14 +1231,12 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
    // is locked and the layer was just lost, the lock pill
    // activity takes over again (rebuildHosting relaunches).
    rebuildHosting();media?.refresh()}
-  else{ensureOverlay();applyStatusBar();media?.refresh()}
+  else{ensureOverlay();media?.refresh()}
   return START_STICKY}
  override fun onDestroy(){running=false;attached=false;cancelLockLive()
   viewModelStore.clear()
   prefsListener?.let{try{Prefs(this).unlisten(it)}catch(e:Exception){}}
   prefsListener=null
-  statusView?.let{try{hostWm().removeView(it)}catch(e:Exception){}}
-  statusView=null;statusParams=null
   view?.let{try{hostWm().removeView(it)}catch(e:Exception){}}
   media?.stop();media=null
   torchCb?.let{try{getSystemService(CameraManager::class.java)

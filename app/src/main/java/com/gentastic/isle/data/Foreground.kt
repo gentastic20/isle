@@ -122,3 +122,44 @@ object Foreground {
  fun current(c: Context, sinceMs: Long): String? =
   poll(c,Snapshot(null),sinceMs)?.pkg
 }
+
+/** Single arbiter for foreground writes. Accessibility window
+ * events are authoritative while that service is connected;
+ * usage-stats is fallback/heal only and must never overwrite a
+ * fresher accessibility value (the two-writer fight was the
+ * island jumping on every app switch). A change must also
+ * settle before suppression reacts: hide fast, show slower,
+ * transient packages (launcher/recents/keyboard/permission/
+ * installer/systemui) settle longest. Pure decision logic so
+ * switch timelines are unit-testable. */
+object ForegroundArbiter{
+ enum class Source{ACCESSIBILITY,USAGE,LOCK}
+ data class Decision(val accept:Boolean,val settleMs:Long)
+ private val transientHints=listOf("launcher","recents","inputmethod",
+  "keyboard","permissioncontroller","packageinstaller","systemui",
+  "settings.intelligence")
+ fun isTransient(pkg:String?):Boolean{
+  if(pkg.isNullOrBlank())return false
+  val p=pkg.lowercase();return transientHints.any{p.contains(it)}}
+ fun decide(source:Source,pkg:String?,current:String?,
+  accessibilityConnected:Boolean,lastAccessibilityMs:Long,
+  nowMs:Long,activityPkgs:Set<String>):Decision{
+  if(source==Source.LOCK)return Decision(true,0L)
+  if(pkg==current)return Decision(false,0L)
+  // Usage never fights a connected accessibility service; it
+  // may only heal a latch accessibility has not touched for
+  // a full minute (missed event / service wedged).
+  if(source==Source.USAGE&&accessibilityConnected&&
+   nowMs-lastAccessibilityMs<60_000L)return Decision(false,0L)
+  val settle=when{
+   isTransient(pkg)->420L
+   pkg!=null&&pkg in activityPkgs->120L // entering its app: hide fast
+   else->320L} // leaving: show a touch slower, like a scene change
+  return Decision(true,settle)}
+ /** Reseed heal rule: an empty/pause-only fold is "no
+  * information", never a reason to clear a known latch. */
+ fun heal(current:Foreground.Snapshot,
+  seeded:Foreground.Snapshot?):Foreground.Snapshot{
+  if(seeded==null)return current
+  if(seeded.pkg==null&&current.pkg!=null)return current
+  return seeded}}

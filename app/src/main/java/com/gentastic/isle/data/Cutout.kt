@@ -57,7 +57,7 @@ object IslandGeom{
   * fully covered. Idle and compact share this height, so the
   * shell centre stays on the lens centre in both. */
  fun pillHeightDp(holeHDp:Float,scaleY:Float):Float=
-  maxOf(37f*scaleY,minOf(holeHDp+12f,52f)*scaleY).coerceAtLeast(2f)
+  maxOf(36.7f*scaleY,minOf(holeHDp+12f,52f)*scaleY).coerceAtLeast(2f)
  /** Idle shell size. Fit-camera hugs the cutout plus a few dp of
   * padding per side (capsule shape wider); dynamic keeps the
   * wide capsule but never narrower than the cutout plus room.
@@ -77,11 +77,22 @@ object IslandGeom{
    var w=(if(shape=="capsule")holeWDp+26f else d+2f)*scaleX
    if(privacy)w=maxOf(w,holeWDp+44f)
    return Pair(w,(holeHDp+2f)*scaleY)}
-  var w=124f*scaleX
+  var w=115f*scaleX
   if(privacy)w=maxOf(w,holeWDp+48f)
   return Pair(w,pillHeightDp(holeHDp,scaleY))}
- fun compactWidthDp(holeWDp:Float,scaleX:Float):Float=
-  maxOf(178f,maxOf(164f*scaleX,(holeWDp+72f)*scaleX))
+ // Compact is 230pt on a 393pt phone (0.585 of screen width),
+ // scaled to this display and never below the timer-readable
+ // 178dp floor. Screen width defaults to the 360dp class.
+ fun compactWidthDp(holeWDp:Float,scaleX:Float,
+  screenWDp:Float=360f):Float=
+  maxOf(178f,maxOf(0.585f*screenWDp*scaleX,(holeWDp+72f)*scaleX))
+ // System pills, measured: charging/silent 265pt, ring 200pt
+ // on a 393pt phone, scaled the same way.
+ fun systemPillWidthDp(kind:String,screenWDp:Float=360f):Float=
+  (if(kind=="ring")0.509f else 0.674f)*screenWDp
+ // Expanded/banner: screen width minus 22, radius 44.
+ fun expandedWidthDp(screenWDp:Float):Float=
+  (screenWDp-22f).coerceIn(240f,408f)
  // Detached bubble is a CIRCLE: width always equals the shell
  // height it sits beside (pillHeightDp), never a 62dp oval for
  // timers or a 37dp-wide/49dp-tall oval for media.
