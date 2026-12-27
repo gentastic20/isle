@@ -1245,7 +1245,7 @@ private fun navInfo(s:IslandState.Live):NavInfo{
    Box(Modifier.align(Alignment.CenterEnd).size(48.dp).clip(CircleShape)
     .clickable(interactionSource=remember{MutableInteractionSource()},
      indication=null,enabled=interactive){
-     try{ctx.startActivity(Intent(Settings.Panel.ACTION_MEDIA_OUTPUT)
+     try{ctx.startActivity(Intent("android.settings.panel.action.MEDIA_OUTPUT")
       .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))}
      catch(e:Exception){try{
       val launch=ctx.packageManager.getLaunchIntentForPackage(s.pkg)

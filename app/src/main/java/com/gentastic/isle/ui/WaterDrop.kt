@@ -227,7 +227,7 @@ internal fun DropletNeck(
         // joins, then the fill, then a very thin hairline along
         // the two concave waists so the boundary stays readable
         // mid-split without a seam across either body.
-        withTransform({ translate(0f, 2.5.dp.toPx()) }) {
+        withTransform({ translate(0f, 2.5f * density) }) {
             drawPath(path, Color.Black.copy(alpha = 0.16f))
         }
         drawPath(path, Color.Black)
@@ -239,7 +239,7 @@ internal fun DropletNeck(
         }
         drawPath(
             hairline, Color.White.copy(alpha = 0.13f),
-            style = Stroke(width = max(1f, 0.5.dp.toPx())),
+            style = Stroke(width = max(1f, 0.5f * density)),
         )
         // Round the roots into both bodies so no corner shows
         // where the bridge meets either cap.
