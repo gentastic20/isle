@@ -863,7 +863,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
   val (w,h)=when(s){
    is IslandState.Idle->Pair(idleW,idleH)
    is IslandState.Media->when{
-    expanded->Pair(maxW,196f)
+    expanded->Pair(maxW,204f)
     minimal->Pair(idleW,idleH)
     else->Pair(compactW,compactH)}
    is IslandState.Timer->when{
@@ -1133,12 +1133,12 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     // IslandPill's shownExpanded/shownMinimal exactly, so a stale
     // expanded flag on a non-expandable state can't inflate the
     // window. Secondary bubble room only beside a compact primary.
-    val effExpanded=(expanded||stackShown)&&
+    val effExpanded=stackShown||(expanded&&
      (shownState is IslandState.Media||
      shownState is IslandState.Peek||shownState is IslandState.Timer||
      shownState is IslandState.Live||shownState is IslandState.Call||
      shownState is IslandState.Recording||shownState is IslandState.TimerPicker||
-     (shownState as? IslandState.Alert)?.kind=="flashlight")
+     (shownState as? IslandState.Alert)?.kind=="flashlight"))
     val effMinimal=!locked&&minimal&&!effExpanded&&
      (shownState is IslandState.Media||
       shownState is IslandState.Timer)

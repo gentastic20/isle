@@ -153,7 +153,7 @@ class MainActivity:ComponentActivity(){
   fun clearDemo(){IslandStore.dismissTransient();IslandStore.clearFocus()
    IslandStore.removeActivity("media");IslandStore.removeActivity("timer")
    IslandStore.removeActivity("live")
-   IslandStore.removeActivity("call:$packageName");IslandStore.removeActivity("recording");IslandStore.removeActivity("voice-recording");IslandStore.removeActivity("Alert");IslandStore.stackShown.value=false
+   IslandStore.removeActivity("call:$packageName");IslandStore.removeActivity("recording");IslandStore.removeActivity("voice-recording");IslandStore.removeActivity("locked");IslandStore.removeActivity("Alert");IslandStore.stackShown.value=false
    IslandStore.expanded.value=false;IslandStore.minimal.value=false}
   if(i.getStringExtra("demo")=="onboarding"){clearDemo();showOnboarding=true;return}
   val state:IslandState=when(i.getStringExtra("demo")?.lowercase()){

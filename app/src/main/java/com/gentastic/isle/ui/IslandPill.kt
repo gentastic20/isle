@@ -304,7 +304,7 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
   return when(s){
    is IslandState.Idle->Pair(idleW,idleH)
    is IslandState.Media->when{
-    exp->Pair(expandedW,196.dp)
+    exp->Pair(expandedW,204.dp)
     min->Pair(idleW,idleH)
     else->Pair(compactW,pillH)}
    is IslandState.Timer->when{
@@ -1053,7 +1053,7 @@ private fun presenceAlpha(dip:Float)=1f
   (state is IslandState.Alert&&state.label!="Charging")||
   (state as? IslandState.Call)?.incoming==true||(state is IslandState.Call&&expanded)
  val padH=when{minimal->0.dp;bigLayer->18.dp;else->14.dp}
- val padV=when{minimal->0.dp;state is IslandState.Peek->6.dp;bigLayer->12.dp;else->4.dp}
+ val padV=when{minimal->0.dp;state is IslandState.Peek->10.dp;bigLayer->16.dp;else->4.dp}
  // Content measured ONCE at its final size, top-anchored and
  // clipped by the springing shell (Apple: content resolves,
  // shell reveals it). Measuring at the animated shell size
@@ -1447,7 +1447,7 @@ private fun presenceAlpha(dip:Float)=1f
     Row(Modifier.fillMaxSize()
      .offset{IntOffset(offsetX.roundToInt(),0)}
      .clip(RoundedCornerShape(24.dp))
-     .background(Color(0xFF1C1C1E))
+     .background(Color(0xFF161618))
      .pointerInput(a.key){detectHorizontalDragGestures(
        onHorizontalDrag={change,drag->
         change.consume()
@@ -2298,11 +2298,11 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
     .padding(horizontal=18.dp,vertical=8.dp)){
     Text(if(on)"On" else "Off",color=Color.White,fontSize=14.sp,
      fontWeight=FontWeight.SemiBold,maxLines=1,softWrap=false)}}
-  Spacer(Modifier.height(14.dp))
+  Spacer(Modifier.height(8.dp))
   var barW by remember{mutableFloatStateOf(1f)}
   fun levelAt(x:Float)=
    (1+(x/barW).coerceIn(0f,0.999f)*5).toInt().coerceIn(1,5)
-  Box(Modifier.fillMaxWidth().height(40.dp)
+  Box(Modifier.fillMaxWidth().height(36.dp)
    .onSizeChanged{barW=it.width.toFloat().coerceAtLeast(1f)}
    .pointerInput(interactive){if(interactive)
     detectTapGestures{off:Offset->applySegment(levelAt(off.x))}}
