@@ -740,7 +740,7 @@ class MainActivity:ComponentActivity(){
    IosRow(IosIconKind.Clock,Ios.Orange,"Timer Picker",
     "Scrub the ruler in the island to start a timer",chevron=true){
     IslandService.start(this@MainActivity)
-    IslandStore.showTransient(IslandState.TimerPicker(900))}
+    IslandStore.showTransient(IslandState.TimerPicker(900))}}
   if(showAppearance)IosGroup(header="Appearance",
    footer="Fit Camera hugs your camera hole; Dynamic Island is the full-size pill."){
    Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
