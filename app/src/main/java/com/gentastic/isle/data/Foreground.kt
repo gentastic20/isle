@@ -152,9 +152,12 @@ object ForegroundArbiter{
   if(source==Source.USAGE&&accessibilityConnected&&
    nowMs-lastAccessibilityMs<60_000L)return Decision(false,0L)
   val settle=when{
-   isTransient(pkg)->420L
-   pkg!=null&&pkg in activityPkgs->120L // entering its app: hide fast
-   else->320L} // leaving: show a touch slower, like a scene change
+   // Short settles: long ones swallowed rapid switches whole,
+   // then the island teleported to the final state with no
+   // morph in between -- read as jumping on the device.
+   isTransient(pkg)->240L
+   pkg!=null&&pkg in activityPkgs->60L // entering its app: hide fast
+   else->170L} // leaving: show a touch slower, like a scene change
   return Decision(true,settle)}
  /** Reseed heal rule: an empty/pause-only fold is "no
   * information", never a reason to clear a known latch. */

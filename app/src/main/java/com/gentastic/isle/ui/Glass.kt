@@ -419,7 +419,7 @@ fun ScrollEdgeBlur(
     intensity: () -> Float,
 ) {
     val density = LocalDensity.current
-    val strongPx = with(density) { 17.dp.toPx() }
+    val strongPx = with(density) { 10.dp.toPx() }
     val weakPx = with(density) { 7.dp.toPx() }
     fun maskBrush(edgeFrac: Float, i: Float): Brush {
         // Eased ramp: near-full at the edge, dissolving by
@@ -471,7 +471,7 @@ fun ScrollEdgeBlur(
         )
     }
     Box(modifier) {
-        Pass(strongPx, 0.85f)
+        Pass(strongPx, 0.62f)
         // Tint rides the full ramp for chrome legibility.
         Box(Modifier.matchParentSize().drawWithContent {
             val i = intensity().coerceIn(0f, 1f)

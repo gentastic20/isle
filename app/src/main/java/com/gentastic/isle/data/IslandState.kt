@@ -133,6 +133,19 @@ sealed interface IslandState{
  data class TimerPicker(val seconds:Int=300):IslandState{
   override val key:String="timerpicker"
   override val priority:Int=0}
+ /** Timer finished / alarm ringing: auto-expanded focus state.
+  * Takes the island over everything except an incoming call,
+  * stays expanded until stopped/snoozed/dismissed at the source,
+  * and never collapses on an outside tap. */
+ data class Ringing(val label:String="Timer",val pkg:String="",
+  val stopAction:PendingIntent?=null,
+  val snoozeAction:PendingIntent?=null,
+  val openIntent:PendingIntent?=null,
+  val alarm:Boolean=false,
+  val timeText:String=""):IslandState{
+  override val key:String="ringing"
+  override val priority:Int=98
+  override val category:String="timer"}
  /** Start/restart greeting: grows from the camera, says
   * hello in the Isle font, blurs out to normal size. */
  data object Hello:IslandState{
@@ -283,8 +296,8 @@ object TouchGate{
   pillHPx:Int,topPx:Int,bubbleWPx:Int?,bubbleGapPx:Int,
   bubbleHitPadPx:Int,privacyOutside:Boolean,
   privacyCirclePx:Int,privacyOffsetPx:Int,
-  padPx:Int):Rects{
-  val centreX=frameWidthPx/2
+  padPx:Int,centreOffsetPx:Int=0):Rects{
+  val centreX=frameWidthPx/2+centreOffsetPx
   val shellLeft=centreX-shellWPx/2
   val shellTop=topPx+if(shellHPx<=pillHPx+4)
    (pillHPx-shellHPx)/2 else 0
@@ -479,13 +492,15 @@ object IslandStore{
  private fun pkgOf(s:IslandState):String=when(s){
   is IslandState.Media->s.pkg;is IslandState.Live->s.pkg
   is IslandState.Timer->s.pkg;is IslandState.Call->s.pkg
-  is IslandState.Recording->s.pkg;is IslandState.Peek->s.pkg;else->""}
+  is IslandState.Recording->s.pkg;is IslandState.Peek->s.pkg
+  is IslandState.Ringing->s.pkg;else->""}
  private fun suppressed(s:IslandState):Boolean{
   val fg=foregroundPkg.value?:return false
   if(fg.isBlank()||pkgOf(s)!=fg)return false
   // Incoming call is the one thing that must break through
   // its own app; everything else waits until the app leaves.
-  return !(s is IslandState.Call&&s.incoming)}
+  return !(s is IslandState.Call&&s.incoming)&&
+   s !is IslandState.Ringing}
  /** Live privacy-indicator state; see [PrivacyState]. */
  val privacy=MutableStateFlow(PrivacyState())
  fun setPrivacy(state:PrivacyState){privacy.value=state}
@@ -502,6 +517,17 @@ object IslandStore{
  val primary=MutableStateFlow<IslandState?>(null)
  val expanded=MutableStateFlow(false)
  val minimal=MutableStateFlow(false)
+ /** Whole-shell presence for restart/stop: 1 = present,
+  * 0 = dissolved into the cutout. The service animates this
+  * down before tearing the overlay down and back up after
+  * rebuilding, so a restart visibly disappears and regrows
+  * instead of vanishing/reappearing in one frame. */
+ val shellPresence=MutableStateFlow(1f)
+ // Presentation tier remembered per activity while it is
+ // suppressed (its own app in front) or covered by a transient,
+ // so returning resumes the exact tier in one morph instead of
+ // snapping back compact -- a core jumping complaint.
+ private val savedTier=mutableMapOf<String,Pair<Boolean,Boolean>>()
  /** Pull-down on expanded: stack of every active card. */
  val stackShown=MutableStateFlow(false)
  /** Every visible activity, priority order, for the stack. */
@@ -578,13 +604,25 @@ object IslandStore{
   allActivities.value=sorted
   val shownTransient=transient?.takeIf{!suppressed(it)}
   val nextState=shownTransient?:sorted.firstOrNull()?:IslandState.Idle
-  // Expanded belongs to the activity it was opened on. A
-  // different activity arriving (or returning from its app)
-  // starts compact -- music must never auto-pop expanded --
-  // while the same activity hidden/shown by suppression
-  // keeps its tier in one morph.
-  if(nextState.key!=state.value.key&&shownTransient==null&&
-   !stackShown.value)expanded.value=false
+  // Tier preservation: remember the outgoing activity's tier
+  // and restore the incoming activity's remembered tier. A
+  // genuinely new activity has no memory and starts compact
+  // (music must never auto-pop expanded on first arrival);
+  // the same activity hidden/shown by foreground suppression,
+  // or covered/uncovered by a transient, resumes exactly
+  // where it was, in one continuous morph.
+  val prevKey=state.value.key
+  if(nextState.key!=prevKey){
+   if(prevKey!="Idle"&&prevKey!="hello")
+    savedTier[prevKey]=expanded.value to minimal.value
+   if(!stackShown.value){
+    val saved=savedTier[nextState.key]
+    expanded.value=saved?.first?:false
+    minimal.value=saved?.second?:false}}
+  // Ringing always takes focus expanded, whatever tier the
+  // activity it replaced was in.
+  if(nextState is IslandState.Ringing){
+   expanded.value=true;minimal.value=false;stackShown.value=false}
   state.value=nextState
   secondary.value=if(shownTransient==null)sorted.getOrNull(1) else sorted.firstOrNull()}
  /** Back-swipe dismissed the lock pill for THIS lock session:
@@ -684,7 +722,7 @@ object IslandStore{
    (s.title!=prev.title||s.artist!=prev.artist)))retired.remove(s.key)
   activities.removeAll{it.key==s.key};activities.add(s);recompute()}
  @Synchronized fun removeActivity(key:String){
-  retired.remove(key);dismissed.remove(key)
+  retired.remove(key);dismissed.remove(key);savedTier.remove(key)
   if(activities.removeAll{it.key==key}){if(focusKey==key){focusKey=null;focusPinned=false};recompute()}}
  @Synchronized fun removeActivityClass(cls:Class<*>){
   val gone=activities.filter{cls.isInstance(it)}
@@ -708,6 +746,9 @@ object IslandStore{
   * the tap passes through to the app below (service window
   * flags), it must not dismiss or switch anything. */
  @Synchronized fun collapseExpanded():Boolean{
+  // A ringing timer/alarm never collapses on an outside tap;
+  // it leaves only by Stop/Snooze or at the source app.
+  if(state.value is IslandState.Ringing)return false
   if(transient is IslandState.TimerPicker){dismissTransient();return true}
   if(stackShown.value){stackShown.value=false;return true}
   if(!expanded.value)return false
@@ -733,7 +774,8 @@ object IslandStore{
  @Synchronized fun showTransient(s:IslandState){
   val cur=transient
   if(s is IslandState.Peek&&cur?.key!=s.key&&
-   (cur!=null||expanded.value||stackShown.value)){
+   (cur!=null||expanded.value||stackShown.value||
+    state.value is IslandState.Ringing)){
    if(transientQueue.none{it.key==s.key}){
     transientQueue.add(s)
     while(transientQueue.size>3)transientQueue.removeAt(0)}
@@ -767,6 +809,7 @@ object IslandStore{
   * Pinned, so a lower-ranked target really comes forward;
   * a new higher-ranked arrival still preempts (setActivity). */
  @Synchronized fun focusNext(direction:Int=1){
+  if(state.value is IslandState.Ringing)return
   val ordered=visible().sortedByDescending{score(it)}
   if(ordered.size<2)return
   val curKey=state.value.key

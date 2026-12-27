@@ -11,6 +11,12 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -156,7 +162,7 @@ class MainActivity:ComponentActivity(){
   fun clearDemo(){IslandStore.dismissTransient();IslandStore.clearFocus()
    IslandStore.removeActivity("media");IslandStore.removeActivity("timer")
    IslandStore.removeActivity("live")
-   IslandStore.removeActivity("call:$packageName");IslandStore.removeActivity("recording");IslandStore.removeActivity("voice-recording");IslandStore.removeActivity("locked");IslandStore.removeActivity("Alert");IslandStore.stackShown.value=false
+   IslandStore.removeActivity("call:$packageName");IslandStore.removeActivity("recording");IslandStore.removeActivity("voice-recording");IslandStore.removeActivity("locked");IslandStore.removeActivity("Alert");IslandStore.removeActivity("ringing");IslandStore.stackShown.value=false
    IslandStore.expanded.value=false;IslandStore.minimal.value=false}
   if(i.getStringExtra("demo")=="onboarding"){clearDemo();showOnboarding=true;return}
   val state:IslandState=when(i.getStringExtra("demo")?.lowercase()){
@@ -170,6 +176,8 @@ class MainActivity:ComponentActivity(){
    "idle"->IslandState.Idle
    "call"->IslandState.Call("Santhi",packageName,true)
    "live"->IslandState.Live("12 min","MG Road · 3.2 km",packageName,42)
+   "maps"->IslandState.Live("Turn left toward MG Road","Arrive 9:12 pm",packageName,-1,headingText="Turn left toward MG Road",etaText="9:12 pm",etaLabel="Arrive 9:12 pm",distanceText="100 m",remainingText="3.2 km",routeProgress=42)
+   "ringing"->IslandState.Ringing("Timer",packageName,alarm=false)
    "recording"->IslandState.Recording(0,startedAtMs=System.currentTimeMillis()-42_000L)
    "voice"->IslandState.Recording(0,startedAtMs=System.currentTimeMillis()-65_000L,voice=true)
    "dnd"->IslandState.Alert("Do Not Disturb","On","",kind="dnd")
@@ -317,7 +325,7 @@ class MainActivity:ComponentActivity(){
         update?.takeIf{Updater.isNewer(it.version,
          Updater.currentVersion(this@MainActivity))}
          ?.let{r->UpdateBanner(r){tab=2}}
-        IslandTab(prefs,active=tab==0)}
+        IslandTab(prefs,active=tab==0&&!pageScrolls[0].isScrollInProgress)}
        1->PageColumn(pageScrolls[1]){
         IosLargeTitle("App")
         IsleWordmark(26.sp,modifier=Modifier.padding(bottom=6.dp))
@@ -904,8 +912,26 @@ class MainActivity:ComponentActivity(){
    order.forEachIndexed{i,k->
     if(i>0)IosDivider()
     val (kind,tile)=icons[k]!!
-    Row(Modifier.fillMaxWidth().padding(
-     horizontal=16.dp,vertical=10.dp),
+    // FLIP-style reorder: each row remembers its previous index
+    // and springs from the old slot to the new one with a blur
+    // resolve, instead of swapping instantly.
+    key(k){
+    var prevIndex by remember{mutableIntStateOf(i)}
+    val rowOffset=remember{Animatable(0f)}
+    val rowBlur=remember{Animatable(0f)}
+    LaunchedEffect(i){
+     if(prevIndex!=i){
+      val delta=(prevIndex-i)*52f
+      prevIndex=i
+      rowOffset.snapTo(delta);rowBlur.snapTo(5f)
+      launch{rowOffset.animateTo(0f,
+       spring(dampingRatio=0.86f,stiffness=210f))}
+      rowBlur.animateTo(0f,
+       spring(dampingRatio=0.90f,stiffness=200f))}}
+    Row(Modifier.fillMaxWidth()
+     .offset{IntOffset(0,rowOffset.value.dp.roundToPx())}
+     .blur(rowBlur.value.dp)
+     .padding(horizontal=16.dp,vertical=10.dp),
      verticalAlignment=Alignment.CenterVertically){
      Box(Modifier.size(30.dp).clip(RoundedCornerShape(8.dp))
       .background(tile),contentAlignment=Alignment.Center){
@@ -933,8 +959,20 @@ class MainActivity:ComponentActivity(){
         val next=order.toMutableList()
         val t=next[i+1];next[i+1]=next[i];next[i]=t
         apply(next)}
-       .padding(horizontal=8.dp,vertical=4.dp))}}
-   if(!PriorityOrder.isDefault(order)){
+       .padding(horizontal=8.dp,vertical=4.dp))}}}
+   // Reset appears/disappears with the standard blur animation,
+   // never a pop.
+   AnimatedVisibility(!PriorityOrder.isDefault(order),
+    enter=fadeIn(tween(420))+expandVertically(
+     spring(dampingRatio=0.88f,stiffness=200f)),
+    exit=fadeOut(tween(300))+shrinkVertically(
+     spring(dampingRatio=0.92f,stiffness=240f))){
+    Column(Modifier.blur(
+     if(PriorityOrder.isDefault(order))4.dp else 0.dp)){
+     IosDivider(inset=16.dp)
+     IosPlainButton("Reset to Default"){
+      apply(PriorityOrder.DEFAULT)}}}
+   if(false){
     IosDivider(inset=16.dp)
     IosPlainButton("Reset to Default"){
      apply(PriorityOrder.DEFAULT)}}}}
@@ -1130,6 +1168,36 @@ class MainActivity:ComponentActivity(){
    Text(value,color=Ios.Secondary,fontSize=15.sp,
     textAlign=TextAlign.Center,
     modifier=Modifier.blur(blur.value.dp))}}
+ /** Inset rounded progress: 6dp track, blue fill at the real
+  * fraction springing between updates, tabular percent, and a
+  * shimmering indeterminate capsule while connecting. */
+ @Composable private fun UpdateProgressBar(p:Float){
+  val frac by animateFloatAsState(p.coerceIn(0f,1f),
+   spring(dampingRatio=0.92f,stiffness=170f),label="dlFrac")
+  Column(Modifier.fillMaxWidth().padding(horizontal=20.dp),
+   verticalArrangement=Arrangement.spacedBy(8.dp)){
+   Box(Modifier.fillMaxWidth().height(6.dp)
+    .clip(RoundedCornerShape(3.dp))
+    .background(Color.White.copy(alpha=0.14f))){
+    if(p<0f){
+     val t=rememberInfiniteTransition(label="dlShimmer")
+     val x by t.animateFloat(-0.35f,1f,
+      infiniteRepeatable(tween(1100,
+       easing=androidx.compose.animation.core.LinearEasing),
+       androidx.compose.animation.core.RepeatMode.Restart),
+      label="dlX")
+     Box(Modifier.fillMaxWidth(0.35f).fillMaxHeight()
+      .offset{IntOffset((x*600).toInt(),0)}
+      .clip(RoundedCornerShape(3.dp)).background(Ios.Blue))}
+    else Box(Modifier.fillMaxWidth(frac).fillMaxHeight()
+     .clip(RoundedCornerShape(3.dp)).background(Ios.Blue))}
+   Row(Modifier.fillMaxWidth(),
+    horizontalArrangement=Arrangement.SpaceBetween){
+    Text(if(p<0f)"Connecting…" else "Downloading…",
+     color=Ios.Secondary,fontSize=13.sp)
+    if(p>=0f)Text("${kotlin.math.round(frac*100)}%",
+     color=Ios.Secondary,fontSize=13.sp,
+     fontWeight=FontWeight.SemiBold)}}}
  @Composable private fun UpdatesTab(prefs:Prefs,release:ReleaseInfo?,
   active:Boolean,onRelease:(ReleaseInfo?)->Unit){
   val ctx=LocalContext.current
@@ -1179,10 +1247,7 @@ class MainActivity:ComponentActivity(){
     Text("This release has no APK attached yet.",color=Ios.Secondary,
      fontSize=15.sp,textAlign=TextAlign.Center,
      modifier=Modifier.fillMaxWidth())
-   progress?.let{p->if(p>=0f)LinearProgressIndicator(progress={p},
-     Modifier.fillMaxWidth(),color=Ios.Blue,trackColor=Ios.Separator)
-    else LinearProgressIndicator(Modifier.fillMaxWidth(),
-     color=Ios.Blue,trackColor=Ios.Separator)}
+   progress?.let{p->UpdateProgressBar(p)}
    downloaded?.let{f->
     if(!Updater.canInstall(this@MainActivity))
      IosSecondaryButton("Allow Isle to Install Updates"){

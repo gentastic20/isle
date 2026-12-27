@@ -123,7 +123,11 @@ internal const val DROPLET_DETACH = 0.72f
  * before it recoils — the snap-off recoil — and undershoot on a
  * merge pulls it back into the shell the same way. */
 internal fun dropletTravel(f: Float): Float {
-return f
+    // Slow bud, fast neck stretch, soft landing; overshoot
+    // (f>1) passes through so the snap-off recoil survives.
+    val c = f.coerceIn(0f, 1f)
+    val eased = c * c * (3f - 2f * c)
+    return eased + (f - c)
 }
 
 /** Bubble scale while splitting/merging: buds small on the cap and
@@ -131,7 +135,7 @@ return f
  * vertically mid-flight (volume-preserving gel), relaxing to a
  * plain circle once detached. Overshoot squashes it slightly. */
 internal fun dropletScaleX(f: Float): Float {
-return 1f + 0.13f * sin(PI.toFloat() * f.coerceIn(0f, 1f))
+return 1f + 0.16f * sin(PI.toFloat() * f.coerceIn(0f, 1f))
 }
 
 internal fun dropletScaleY(f: Float): Float {
@@ -188,6 +192,7 @@ internal fun DropletNeck(
     // only after the frac gate, so a settled island (bubble
     // or not) still never redraws this.
     presenceAlpha: State<Float>? = null,
+    centreOffsetDp: Float = 0f,
 ) {
     Canvas(Modifier.fillMaxSize()) {
         val f = frac.value
@@ -196,7 +201,8 @@ internal fun DropletNeck(
         if (pAlpha <= 0.01f) return@Canvas
         val fc = f.coerceIn(0f, 1f)
         val wigglePx = wiggle.value.dp.toPx()
-        val shellRight = size.width / 2f + shellWidth.value.toPx() / 2f + wigglePx
+        val shellRight = size.width / 2f + centreOffsetDp.dp.toPx() +
+            shellWidth.value.toPx() / 2f + wigglePx
         val pillHPx = pillHDp.dp.toPx()
         val bubbleWPx = bubbleWidthDp.dp.toPx()
         val cy = topDp.dp.toPx() + pillHPx / 2f

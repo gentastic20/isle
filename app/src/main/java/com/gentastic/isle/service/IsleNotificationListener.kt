@@ -273,11 +273,33 @@ class IsleNotificationListener:NotificationListenerService(){
    e.containsKey(Notification.EXTRA_PROGRESS)))||
    (title.contains("timer",true)&&(chronometer||promoted)))&&
    !blob.contains("stopwatch",true)&&!alarmOnly
+  // Ringing timer/alarm: category alarm, a full-screen intent
+  // from a clock app, snooze/stop actions, or finished wording.
+  // This is the auto-expanded focus state, not a timer counting
+  // down and not a generic live card. Upcoming/missed alarms
+  // are explicitly not ringing.
+  val snoozeAct=act(-1,"snooze","repeat")
+  val stopAct=act(Notification.Action.SEMANTIC_ACTION_DELETE,
+   "stop","dismiss","turn off","cancel")
+  val ringingWording=blob.contains("timer finished",true)||
+   blob.contains("time's up",true)||blob.contains("times up",true)||
+   (blob.contains("alarm",true)&&
+    !blob.contains("upcoming",true)&&!blob.contains("missed",true)&&
+    (snoozeAct!=null||stopAct!=null||
+     n.category==Notification.CATEGORY_ALARM||
+     n.fullScreenIntent!=null))
+  val isRinging=n.category!=Notification.CATEGORY_CALL&&
+   (n.category==Notification.CATEGORY_ALARM&&
+     (snoozeAct!=null||stopAct!=null||n.fullScreenIntent!=null||
+      ringingWording)||
+    (isClock&&(snoozeAct!=null||ringingWording)&&
+     (sbn.isOngoing||n.fullScreenIntent!=null||
+      n.category==Notification.CATEGORY_ALARM)))
   val isCall=n.category==Notification.CATEGORY_CALL||
    (n.fullScreenIntent!=null&&(answer!=null||decline!=null))
   // Group summaries and system noise never peek -- but a timer/call
   // wearing either disguise (Samsung) must not be dropped here.
-  if(!isTimer&&!isCall){
+  if(!isTimer&&!isCall&&!isRinging){
    if(n.flags and Notification.FLAG_GROUP_SUMMARY!=0)return
    if(isNoise(sbn,n,title,text))return}
 
@@ -295,6 +317,23 @@ class IsleNotificationListener:NotificationListenerService(){
     IslandStore.setActivity(IslandState.Call(
      title.ifBlank{appLabel(sbn.packageName).ifBlank{"Call"}},
      sbn.packageName,incoming,answer,decline,started))}
+   isRinging->{
+    sources["ringing"]=sbn.key
+    // The countdown activity it replaces must not linger under
+    // the ringing focus or resurface after dismissal.
+    if(sources["timer"]!=null&&sources["timer"]!=sbn.key){
+     sources.remove("timer");timerIdentity=null
+     IslandStore.removeActivity("timer")}
+    val alarm=blob.contains("alarm",true)&&
+     !blob.contains("timer",true)
+    IslandStore.setActivity(IslandState.Ringing(
+     label=title.ifBlank{if(alarm)"Alarm" else "Timer"},
+     pkg=sbn.packageName,stopAction=stopAct,
+     snoozeAction=snoozeAct,openIntent=n.contentIntent,
+     alarm=alarm,
+     timeText=listOf(shortCrit,title,text)
+      .firstOrNull{timeLike.matches(it.trim())}?.trim()
+      .orEmpty()))}
    isTimer->{
     val resume=act(-1,"resume")
     val pauseAct=act(-1,"pause")
@@ -766,14 +805,18 @@ class IsleNotificationListener:NotificationListenerService(){
   // vanish and pop back. If the same source re-posts within
   // the grace window, sources[key] is set again and the
   // pending removal no-ops.
-  for(key in listOf("call:${sbn.packageName}","live:${sbn.packageName}","timer","recording","voice-recording")){
+  for(key in listOf("call:${sbn.packageName}","live:${sbn.packageName}","timer","recording","voice-recording","ringing")){
    if(sources[key]==sbn.key){
     sources.remove(key)
     android.os.Handler(android.os.Looper.getMainLooper())
      .postDelayed({
       if(sources[key]==null){
        if(key=="timer"){timerIdentity=null;lastFreshSnapshot=null}
-       IslandStore.removeActivity(key)}},if(key=="timer"||key=="recording"||key=="voice-recording")300L else 600L)}}
+       IslandStore.removeActivity(key)}},
+       // Ringing clears fast after dismissal (<=300ms rule).
+       if(key=="ringing")120L
+       else if(key=="timer"||key=="recording"||
+        key=="voice-recording")300L else 600L)}}
   val t=IslandStore.currentTransient()
   if(t is IslandState.Peek&&t.key=="peek:${sbn.key}"){
    dismiss?.let{handler.removeCallbacks(it)}

@@ -97,6 +97,10 @@ class Prefs(c:Context){private val p=c.getSharedPreferences("isle",0)
   * Saved presets survive. */
  fun fitToDevice(){val e=p.edit()
   for(k in p.all.keys)if(k.startsWith("calib"))e.remove(k)
+  // Fit means hug THIS device's camera: leaving the wide
+  // dynamic idle mode on made Fit land on a 115dp pill that
+  // ignored the lens entirely (the overshoot report).
+  e.putString("idleMode","camera")
   e.putBoolean("calibrated",true).apply()}
  var lastSeenVersion get()=p.getString("lastSeenVersion","")?:""
   set(v)=p.edit().putString("lastSeenVersion",v).apply()

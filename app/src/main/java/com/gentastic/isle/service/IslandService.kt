@@ -208,7 +208,8 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
   * (media position, timer tick) never touch the window. */
  private fun applyWindowFrame(frame:IslandWindowGeometry.Frame,
   flags:Int,shellWpx:Int,shellHpx:Int,pillHpx:Int,
-  bubbleWpx:Int?,privacyOutside:Boolean,density:Float){
+  bubbleWpx:Int?,privacyOutside:Boolean,density:Float,
+  centreOffsetPx:Int=0){
   val p=overlayParams?:return;val v=view?:return
   // Gate rects from the same geometry the renderer springs
   // between: shell centre-pinned, bubble travel span, privacy
@@ -228,13 +229,13 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
    (IslandGeom.SIDE_GAP_DP*density).roundToInt(),
    (2f*density).roundToInt(),privacyOutside,
    (IslandGeom.PRIVACY_CIRCLE_DP*density).roundToInt(),
-   privacyOffsetPx,(2f*density).roundToInt())
+   privacyOffsetPx,(2f*density).roundToInt(),centreOffsetPx)
   val prevRects=touchRects
   if(prevRects!=null&&prevRects!=rects){
    // Re-centre the previous shell rect in this frame: the
    // shell centre is the frame centre at every tier, so the
    // union is the morph's swept area.
-   val dx=frame.width/2-(prevRects.shell.left+
+   val dx=(frame.width/2+centreOffsetPx)-(prevRects.shell.left+
     prevRects.shell.right)/2
    fun shift(r:TouchGate.RectPx)=TouchGate.RectPx(
     r.left+dx,r.top,r.right+dx,r.bottom)
@@ -844,7 +845,8 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
   // inside the idle shell.
   val (idleW,idleH)=IslandGeom.idleSizeDp(prefs.idleMode,holeW,holeH,
    scaleX,scaleY,prefs.calibShape,privacy)
-  val compactW=IslandGeom.compactWidthDp(holeW,scaleX)
+  val compactW=IslandGeom.compactWidthDp(holeW,scaleX,
+   maxW+24f)
   val compactH=IslandGeom.pillHeightDp(holeH,scaleY)
   // Explicit Pair(...) throughout, same as IslandPill.sizeFor:
   // `371f to if/when{...}` does not parse (a control-structure
@@ -852,27 +854,32 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
   val (w,h)=when(s){
    is IslandState.Idle->Pair(idleW,idleH)
    is IslandState.Media->when{
-    expanded->Pair(maxW,204f)
+    expanded->Pair(maxW,196f)
     minimal->Pair(idleW,idleH)
     else->Pair(compactW,compactH)}
    is IslandState.Timer->when{
-    expanded->Pair(maxW,100f)
+    expanded->Pair(maxW,92f)
     minimal->Pair(idleW,idleH)
     else->Pair(compactW,compactH)}
    is IslandState.Live->when{
+    // Maps compact is arrow-only and narrower; expanded is a
+    // banner capsule. Mirroring the renderer exactly keeps
+    // the gate rect and window on the visual shell.
+    !expanded&&(s.headingText.isNotBlank()||
+     s.etaText.isNotBlank()||s.routeProgress>=0||
+     s.pkg.contains("maps",true)||s.pkg.contains("waze",true))->
+     Pair(maxOf(idleW+92f,150f),compactH)
     !expanded->Pair(compactW,compactH)
-    // Navigation cards are shorter than progress cards;
-    // mirroring the renderer exactly keeps the gate rect
-    // and window on the visual shell.
     s.headingText.isNotBlank()||s.etaText.isNotBlank()||
-     s.routeProgress>=0->Pair(maxW,140f)
-    s.progress>=0->Pair(maxW,140f)
-    s.text.isBlank()->Pair(maxW,96f)
-    else->Pair(maxW,124f)}
+     s.routeProgress>=0->Pair(maxW,92f)
+    s.progress>=0->Pair(maxW,124f)
+    s.text.isBlank()->Pair(maxW,92f)
+    else->Pair(maxW,112f)}
    is IslandState.Call->
     if(s.incoming||expanded)Pair(maxW,108f)
     else Pair(compactW,compactH)
-   is IslandState.Hello->Pair(minOf(300f,maxW),104f)
+   is IslandState.Hello->Pair(minOf(288f,maxW),96f)
+   is IslandState.Ringing->Pair(maxW,104f)
    is IslandState.Peek->Pair(maxW,when{
     !expanded->84f
     s.actions.isNotEmpty()->140f
@@ -888,12 +895,15 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     !alertAllowed(s,prefs)->Pair(idleW,idleH)
     s.label=="Charging"||s.label=="Silent"||
      s.label=="Vibrate"->Pair(
-      IslandGeom.systemPillWidthDp("silent",maxW+22f),compactH)
+      IslandGeom.systemPillWidthDp("silent",maxW+24f),compactH)
     s.label=="Ring"->Pair(
-      IslandGeom.systemPillWidthDp("ring",maxW+22f),compactH)
-    s.kind=="flashlight"&&expanded->Pair(maxW,156f)
+      IslandGeom.systemPillWidthDp("ring",maxW+24f),compactH)
+    s.kind=="flashlight"&&expanded->
+     Pair(maxW*0.62f,maxW*0.80f)
+    s.kind=="flashlight"->Pair(maxOf(idleW+76f,138f),compactH)
     else->Pair(maxW,84f)}
-   is IslandState.Recording->if(expanded)Pair(maxW,100f) else Pair(compactW,compactH)
+   is IslandState.Recording->if(expanded)Pair(maxW,92f)
+    else Pair(compactW,compactH)
    is IslandState.Locked->Pair(compactW,compactH)
    is IslandState.TimerPicker->Pair(maxW,140f)
    else->Pair(idleW,idleH)}
@@ -1062,12 +1072,13 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
      shownState is IslandState.Peek||shownState is IslandState.Timer||
      shownState is IslandState.Live||shownState is IslandState.Call||
      shownState is IslandState.Recording||shownState is IslandState.TimerPicker||
+     shownState is IslandState.Ringing||
      (shownState as? IslandState.Alert)?.kind=="flashlight"))
     val effMinimal=!locked&&minimal&&!effExpanded&&
      (shownState is IslandState.Media||
       shownState is IslandState.Timer)
     val big=effExpanded||shownState is IslandState.TimerPicker||shownState is IslandState.Peek||
-     shownState is IslandState.Hello||
+     shownState is IslandState.Hello||shownState is IslandState.Ringing||
      (shownState as? IslandState.Alert)?.let{
       it.label !in listOf("Charging","Silent","Vibrate","Ring")&&
        alertAllowed(it,prefs)}==true||
@@ -1112,10 +1123,21 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     // and identical whether the window is idle-sized or
     // near-full-width, with no gravity clamping.
     val centreXPx=displayWidthPxNow/2f+anchor*densityNow
-    val targetFrame=IslandWindowGeometry.frame(
-     centreXPx,targetY,targetW,targetH)
-    val immediateFrame=IslandWindowGeometry.immediate(
-     lastAppliedFrame,targetFrame)
+    // Asymmetric window: shell centre sits left of window
+    // centre by half the extras room. Frame x derives from
+    // the SHELL centre, so the shell stays pinned to the lens
+    // at every tier and the dead pad on the left is gone.
+    val centreOffsetDp=IslandGeom.shellCentreOffsetDp(rightExtra)
+    val centreOffsetPx=(centreOffsetDp*densityNow).roundToInt()
+    fun frameFor(wPx:Int,hPx:Int):IslandWindowGeometry.Frame{
+     val w=IslandWindowGeometry.evenWidth(wPx)
+     return IslandWindowGeometry.Frame(
+      centreXPx.roundToInt()-centreOffsetPx-w/2,targetY,w,hPx)}
+    val targetFrame=frameFor(targetW,targetH)
+    // Grow immediately, shrink after settle (same centre).
+    val immediateFrame=frameFor(
+     maxOf(lastAppliedFrame?.width?:0,targetW),
+     maxOf(lastAppliedFrame?.height?:0,targetH))
     // Expanded is touch-modal so an outside tap collapses
     // without clicking through; every other tier, idle
     // included, is shell-gated with outside pass-through, so
@@ -1136,7 +1158,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
      expandedModal=effExpanded
      applyWindowFrame(immediateFrame,frameFlags,
       shellWpx,shellHpx,pillHpx,bubbleWpx,privacyOutside,
-      densityNow)}
+      densityNow,centreOffsetPx)}
     // Shrink only after the closing morph settles, as one
     // atomic frame with the same centre. A new tier during
     // the delay cancels the pending shrink by effect restart,
@@ -1148,10 +1170,10 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
       delay(720)
       applyWindowFrame(targetFrame,frameFlags,
        shellWpx,shellHpx,pillHpx,bubbleWpx,privacyOutside,
-       densityNow)}}
+       densityNow,centreOffsetPx)}}
     Box(Modifier.fillMaxSize(),contentAlignment=Alignment.TopCenter){
      IslandPill(shownState,prefs.idleMode,holeW,holeH,scaleX,scaleY,maxW,prefs.calibShape,
-      anchor,centerY,screenWDp)}
+      anchor,centerY,screenWDp,centreOffsetDp=centreOffsetDp)}
     LaunchedEffect(s){if(s is IslandState.Idle)media?.refresh()}}}
   if(canHost())
    try{wm.addView(view,params);attached=true}catch(e:Exception){attached=false}}
@@ -1183,9 +1205,10 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
   * Both first start and every restart run it. */
  private fun showHello(){
   if(locked)return
+  IslandStore.shellPresence.value=1f
   IslandStore.showTransient(IslandState.Hello)
   Handler(Looper.getMainLooper()).postDelayed(
-   {IslandStore.dismissTransient(IslandState.Hello)},2400)}
+   {IslandStore.dismissTransient(IslandState.Hello)},2600)}
  /** Real restart (Settings > Restart Island): tear the overlay
   * window + composition down completely and rebuild it fresh.
   * The old button only called startForegroundService on the
@@ -1196,18 +1219,21 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
   * stays up; the confirmation alert proves the new overlay
   * is alive. */
  private fun restartOverlay(){
-  IslandStore.dismissTransient()
-  IslandStore.expanded.value=false;IslandStore.minimal.value=false
-  view?.let{try{hostWm().removeView(it)}catch(e:Exception){}
-   try{it.disposeComposition()}catch(e:Exception){}}
-  view=null;overlayParams=null;attached=false
-  lastAppliedFrame=null;lastAppliedFlags=null
-  touchRects=null;touchUnion=null
-  updateCutout()
-  // Island re-added after the status strip, so it stays on
-  // the top layer of the two.
-  media?.refresh();showOverlay()
-  showHello()}
+  // Visible disappear first: dissolve the shell into the
+  // cutout, THEN tear down and rebuild, then regrow with the
+  // hello greeting. Instant removal read as a glitch.
+  IslandStore.shellPresence.value=0f
+  Handler(Looper.getMainLooper()).postDelayed({
+   IslandStore.dismissTransient()
+   IslandStore.expanded.value=false;IslandStore.minimal.value=false
+   view?.let{try{hostWm().removeView(it)}catch(e:Exception){}
+    try{it.disposeComposition()}catch(e:Exception){}}
+   view=null;overlayParams=null;attached=false
+   lastAppliedFrame=null;lastAppliedFlags=null
+   touchRects=null;touchUnion=null
+   updateCutout()
+   media?.refresh();showOverlay()
+   showHello()},520)}
  // Re-start (app launch / boot / listener connect):
  // recover the overlay and refresh media (sessions go stale while
  // the service sits idle/locked). ACTION_RESTART = full rebuild.
@@ -1234,6 +1260,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
   else{ensureOverlay();media?.refresh()}
   return START_STICKY}
  override fun onDestroy(){running=false;attached=false;cancelLockLive()
+  IslandStore.shellPresence.value=1f
   viewModelStore.clear()
   prefsListener?.let{try{Prefs(this).unlisten(it)}catch(e:Exception){}}
   prefsListener=null

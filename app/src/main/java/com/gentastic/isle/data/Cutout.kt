@@ -50,8 +50,8 @@ object IslandGeom{
  const val TOUCH_PAD_X_DP=6f
  const val TOUCH_TOP_DP=22f
  const val TOUCH_BOTTOM_DP=6f
- const val SIDE_GAP_DP=6f
- const val PRIVACY_CIRCLE_DP=28f
+ const val SIDE_GAP_DP=4f
+ const val PRIVACY_CIRCLE_DP=34f
  /** Compact/idle shell height: 37dp nominal, but always the
   * cutout height plus padding so a tall notch/pill cutout is
   * fully covered. Idle and compact share this height, so the
@@ -73,10 +73,17 @@ object IslandGeom{
   // oval floating around the camera. Calibration scale is the
   // user override on top of the exact fit.
   if(idleMode!="dynamic"){
-   val d=maxOf(holeWDp,holeHDp)
-   var w=(if(shape=="capsule")holeWDp+26f else d+2f)*scaleX
-   if(privacy)w=maxOf(w,holeWDp+44f)
-   return Pair(w,(holeHDp+2f)*scaleY)}
+   // A punch hole is round: diameter is the SMALLER side. Some
+   // devices report the cutout path as a status-bar-height strip
+   // (19x34dp on the S24); using the tall side made the fitted
+   // shell a fat oval floating around the lens -- the Fit
+   // overshoot. Exact fit = lens diameter + 1dp seam per side.
+   val d=minOf(holeWDp,holeHDp).coerceAtLeast(8f)
+   val wide=holeWDp>holeHDp*1.8f // notch / pill cutout: keep width
+   var w=(if(shape=="capsule")maxOf(holeWDp,d)+26f
+     else if(wide)holeWDp+2f else d+2f)*scaleX
+   if(privacy)w=maxOf(w,d+52f)
+   return Pair(w,(d+2f)*scaleY)}
   var w=115f*scaleX
   if(privacy)w=maxOf(w,holeWDp+48f)
   return Pair(w,pillHeightDp(holeHDp,scaleY))}
@@ -85,14 +92,21 @@ object IslandGeom{
  // 178dp floor. Screen width defaults to the 360dp class.
  fun compactWidthDp(holeWDp:Float,scaleX:Float,
   screenWDp:Float=360f):Float=
-  maxOf(178f,maxOf(0.585f*screenWDp*scaleX,(holeWDp+72f)*scaleX))
+  // Content-derived, not a fixed wide slab: lens guard plus one
+  // slot per side. The old 0.585*screen width left a long empty
+  // black bar around a small punch hole and read as a touch mask.
+  (maxOf(166f,holeWDp+138f)*scaleX)
+   .coerceAtMost(maxOf(166f,0.58f*screenWDp))
  // System pills, measured: charging/silent 265pt, ring 200pt
  // on a 393pt phone, scaled the same way.
  fun systemPillWidthDp(kind:String,screenWDp:Float=360f):Float=
-  (if(kind=="ring")0.509f else 0.674f)*screenWDp
- // Expanded/banner: screen width minus 22, radius 44.
+  // Charging carries label + rolling percent + battery glyph:
+  // floor it so the percent can never clip at small widths.
+  if(kind=="ring")0.509f*screenWDp
+  else maxOf(262f,0.72f*screenWDp)
+ // Expanded/banner: screen width minus 24 (12dp margins), radius 44.
  fun expandedWidthDp(screenWDp:Float):Float=
-  (screenWDp-22f).coerceIn(240f,408f)
+  (screenWDp-24f).coerceIn(240f,380f)
  // Detached bubble is a CIRCLE: width always equals the shell
  // height it sits beside (pillHeightDp), never a 62dp oval for
  // timers or a 37dp-wide/49dp-tall oval for media.
@@ -109,7 +123,16 @@ object IslandGeom{
   * centre (so the shell never shifts), small touch pad on the
   * left, extras plus a small pad on the right. */
  fun windowWidthDp(presetWDp:Float,rightExtraDp:Float):Float=
-  presetWDp+2f*maxOf(TOUCH_PAD_X_DP,rightExtraDp+TOUCH_PAD_X_DP)
+  // Asymmetric: small pad on the left, extras room only on the
+  // right where the bubble/privacy disc actually sit. The old
+  // symmetric window mirrored the extras room as dead touch pad
+  // on the left -- the oversized mask covering content beneath.
+  // The renderer receives the resulting centre offset.
+  presetWDp+TOUCH_PAD_X_DP+rightExtraDp+TOUCH_PAD_X_DP
+ /** Shell centre relative to window centre (dp, negative =
+  * left of centre) for the asymmetric window above. */
+ fun shellCentreOffsetDp(rightExtraDp:Float):Float=
+  -rightExtraDp/2f
  fun windowHeightDp(presetHDp:Float):Float=
   presetHDp+TOUCH_TOP_DP+TOUCH_BOTTOM_DP
  /** Stack (all-cards) shell height: up to four 76dp cards
@@ -159,8 +182,19 @@ object CutoutProbe{
     pathBounds.left>=-density*2f&&pathBounds.right<=b.width()+density*2f&&
     pathBounds.top>=-density*2f&&pathBounds.bottom<=b.height()+density*2f&&
     (landscape||cyDp<statusDp*2f)
-   if(plausible)return CutoutInfo(classify(wDp,hDp,cxDp),cxDp,cyDp,
-    wDp,hDp,sw,sh,rotation,displayId,fromPath=true)}
+   if(plausible){
+    val type=classify(wDp,hDp,cxDp)
+    // Punch-hole path bounds can be a status-bar strip, not the
+    // lens: a tall narrow shape is a round hole whose diameter
+    // is its width. Report the diameter both ways so fit,
+    // pill height and centre math use the real lens.
+    val hole=type==CutoutType.CENTER_HOLE||
+     type==CutoutType.CORNER_LEFT||type==CutoutType.CORNER_RIGHT
+    return if(hole&&hDp>wDp*1.35f)
+     CutoutInfo(type,cxDp,cyDp,wDp,wDp,sw,sh,rotation,
+      displayId,fromPath=true)
+    else CutoutInfo(type,cxDp,cyDp,wDp,hDp,sw,sh,rotation,
+     displayId,fromPath=true)}}
   val rects=(dc?.boundingRects?:emptyList()).filter{it.width()>0&&it.height()>0}
   // Sanity: reject full-width rects and cap height at status bar.
   val top=rects.filter{it.top<=statusDp*density*1.5f&&it.width()<b.width()*0.5f}

@@ -155,6 +155,10 @@ start_demo 0 recording expanded; sleep 3; shot 33-island-recording-expanded
 start_demo 0 silent;    sleep 3; shot 34-island-silent
 start_demo 0 ring;      sleep 3; shot 35-island-ring
 start_demo 0 live expanded; sleep 3; shot 36-island-live-expanded
+start_demo 0 ringing;    sleep 3; shot 37-island-ringing
+start_demo 0 maps;       sleep 3; shot 38-island-maps-compact
+start_demo 0 maps expanded; sleep 3; shot 39-island-maps-expanded
+start_demo 0 flashlight; sleep 3; shot 40-island-flashlight-compact
 start_demo 0 idle;       sleep 2
 
 adb shell dumpsys activity services "$PKG" | grep -i islandservice || true
@@ -173,7 +177,9 @@ for f in 01-tab-island 02-tab-app 03-tab-updates 03b-tab-about 04-island-media \
          28-island-voice-recording 29-island-voice-expanded \
          30-island-dnd 31-island-multi-compact 32-island-stack \
          33-island-recording-expanded 34-island-silent \
-         35-island-ring 36-island-live-expanded; do
+         35-island-ring 36-island-live-expanded \
+         37-island-ringing 38-island-maps-compact \
+         39-island-maps-expanded 40-island-flashlight-compact; do
   sz=$(stat -c%s "screenshots/$f.png" 2>/dev/null || echo 0)
   echo "$f.png $sz bytes"
   [ "$sz" -gt 20000 ] || { echo "MISSING/BLANK screenshot: $f.png"; exit 1; }

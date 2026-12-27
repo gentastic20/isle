@@ -226,10 +226,25 @@ fun IosGlyph(kind: IosIconKind, color: Color, modifier: Modifier = Modifier) {
                 drawPath(pill, color)
             }
             IosIconKind.Music -> {
-                line(0.38f, 0.72f, 0.38f, 0.24f); line(0.74f, 0.64f, 0.74f, 0.16f)
-                line(0.38f, 0.24f, 0.74f, 0.16f)
-                drawCircle(color, s * 0.13f, p(0.27f, 0.74f))
-                drawCircle(color, s * 0.13f, p(0.63f, 0.66f))
+                // Filled double note: slanted beam, two stems,
+                // elliptical heads -- one solid glyph.
+                val beam = Path().apply {
+                    moveTo(w * 0.36f, h * 0.30f)
+                    lineTo(w * 0.78f, h * 0.16f)
+                    lineTo(w * 0.78f, h * 0.34f)
+                    lineTo(w * 0.36f, h * 0.48f); close()
+                }
+                drawPath(beam, color)
+                drawRoundRect(color, p(0.36f, 0.30f),
+                    Size(w * 0.085f, h * 0.44f),
+                    CornerRadius(s * 0.04f, s * 0.04f))
+                drawRoundRect(color, p(0.695f, 0.16f),
+                    Size(w * 0.085f, h * 0.50f),
+                    CornerRadius(s * 0.04f, s * 0.04f))
+                drawOval(color, p(0.14f, 0.66f),
+                    Size(w * 0.30f, h * 0.22f))
+                drawOval(color, p(0.48f, 0.58f),
+                    Size(w * 0.30f, h * 0.22f))
             }
             IosIconKind.Bell -> {
                 val path = Path().apply {
@@ -432,9 +447,18 @@ fun IosGlyph(kind: IosIconKind, color: Color, modifier: Modifier = Modifier) {
             // Transport glyphs are FILLED shapes -- never emoji
             // text (a pause emoji rendered as an orange tile).
             IosIconKind.Play -> {
+                // Rounded-corner triangle, optically centred.
                 val path = Path().apply {
-                    moveTo(w * 0.30f, h * 0.16f)
-                    lineTo(w * 0.84f, h * 0.50f); lineTo(w * 0.30f, h * 0.84f); close()
+                    moveTo(w * 0.34f, h * 0.20f)
+                    quadraticBezierTo(w * 0.34f, h * 0.13f,
+                        w * 0.42f, h * 0.17f)
+                    lineTo(w * 0.80f, h * 0.43f)
+                    quadraticBezierTo(w * 0.88f, h * 0.50f,
+                        w * 0.80f, h * 0.57f)
+                    lineTo(w * 0.42f, h * 0.83f)
+                    quadraticBezierTo(w * 0.34f, h * 0.87f,
+                        w * 0.34f, h * 0.80f)
+                    close()
                 }
                 drawPath(path, color)
             }
@@ -445,22 +469,39 @@ fun IosGlyph(kind: IosIconKind, color: Color, modifier: Modifier = Modifier) {
                     CornerRadius(s * 0.05f, s * 0.05f))
             }
             IosIconKind.Next -> {
-                val path = Path().apply {
-                    moveTo(w * 0.14f, h * 0.20f)
-                    lineTo(w * 0.58f, h * 0.50f); lineTo(w * 0.14f, h * 0.80f); close()
+                // Double triangle, no bar.
+                listOf(0.10f, 0.48f).forEach { x ->
+                    val path = Path().apply {
+                        moveTo(w * x, h * 0.22f)
+                        quadraticBezierTo(w * x, h * 0.16f,
+                            w * (x + 0.07f), h * 0.20f)
+                        lineTo(w * (x + 0.36f), h * 0.44f)
+                        quadraticBezierTo(w * (x + 0.42f), h * 0.50f,
+                            w * (x + 0.36f), h * 0.56f)
+                        lineTo(w * (x + 0.07f), h * 0.80f)
+                        quadraticBezierTo(w * x, h * 0.84f,
+                            w * x, h * 0.78f)
+                        close()
+                    }
+                    drawPath(path, color)
                 }
-                drawPath(path, color)
-                drawRoundRect(color, p(0.66f, 0.20f), Size(w * 0.16f, h * 0.60f),
-                    CornerRadius(s * 0.04f, s * 0.04f))
             }
             IosIconKind.Prev -> {
-                val path = Path().apply {
-                    moveTo(w * 0.86f, h * 0.20f)
-                    lineTo(w * 0.42f, h * 0.50f); lineTo(w * 0.86f, h * 0.80f); close()
+                listOf(0.90f, 0.52f).forEach { x ->
+                    val path = Path().apply {
+                        moveTo(w * x, h * 0.22f)
+                        quadraticBezierTo(w * x, h * 0.16f,
+                            w * (x - 0.07f), h * 0.20f)
+                        lineTo(w * (x - 0.36f), h * 0.44f)
+                        quadraticBezierTo(w * (x - 0.42f), h * 0.50f,
+                            w * (x - 0.36f), h * 0.56f)
+                        lineTo(w * (x - 0.07f), h * 0.80f)
+                        quadraticBezierTo(w * x, h * 0.84f,
+                            w * x, h * 0.78f)
+                        close()
+                    }
+                    drawPath(path, color)
                 }
-                drawPath(path, color)
-                drawRoundRect(color, p(0.18f, 0.20f), Size(w * 0.16f, h * 0.60f),
-                    CornerRadius(s * 0.04f, s * 0.04f))
             }
             IosIconKind.Close -> {
                 line(0.28f, 0.28f, 0.72f, 0.72f); line(0.72f, 0.28f, 0.28f, 0.72f)
