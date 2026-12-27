@@ -227,7 +227,8 @@ internal fun DropletNeck(
         // joins, then the fill, then a very thin hairline along
         // the two concave waists so the boundary stays readable
         // mid-split without a seam across either body.
-        withTransform({ translate(0f, 2.5f * density) }) {
+        val shadowDy = 2.5f * density
+        withTransform({ translate(0f, shadowDy) }) {
             drawPath(path, Color.Black.copy(alpha = 0.16f))
         }
         drawPath(path, Color.Black)
