@@ -822,7 +822,7 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
      val x=dropletBubbleLeftPx(shellRight,bw.toFloat(),
       IslandGeom.SIDE_GAP_DP.dp.toPx(),bubbleFrac.value)
      layout(rw,rh){placeable.place((x-pad).toInt(),
-      IslandGeom.TOUCH_TOP_DP.dp.roundToPx()-pad)}}
+      IslandGeom.TOUCH_TOP_DP.dp.roundToPx()-pad)}},
     contentAlignment=Alignment.Center){
    Box(Modifier.size((bubbleDiameterDp+12f).dp)
     .clickable(interactionSource=remember{MutableInteractionSource()},
