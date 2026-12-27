@@ -162,10 +162,10 @@ start_demo 0 flashlight; sleep 1; shot 40-island-flashlight-compact 41-shade-pul
          42-shade-pull-right 43-shade-pull-compact
 start_demo 0 idle;       sleep 2
 # Fixed-width window must not eat shade pulls outside shell.
-swipe 180 0 180 900 300; sleep 2; shot 41-shade-pull-left; key 4; sleep 1
-swipe 900 0 900 900 300; sleep 2; shot 42-shade-pull-right; key 4; sleep 1
+swipe 180 10 180 900 300; sleep 2; shot 41-shade-pull-left; key 4; sleep 1
+swipe 900 10 900 900 300; sleep 2; shot 42-shade-pull-right; key 4; sleep 1
 start_demo 0 media; sleep 3
-swipe 180 0 180 900 300; sleep 2; shot 43-shade-pull-compact; key 4; sleep 1
+swipe 180 10 180 900 300; sleep 2; shot 43-shade-pull-compact; key 4; sleep 1
 start_demo 0 idle;       sleep 2
 # Real in-app preview animation: record the Island tab preview
 # cycling its states (the README "see it move" asset source).
