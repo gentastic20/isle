@@ -793,9 +793,8 @@ object IslandStore{
   if(cur is IslandState.Peek&&s !is IslandState.Peek&&
    cur.key!=s.key&&transientQueue.none{it.key==cur.key})
    transientQueue.add(0,cur)
-  if(state.value.key!="Idle")
-   savedTier[state.value.key]=expanded.value to minimal.value
-  transient=s;expanded.value=false;minimal.value=false;recompute()}
+  // recompute saves outgoing tier before restoring transient's
+  transient=s;recompute()}
  @Synchronized fun isQueuedTransient(key:String)=
   transientQueue.any{it.key==key}
  @Synchronized fun dropQueuedTransient(key:String){
