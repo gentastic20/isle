@@ -394,7 +394,7 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
     // Maps compact is direction-arrow only: a narrower pill
     // that hugs the arrow and the lens, no text to truncate.
     !exp&&isNavLive(s)->Pair(
-     maxOf(idleW+92.dp,150.dp),pillH)
+     IslandGeom.mapsCompactWidthDp(idleW.value).dp,pillH)
     !exp->Pair(compactW,pillH)
     // Expanded maps/voice are banner capsules, not tall cards.
     isNavLive(s)->Pair(expandedW,92.dp)
@@ -422,7 +422,7 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
       "ring",if(screenWDp>0f)screenWDp else 360f).dp,pillH)
     // Flashlight expanded: tall squircle, ~0.62 of banner
     // width and ~1.3x as tall as wide.
-    isFlash(s)&&exp->Pair(expandedW*0.62f,expandedW*0.80f)
+    isFlash(s)&&exp->IslandGeom.flashExpandedSizeDp(expandedW.value).let{Pair(it.first.dp,it.second.dp)}
     // Flashlight compact: torch glyph only beside the lens.
     isFlash(s)->Pair(maxOf(idleW+76.dp,138.dp),pillH)
     else->Pair(expandedW,84.dp)}
@@ -627,7 +627,7 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
  // right edge springs between those anchors on the shell spec,
  // so idle -> activity carries the dot out through the edge
  // instead of popping; the black disc fades in as it leaves.
- val privacyOutside=privacyActive&&displayed !is IslandState.Idle&&
+ val privacyOutside=(privacy.camera||privacy.mic)&&displayed !is IslandState.Idle&&
   !big&&tw<=320.dp
  val privacyOffsetTarget=when{
   privacyOutside->(IslandGeom.rightExtraDp(bubbleWDp,false)+
@@ -1083,10 +1083,7 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
     // room there (asymmetric frame), the left pad is only 6dp
     // so a left droplet would clip off-window.
     val cx=rw/2+centreOffsetDp.dp.roundToPx()+
-     wState.value.roundToPx()/2+
-     maxOf(privacyOffset.value.value+indicatorDiameterDp+
-      IslandGeom.SIDE_GAP_DP,
-      IslandGeom.SIDE_GAP_DP+indicatorDiameterDp/2f).dp.roundToPx()
+     wState.value.roundToPx()/2-20.dp.roundToPx()
     layout(rw,rh){placeable.place(cx-d/2,
      privacyY.value.roundToPx()-d/2)}}){
    Box(Modifier.fillMaxSize().graphicsLayer{
@@ -1094,8 +1091,7 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
      alpha=a*presenceAlphaState.value
      scaleX=0.55f+0.45f*a;scaleY=0.55f+0.45f*a
      translationX=wiggle.value.dp.toPx()}
-    .clip(CircleShape).background(Color.Black)
-    .border(1.dp,Color.White.copy(alpha=0.14f),CircleShape),
+    ,
     contentAlignment=Alignment.Center){
     Canvas(Modifier.size(
      (maxOf(holeWDp,19f)*0.98f).coerceIn(19f,27f).dp)){
@@ -2019,7 +2015,10 @@ private fun navInfo(s:IslandState.Live):NavInfo{
     contentAlignment=Alignment.Center){
     NavArrow(nav.directionDeg,Color.White,
      Modifier.size((15f*scaleF).dp))}},
-  {})}
+  {val tok=nav.distance.ifBlank{nav.eta}
+   if(tok.isNotBlank())Text(tok,color=Color.White,
+    fontSize=(14f*scaleF).sp,style=Tabular,
+    fontWeight=FontWeight.SemiBold,maxLines=1,softWrap=false)})}
 /** Expanded nav is a tight instruction card: manoeuvre + ETA on
  * the hole row, instruction below the lens, remaining distance,
  * route-progress bar. No mini-map placeholder, no empty black
@@ -2056,7 +2055,7 @@ private fun navInfo(s:IslandState.Live):NavInfo{
    Spacer(Modifier.width(12.dp))
    Column(Modifier.weight(1f)){
     Text(nav.instruction,color=Color.White,fontSize=16.sp,
-     lineHeight=19.sp,fontWeight=FontWeight.SemiBold,maxLines=1,
+     lineHeight=19.sp,fontWeight=FontWeight.SemiBold,maxLines=2,
      overflow=TextOverflow.Ellipsis)
     val sub=listOf(nav.etaLabel,nav.remaining.ifBlank{nav.distance})
      .filter{it.isNotBlank()}.distinct().joinToString(" \u00b7 ")
@@ -2594,7 +2593,7 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
   verticalAlignment=Alignment.CenterVertically){
   if(camera||mic)Box(Modifier.size((7.5f*scale).dp).clip(CircleShape)
    .background(if(camera)Color(0xFF30D158) else Color(0xFFFF9F0A)))
-  if(location&&!camera&&!mic)Canvas(Modifier.size(
+  if(location)Canvas(Modifier.size(
    (maxOf(holeDp,19f)*0.98f*scale.coerceAtLeast(0.85f))
     .coerceIn(18f,27f).dp)){
    val w=size.width;val h=size.height
@@ -2740,7 +2739,7 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
    // Beam cone from the glyph head fanning up: width and
    // alpha follow the level continuously.
    if(on&&brightness>0.01f){
-    val spread=w*(0.10f+0.30f*brightness)
+    val spread=w*(0.06f+0.20f*brightness)
     val beam=Path().apply{
      moveTo(cx-7.dp.toPx(),glyphCy-16.dp.toPx())
      lineTo(cx-spread,h*0.16f)
@@ -2748,7 +2747,7 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
      lineTo(cx+7.dp.toPx(),glyphCy-16.dp.toPx())
      close()}
     drawPath(beam,Color(0xFFFFD60A).copy(
-     alpha=0.10f+0.22f*brightness))
+     alpha=0.06f+0.16f*brightness))
     val core=Path().apply{
      moveTo(cx-4.dp.toPx(),glyphCy-16.dp.toPx())
      lineTo(cx-spread*0.45f,h*0.18f)
@@ -2756,18 +2755,18 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
      lineTo(cx+4.dp.toPx(),glyphCy-16.dp.toPx())
      close()}
     drawPath(core,Color(0xFFFFD60A).copy(
-     alpha=0.14f+0.26f*brightness))}
+     alpha=0.10f+0.20f*brightness))}
    // Arc: dotted remainder first, solid level over it.
    val arcRect=androidx.compose.ui.geometry.Rect(
     cx-arcR,arcCy-arcR,cx+arcR,arcCy+arcR)
    val startA=140f;val sweep=260f
-   val dotR=2.4.dp.toPx()
+   val dotR=2.8.dp.toPx()
    var a=startA
    while(a<=startA+sweep){
     val rad=a*0.017453292f
     drawCircle(Color.White.copy(alpha=0.38f),dotR,
      Offset(cx+arcR*cos(rad),arcCy+arcR*sin(rad)))
-    a+=9f}
+    a+=8f}
    if(on&&brightness>0.005f)
     drawArc(Color.White,startA,sweep*brightness,false,
      Offset(cx-arcR,arcCy-arcR),Size(arcR*2f,arcR*2f),
@@ -2775,7 +2774,7 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
    // Sun glyph at the arc end (full level).
    val endRad=(startA+sweep)*0.017453292f
    val sunC=Offset(cx+arcR*cos(endRad),arcCy+arcR*sin(endRad))
-   drawCircle(Color(0xFFFFD60A),5.dp.toPx(),sunC)
+   drawCircle(Color(0xFFFFD60A),6.dp.toPx(),sunC)
    for(i in 0 until 8){
     val rad=i*0.7853982f
     drawLine(Color(0xFFFFD60A),

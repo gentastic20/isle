@@ -323,14 +323,12 @@ class MainActivity:ComponentActivity(){
       when(page){
        0->PageColumn(pageScrolls[0]){
         IosLargeTitle("Island")
-        IsleWordmark(26.sp,modifier=Modifier.padding(bottom=6.dp))
         update?.takeIf{Updater.isNewer(it.version,
          Updater.currentVersion(this@MainActivity))}
          ?.let{r->UpdateBanner(r){tab=2}}
         IslandTab(prefs,active=tab==0&&!pageScrolls[0].isScrollInProgress)}
        1->PageColumn(pageScrolls[1]){
         IosLargeTitle("App")
-        IsleWordmark(26.sp,modifier=Modifier.padding(bottom=6.dp))
         AppTab(prefs,liquidGlass){liquidGlass=it}}
        2->PageColumn(pageScrolls[2]){
         IosLargeTitle("Updates")
@@ -1176,9 +1174,9 @@ class MainActivity:ComponentActivity(){
  @Composable private fun UpdateProgressBar(p:Float){
   val frac by animateFloatAsState(p.coerceIn(0f,1f),
    spring(dampingRatio=0.92f,stiffness=170f),label="dlFrac")
-  Column(Modifier.fillMaxWidth().padding(horizontal=20.dp),
+  Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Ios.Group).padding(horizontal=20.dp,vertical=16.dp),
    verticalArrangement=Arrangement.spacedBy(8.dp)){
-   Box(Modifier.fillMaxWidth().height(6.dp)
+   Box(Modifier.fillMaxWidth().height(5.dp)
     .clip(RoundedCornerShape(3.dp))
     .background(Color.White.copy(alpha=0.14f))){
     if(p<0f){

@@ -868,7 +868,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     !expanded&&(s.headingText.isNotBlank()||
      s.etaText.isNotBlank()||s.routeProgress>=0||
      s.pkg.contains("maps",true)||s.pkg.contains("waze",true))->
-     Pair(maxOf(idleW+72f,138f),compactH)
+     Pair(IslandGeom.mapsCompactWidthDp(idleW),compactH)
     !expanded->Pair(compactW,compactH)
     s.headingText.isNotBlank()||s.etaText.isNotBlank()||
      s.routeProgress>=0->Pair(maxW,92f)
@@ -899,7 +899,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     s.label=="Ring"->Pair(
       IslandGeom.systemPillWidthDp("ring",maxW+24f),compactH)
     s.kind=="flashlight"&&expanded->
-     Pair(maxW*0.62f,maxW*0.80f)
+     IslandGeom.flashExpandedSizeDp(maxW)
     s.kind=="flashlight"->Pair(maxOf(idleW+76f,138f),compactH)
     else->Pair(maxW,84f)}
    is IslandState.Recording->if(expanded)Pair(maxW,92f)
@@ -1099,13 +1099,9 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     val bubbleW=if(bubbleKind!=null&&!big)
      IslandGeom.bubbleWidthDp(bubbleKind is IslandState.Timer,scaleX,holeH,scaleY)
      else null
-    val privacyOutside=privacyActive&&
+    val privacyOutside=(privacy.camera||privacy.mic)&&
      shownState !is IslandState.Idle&&!big&&presetW<=320f
-    val locationDroplet=privacy.location&&
-     (privacy.camera||privacy.mic)&&!big
-    val rightExtra=IslandGeom.rightExtraDp(bubbleW,privacyOutside)+
-     if(locationDroplet)IslandGeom.PRIVACY_CIRCLE_DP+
-      IslandGeom.SIDE_GAP_DP else 0f
+    val rightExtra=IslandGeom.rightExtraDp(bubbleW,privacyOutside)
     // Window = shell preset + touch pad + symmetric room for
     // right-side extras. Anything outside the window falls
     // through to the app below while collapsed.
@@ -1119,7 +1115,8 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     // Negative y is legal with the no-limits flag; clamping it
     // pinned the shell below the lens.
     val pillH=IslandGeom.pillHeightDp(holeH,scaleY)
-    val targetY=((centerY-IslandGeom.TOUCH_TOP_DP-pillH/2f)*densityNow)
+    val shellTopDp=maxOf(centerY-pillH/2f,4f)
+    val targetY=((shellTopDp-IslandGeom.TOUCH_TOP_DP)*densityNow)
      .roundToInt()
     // One rounded centre for every tier, from the full display
     // width plus the cutout anchor. The frame derives x from
@@ -1135,8 +1132,9 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     val centreOffsetPx=(centreOffsetDp*densityNow).roundToInt()
     fun frameFor(wPx:Int,hPx:Int):IslandWindowGeometry.Frame{
      val w=IslandWindowGeometry.evenWidth(wPx)
-     return IslandWindowGeometry.Frame(
-      centreXPx.roundToInt()-centreOffsetPx-w/2,targetY,w,hPx)}
+     val x=(centreXPx.roundToInt()-centreOffsetPx-w/2)
+      .coerceIn(0,maxOf(0,displayWidthPxNow-w))
+     return IslandWindowGeometry.Frame(x,targetY,w,hPx)}
     val targetFrame=frameFor(targetW,targetH)
     // Grow immediately, shrink after settle (same centre).
     val immediateFrame=frameFor(

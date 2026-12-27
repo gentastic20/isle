@@ -908,7 +908,7 @@ private fun FlatIosButton(
     Box(
         Modifier.fillMaxWidth().height(height)
             .graphicsLayer {
-                val sc = 1f + press.value * 0.03f
+                val sc = 1f - press.value * 0.025f
                 scaleX = sc; scaleY = sc
                 alpha = if (enabled) 1f else 0.5f
             }
@@ -948,7 +948,7 @@ private fun FlatIosButton(
                 letterSpacing = (-0.41).sp, fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 modifier = Modifier.blur(
-                    (entry.value + press.value * 1.6f).dp),
+                    (entry.value + press.value * 2.6f).dp),
             )
         }
     }

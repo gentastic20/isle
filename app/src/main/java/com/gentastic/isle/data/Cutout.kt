@@ -103,7 +103,7 @@ object IslandGeom{
   // Charging carries label + rolling percent + battery glyph:
   // floor it so the percent can never clip at small widths.
   if(kind=="ring")0.509f*screenWDp
-  else maxOf(262f,0.72f*screenWDp)
+  else maxOf(238f,0.674f*screenWDp)
  // Expanded/banner: screen width minus 24 (12dp margins), radius 44.
  fun expandedWidthDp(screenWDp:Float):Float=
   (screenWDp-24f).coerceIn(240f,380f)
@@ -128,11 +128,11 @@ object IslandGeom{
   // symmetric window mirrored the extras room as dead touch pad
   // on the left -- the oversized mask covering content beneath.
   // The renderer receives the resulting centre offset.
-  presetWDp+TOUCH_PAD_X_DP+rightExtraDp+TOUCH_PAD_X_DP
+  presetWDp+2f*rightExtraDp+2f*TOUCH_PAD_X_DP
  /** Shell centre relative to window centre (dp, negative =
   * left of centre) for the asymmetric window above. */
  fun shellCentreOffsetDp(rightExtraDp:Float):Float=
-  -rightExtraDp/2f
+  0f
  fun windowHeightDp(presetHDp:Float):Float=
   presetHDp+TOUCH_TOP_DP+TOUCH_BOTTOM_DP
  /** Stack (all-cards) shell height: up to four 76dp cards
@@ -140,6 +140,9 @@ object IslandGeom{
   * "+n more" row when more activities are waiting. Shared
   * by renderer and window tier so the shell never clips
   * the first or last card. */
+ fun mapsCompactWidthDp(idleWDp:Float):Float=maxOf(idleWDp+92f,168f)
+ fun flashExpandedSizeDp(expandedWDp:Float):Pair<Float,Float>=
+  Pair(expandedWDp*0.58f,expandedWDp*0.68f)
  fun stackHeightDp(count:Int):Float{
   val shown=count.coerceIn(1,4)
   return shown*76f+(shown-1)*8f+24f+

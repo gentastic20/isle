@@ -23,20 +23,20 @@ class PostV023Test {
         assertEquals(36.7f, IslandGeom.pillHeightDp(19.3f, 1f), 0.01f)
     }
 
-    @Test fun windowIsAsymmetricNoDeadLeftPad() {
+    @Test fun windowIsSymmetricCentrePinned() {
         val extra = IslandGeom.rightExtraDp(36.7f, false)
         val win = IslandGeom.windowWidthDp(170f, extra)
-        // Left pad is the small constant only.
-        assertEquals(170f + 6f + extra + 6f, win, 0.01f)
-        assertEquals(-extra / 2f,
-            IslandGeom.shellCentreOffsetDp(extra), 0.01f)
-        assertEquals(0f, IslandGeom.shellCentreOffsetDp(0f), 0.01f)
+        // Symmetric: shell centre == window centre at every tier,
+        // so a window resize can never shift the shell sideways.
+        assertEquals(170f + 2f * extra + 12f, win, 0.01f)
+        assertEquals(0f, IslandGeom.shellCentreOffsetDp(extra), 0.01f)
     }
 
     @Test fun expandedAndCompactDimensions() {
         assertEquals(336f, IslandGeom.expandedWidthDp(360f), 0.01f)
         assertTrue(IslandGeom.compactWidthDp(19f, 1f, 360f) < 190f)
-        assertTrue(IslandGeom.systemPillWidthDp("silent", 360f) >= 262f)
+        assertEquals(242.64f, IslandGeom.systemPillWidthDp("silent", 360f), 0.1f)
+        assertEquals(168f, IslandGeom.mapsCompactWidthDp(21f), 0.01f)
     }
 
     @Test fun ringingNeverCollapsesOnOutsideTap() {
