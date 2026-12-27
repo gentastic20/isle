@@ -180,11 +180,12 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
    WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
-  if(locked)f=f or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+  // Locked pill is interactable: touchable, but not touch-modal
+  // while compact so unlock/shade gestures pass around it.
   // Outside-tap swallow toggle: on = expanded window modal, tap
   // collapses and never reaches app below. Off = not-touch-modal,
   // ACTION_OUTSIDE collapses and the tap registers underneath.
-  if(!expanded||locked||!Prefs(this).swallowOutsideTap)
+  if(!expanded||!Prefs(this).swallowOutsideTap)
    f=f or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
   return f}
  private fun applyTouchFlags(){
@@ -1044,7 +1045,8 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
      IslandStore.lockPillDismissed->IslandState.Idle
      // Lockscreen pill: recording first, else padlock. Live
      // activities stay in Now Bar / cards below, not crammed here.
-     primary is IslandState.Recording->primary
+     expanded&&primary!=null&&primary !is IslandState.Idle->primary as IslandState
+     primary is IslandState.Recording->primary as IslandState
      else->IslandState.Locked(open=false)}
     val privacy by IslandStore.privacy.collectAsState()
     val privacyActive=privacy.camera||privacy.mic||privacy.location
@@ -1053,7 +1055,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     // IslandPill's shownExpanded/shownMinimal exactly, so a stale
     // expanded flag on a non-expandable state can't inflate the
     // window. Secondary bubble room only beside a compact primary.
-    val effExpanded=!locked&&(expanded||stackShown)&&
+    val effExpanded=(expanded||stackShown)&&
      (shownState is IslandState.Media||
      shownState is IslandState.Peek||shownState is IslandState.Timer||
      shownState is IslandState.Live||shownState is IslandState.Call||

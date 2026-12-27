@@ -276,7 +276,7 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
    else->Unit}}
  val expandable=displayed is IslandState.Media||displayed is IslandState.Peek||
   displayed is IslandState.Timer||displayed is IslandState.Live||
-  displayed is IslandState.Call||displayed is IslandState.Recording||isFlash(displayed)
+  displayed is IslandState.Call||displayed is IslandState.Recording||displayed is IslandState.Locked||isFlash(displayed)
  // EVEN SIZES: one geometry per presentation tier, identical
  // for every activity, so switching activities never resizes
  // the pill. Compact is one size; minimal splits -- the shell

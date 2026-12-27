@@ -104,7 +104,7 @@ class LockPillActivity:ComponentActivity(){
    IslandGeom.SIDE_GAP_DP+indicatorDp
   val widthDp=minOf(screenWDp,
    IslandGeom.windowWidthDp(compactW,rightExtra))
-  val heightDp=centerYDp+pillH/2f+IslandGeom.TOUCH_BOTTOM_DP+6f
+  val heightDp=if(IslandStore.expanded.value)centerYDp+260f else centerYDp+pillH/2f+IslandGeom.TOUCH_BOTTOM_DP+6f
   val frame=IslandWindowGeometry.clampedFrame(
    displayWidthPx/2f+anchorDp*density,0,
    (widthDp*density).roundToInt(),
@@ -129,6 +129,7 @@ class LockPillActivity:ComponentActivity(){
   onBackPressedDispatcher.addCallback(this,
    object:OnBackPressedCallback(true){
     override fun handleOnBackPressed(){
+     if(IslandStore.expanded.value){IslandStore.expanded.value=false;return}
      IslandStore.lockPillDismissed=true
      // Tell the service in the same step, so the lock Live
      // Update comes down with the pill and neither surface is
@@ -148,7 +149,10 @@ class LockPillActivity:ComponentActivity(){
   window.clearFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
    WindowManager.LayoutParams.FLAG_DIM_BEHIND or
    WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-  window.addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+  // Touchable pill band; not touch-modal, so touches outside the
+  // band go to the keyguard (unlock swipe, shortcuts). Outside
+  // touches are watched only to collapse an expanded card.
+  window.addFlags(WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
@@ -166,8 +170,7 @@ class LockPillActivity:ComponentActivity(){
    // gesture-set expanded/minimal flag grow the pill over the
    // clock/widgets (the window is not touchable, so no lock
    // gesture can set them; this guards state carried in).
-   LaunchedEffect(expanded,minimal){
-    if(expanded)IslandStore.expanded.value=false
+   LaunchedEffect(minimal){
     if(minimal)IslandStore.minimal.value=false}
    // Only the primary live activity renders here. Peeks,
    // transient alerts and the assistant never render over the
@@ -176,6 +179,7 @@ class LockPillActivity:ComponentActivity(){
    val raw=primary
    // Incoming call would render the big card; compact it.
    val shown=when{
+    expanded&&raw!=null&&raw !is IslandState.Idle->raw
     raw is IslandState.Recording->raw
     else->IslandState.Locked(open=false)}
    // No live activity (ended while locked, or a launch that
@@ -208,6 +212,10 @@ class LockPillActivity:ComponentActivity(){
      IslandPill(shown,prefs.idleMode,cut?.widthDp?:18f,
       cut?.heightDp?:18f,scaleX2,scaleY2,maxW,prefs.calibShape,
       prefs.glassBlur,anchor,centerY,screenWDp)}}}}
+ override fun onTouchEvent(e:android.view.MotionEvent):Boolean{
+  if(e.action==android.view.MotionEvent.ACTION_OUTSIDE){
+   IslandStore.expanded.value=false;return true}
+  return super.onTouchEvent(e)}
  override fun onResume(){
   super.onResume()
   // Launched with no secure lock set (keyguard not actually
