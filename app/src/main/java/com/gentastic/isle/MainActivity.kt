@@ -265,9 +265,11 @@ class MainActivity:ComponentActivity(){
     // per IP, so launch + tab entry must not burn it.
     if(prefs.autoUpdate&&System.currentTimeMillis()-
      prefs.lastUpdateCheck>6*3600_000L){
-     prefs.lastUpdateCheck=System.currentTimeMillis()
      val r=withContext(Dispatchers.IO){Updater.checkLatest()}
-     if(r!=null)update=r}}
+     // Cache only success: a failed check must retry next
+     // launch, not sit on "couldn't reach" for six hours.
+     if(r!=null){prefs.lastUpdateCheck=System.currentTimeMillis()
+      update=r}}}
    // Real liquid glass (Kyant recipe): record the pages as a
    // backdrop; the floating tab bar, its blob and the scroll
    // edges refract/blur it. Genuine refraction of pixels behind
@@ -319,7 +321,7 @@ class MainActivity:ComponentActivity(){
     else{
      HorizontalPager(state=pagerState,
       modifier=Modifier.fillMaxSize().then(if(liquidGlass)Modifier.layerBackdrop(backdrop) else Modifier),
-      beyondViewportPageCount=0,key={it}){page->
+      beyondViewportPageCount=1,key={it}){page->
       when(page){
        0->PageColumn(pageScrolls[0]){
         IosLargeTitle("Island")
@@ -1069,10 +1071,11 @@ class MainActivity:ComponentActivity(){
       80f/maxOf(holeMin,pillH+2f*kotlin.math.abs(cy)))
      Box(Modifier.size((holeMin*fit).dp).clip(CircleShape)
       .border(2.dp,Color.White,CircleShape))
+     val pillShape=RoundedCornerShape((pillH*fit/2f).dp)
      Box(Modifier.offset(x=(cx*fit).dp,y=(cy*fit).dp)
       .width((pillW*fit).dp).height((pillH*fit).dp)
-      .clip(CircleShape).background(Color.Black)
-      .border(0.5.dp,Color.White.copy(alpha=0.6f),CircleShape))}
+      .clip(pillShape).background(Color.Black)
+      .border(0.5.dp,Color.White.copy(alpha=0.6f),pillShape))}
     // Values are absolute, from the detected camera: at auto
     // they read the exact detected centre and exact fitted
     // size, never 0/0. A manual nudge shows as a signed delta.

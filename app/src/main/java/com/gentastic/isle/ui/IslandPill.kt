@@ -460,10 +460,10 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
   when{
    pw!=null&&tw<=compactW+1.dp&&pw<=compactW+1.dp&&
     th<=pillH+1.dp&&(ph?:th)<=pillH+1.dp->
-    spring<Dp>(dampingRatio=0.80f,stiffness=205f)
+    spring<Dp>(dampingRatio=0.92f,stiffness=190f)
    pw==null||tw>pw||th>(ph?:th)->
-    spring<Dp>(dampingRatio=0.86f,stiffness=172f)
-   else->spring<Dp>(dampingRatio=0.94f,stiffness=228f)}}
+    spring<Dp>(dampingRatio=0.90f,stiffness=165f)
+   else->spring<Dp>(dampingRatio=0.96f,stiffness=215f)}}
  // Deferred reads: keep the animation States undelegated and read
  // .value only inside layout/graphicsLayer/draw lambdas below.
  // Delegated `by` reads here subscribed this whole composable to
@@ -627,8 +627,8 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
  // right edge springs between those anchors on the shell spec,
  // so idle -> activity carries the dot out through the edge
  // instead of popping; the black disc fades in as it leaves.
- val privacyOutside=(privacy.camera||privacy.mic)&&displayed !is IslandState.Idle&&
-  !big&&tw<=320.dp
+ val privacyOutside=(privacy.camera||privacy.mic||showLocation)&&displayed !is IslandState.Idle&&
+  !big&&tw<=320.dp&&bubbleState==null
  val privacyOffsetTarget=when{
   privacyOutside->(IslandGeom.rightExtraDp(bubbleWDp,false)+
    IslandGeom.SIDE_GAP_DP+indicatorDiameterDp/2f).dp
@@ -805,7 +805,7 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
    // morph, centre-anchored like it; a crisp full shadow
    // behind a faded shell read as a ghost capsule.
    val dip=presenceDip(presenceWeight.value,morph)
-   val pScale=(1f-0.05f*dip)*
+   val pScale=(1f-0.02f*dip)*
     (0.55f+0.45f*shellPresenceAnim.value.coerceIn(0f,1f))
    val sw=wState.value.toPx()*ps*pScale
    val sh=hState.value.toPx()*ps*pScale
@@ -869,7 +869,7 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
     val dip=presenceDip(presenceWeight.value,morph)
     val pres=shellPresenceAnim.value.coerceIn(0f,1f)
     alpha=presenceAlpha(dip)*pres
-    val sc=(1f-0.05f*dip)*(0.55f+0.45f*pres)
+    val sc=(1f-0.02f*dip)*(0.72f+0.28f*pres)
     // Droplet stretch: while the bubble splits/merges the
     // shell elongates a touch toward it, then relaxes.
     val bf=bubbleFrac.value.coerceIn(0f,1f)
@@ -1488,12 +1488,13 @@ private fun presenceAlpha(dip:Float)=
     Color.White,interactive){
     try{pi.send()}catch(e:Exception){}}
    Spacer(Modifier.width(10.dp))}
-  s.stopAction?.let{pi->
+  run{
    Box(Modifier.size(54.dp).clip(CircleShape).background(red)
     .clickable(interactionSource=remember{MutableInteractionSource()},
      indication=null,enabled=interactive){
-     try{pi.send()}catch(e:Exception){}
-     IslandStore.endActivity(s.key)},
+     val pi=s.stopAction?:s.openIntent
+     try{pi?.send()}catch(e:Exception){}
+     if(s.stopAction!=null)IslandStore.endActivity(s.key)},
     contentAlignment=Alignment.Center){
     Box(Modifier.size(18.dp).clip(RoundedCornerShape(4.dp))
      .background(Color.White))}}};return}
@@ -2276,7 +2277,7 @@ private fun fmtRem(rem:Long):String=
  Row(verticalAlignment=Alignment.CenterVertically){
   text.forEachIndexed{i,ch->key(text.length-1-i){
    if(ch.isDigit())RollingDigit(ch,color,size)
-   else Box(Modifier.width((size.value*0.34f).dp)
+   else Box(Modifier.width((size.value*when(ch){'%'->0.98f;':'->0.36f;'.'->0.32f;else->0.62f}).dp)
     .height((size.value*1.22f).dp),contentAlignment=Alignment.Center){
     Text(ch.toString(),color=color,fontSize=size,
      fontWeight=FontWeight.SemiBold,style=Tabular,lineHeight=size,
@@ -2295,7 +2296,7 @@ private fun fmtRem(rem:Long):String=
   p.animateTo(1f,spring(dampingRatio=0.88f,stiffness=260f))
   outgoing=null}}
  val cellH=(size.value*1.34f).dp
- Box(Modifier.width((size.value*0.62f).dp).height(cellH)
+ Box(Modifier.width((size.value*0.66f).dp).height(cellH)
   .clip(RectangleShape),contentAlignment=Alignment.Center){
   outgoing?.let{old->Text(old.toString(),color=color,fontSize=size,
    fontWeight=FontWeight.SemiBold,style=Tabular,lineHeight=size,
@@ -2734,7 +2735,7 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
    val w=size.width;val h=size.height
    val cx=w/2f
    val glyphCy=h*0.82f
-   val arcR=w*0.36f
+   val arcR=w*0.32f
    val arcCy=h*0.30f
    // Beam cone from the glyph head fanning up: width and
    // alpha follow the level continuously.
@@ -2759,8 +2760,8 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
    // Arc: dotted remainder first, solid level over it.
    val arcRect=androidx.compose.ui.geometry.Rect(
     cx-arcR,arcCy-arcR,cx+arcR,arcCy+arcR)
-   val startA=140f;val sweep=260f
-   val dotR=2.8.dp.toPx()
+   val startA=150f;val sweep=240f
+   val dotR=2.2.dp.toPx()
    var a=startA
    while(a<=startA+sweep){
     val rad=a*0.017453292f
@@ -2770,7 +2771,7 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
    if(on&&brightness>0.005f)
     drawArc(Color.White,startA,sweep*brightness,false,
      Offset(cx-arcR,arcCy-arcR),Size(arcR*2f,arcR*2f),
-     style=Stroke(4.5.dp.toPx(),cap=StrokeCap.Round))
+     style=Stroke(3.dp.toPx(),cap=StrokeCap.Round))
    // Sun glyph at the arc end (full level).
    val endRad=(startA+sweep)*0.017453292f
    val sunC=Offset(cx+arcR*cos(endRad),arcCy+arcR*sin(endRad))
@@ -2835,8 +2836,21 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
   while(true){delay(750)
    chargePct=if(chargePct>=97)78 else chargePct+1}}
  val timer=IslandState.Timer(timerEnd,"Timer",pkg="preview")
+ val demoArt=remember{val b=Bitmap.createBitmap(240,240,Bitmap.Config.ARGB_8888)
+  val c=android.graphics.Canvas(b)
+  val g=android.graphics.LinearGradient(0f,0f,240f,240f,
+   intArrayOf(0xFF1B2A4A.toInt(),0xFF7B2D8B.toInt(),0xFFFF7A45.toInt()),
+   null,android.graphics.Shader.TileMode.CLAMP)
+  c.drawRect(0f,0f,240f,240f,android.graphics.Paint().apply{shader=g})
+  val pnt=android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+  pnt.color=0x66FFFFFF;c.drawCircle(178f,58f,44f,pnt)
+  pnt.color=0x40FFFFFF;c.drawCircle(52f,196f,64f,pnt)
+  pnt.color=0xFFFFFFFF.toInt();pnt.textSize=118f
+  pnt.typeface=android.graphics.Typeface.create(
+   android.graphics.Typeface.SERIF,android.graphics.Typeface.BOLD_ITALIC)
+  c.drawText("\u266A",66f,168f,pnt);b}
  val media=IslandState.Media("Midnight City","M83",true,
-  durationMs=243000L,positionMs=76000L)
+  durationMs=243000L,positionMs=76000L,art=demoArt)
  val scene:Triple<IslandState,Boolean,Boolean?> =when(step){
   0->Triple(timer,false,null)
   1->Triple(timer,true,null)

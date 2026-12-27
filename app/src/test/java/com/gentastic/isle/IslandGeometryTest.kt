@@ -1,5 +1,6 @@
 package com.gentastic.isle
 
+import com.gentastic.isle.data.IslandGeom
 import com.gentastic.isle.data.IslandState
 import com.gentastic.isle.data.IslandWindowGeometry
 import com.gentastic.isle.data.LockPillPolicy
@@ -112,5 +113,13 @@ class IslandGeometryTest {
         assertFalse(TimerTapPolicy.shouldOpenClockFallback(
             compact = false, hasOpenIntent = false,
             packageLaunchable = false))
+    }
+
+    @Test fun calibrationExtremesStayOnScreen() {
+        assertTrue(IslandGeom.pillHeightDp(19f, 2.2f) <= 56f)
+        val (w, h) = IslandGeom.idleSizeDp("camera", 19f, 19f,
+            2.2f, 2.2f, "capsule", true)
+        assertTrue(w <= 320f); assertTrue(h <= 56f)
+        assertTrue(IslandGeom.compactWidthDp(19f, 2.2f, 360f) <= 0.58f * 360f + 1f)
     }
 }

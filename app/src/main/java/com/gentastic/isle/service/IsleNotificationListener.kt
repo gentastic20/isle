@@ -217,11 +217,19 @@ class IsleNotificationListener:NotificationListenerService(){
   if(recPkg&&sbn.isOngoing&&recSignal){
    if(Prefs(applicationContext).indRecording){
     sources["recording"]=sbn.key
+    // Preserve the first-seen start: Samsung reposts this
+    // notification and postTime refreshes, which reset the
+    // elapsed clock to a few seconds mid-recording.
+    val prevRec=IslandStore.allActivities.value
+     .filterIsInstance<IslandState.Recording>()
+     .firstOrNull{!it.voice}
     IslandStore.setActivity(IslandState.Recording(0,
-     startedAtMs=if(sbn.postTime>0)sbn.postTime
+     startedAtMs=prevRec?.startedAtMs?.takeIf{it>0}
+      ?:if(sbn.postTime>0)sbn.postTime
       else System.currentTimeMillis(),
      pkg=sbn.packageName,
-     stopAction=act(-1,"stop"),
+     stopAction=act(-1,"stop","done","finish","end")
+      ?:acts.firstOrNull{!it.label.contains("pause",true)}?.pi,
      pauseAction=act(-1,"pause"),
      openIntent=n.contentIntent))}
    return}

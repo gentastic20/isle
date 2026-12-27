@@ -57,7 +57,7 @@ object IslandGeom{
   * fully covered. Idle and compact share this height, so the
   * shell centre stays on the lens centre in both. */
  fun pillHeightDp(holeHDp:Float,scaleY:Float):Float=
-  maxOf(36.7f*scaleY,minOf(holeHDp+12f,52f)*scaleY).coerceAtLeast(2f)
+  maxOf(36.7f*scaleY,minOf(holeHDp+12f,52f)*scaleY).coerceIn(2f,56f)
  /** Idle shell size. Fit-camera hugs the cutout plus a few dp of
   * padding per side (capsule shape wider); dynamic keeps the
   * wide capsule but never narrower than the cutout plus room.
@@ -83,7 +83,7 @@ object IslandGeom{
    var w=(if(shape=="capsule")maxOf(holeWDp,d)+26f
      else if(wide)holeWDp+2f else d+2f)*scaleX
    if(privacy)w=maxOf(w,d+52f)
-   return Pair(w,(d+2f)*scaleY)}
+   return Pair(w.coerceAtMost(320f),((d+2f)*scaleY).coerceAtMost(56f))}
   var w=115f*scaleX
   if(privacy)w=maxOf(w,holeWDp+48f)
   return Pair(w,pillHeightDp(holeHDp,scaleY))}

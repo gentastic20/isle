@@ -1099,8 +1099,8 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     val bubbleW=if(bubbleKind!=null&&!big)
      IslandGeom.bubbleWidthDp(bubbleKind is IslandState.Timer,scaleX,holeH,scaleY)
      else null
-    val privacyOutside=(privacy.camera||privacy.mic)&&
-     shownState !is IslandState.Idle&&!big&&presetW<=320f
+    val privacyOutside=(privacy.camera||privacy.mic||privacy.location)&&
+     shownState !is IslandState.Idle&&!big&&presetW<=320f&&bubbleW==null
     val rightExtra=IslandGeom.rightExtraDp(bubbleW,privacyOutside)
     // Window = shell preset + touch pad + symmetric room for
     // right-side extras. Anything outside the window falls
@@ -1132,8 +1132,10 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     val centreOffsetPx=(centreOffsetDp*densityNow).roundToInt()
     fun frameFor(wPx:Int,hPx:Int):IslandWindowGeometry.Frame{
      val w=IslandWindowGeometry.evenWidth(wPx)
-     val x=(centreXPx.roundToInt()-centreOffsetPx-w/2)
-      .coerceIn(0,maxOf(0,displayWidthPxNow-w))
+     // Never clamp x to the screen: clamping shifts the shell
+     // centre off the lens for wide tiers (horizontal drift).
+     // FLAG_LAYOUT_NO_LIMITS allows the negative x.
+     val x=centreXPx.roundToInt()-centreOffsetPx-w/2
      return IslandWindowGeometry.Frame(x,targetY,w,hPx)}
     val targetFrame=frameFor(targetW,targetH)
     // Grow immediately, shrink after settle (same centre).
