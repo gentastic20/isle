@@ -446,8 +446,10 @@ object IslandStore{
  private var lastAccessibilityMs=0L
  private var pendingFg:String?=null
  private var pendingFgSet=false
- private val fgHandler=android.os.Handler(
-  android.os.Looper.getMainLooper())
+ // Null under unit tests (no Looper): settle applies inline.
+ private val fgHandler:android.os.Handler?=try{
+  android.os.Handler(android.os.Looper.getMainLooper())}
+  catch(e:Exception){null}
  private val applyPendingFg=Runnable{
   synchronized(this@IslandStore){
    if(!pendingFgSet)return@Runnable
@@ -468,12 +470,12 @@ object IslandStore{
    accessibilityConnected,lastAccessibilityMs,now,
    activities.map{pkgOf(it)}.filter{it.isNotBlank()}.toSet())
   if(!d.accept)return
-  fgHandler.removeCallbacks(applyPendingFg)
-  if(d.settleMs<=0L){pendingFgSet=false
+  fgHandler?.removeCallbacks(applyPendingFg)
+  if(d.settleMs<=0L||fgHandler==null){pendingFgSet=false
    if(foregroundPkg.value!=pkg){
     foregroundPkg.value=pkg;recompute()};return}
   pendingFg=pkg;pendingFgSet=true
-  fgHandler.postDelayed(applyPendingFg,d.settleMs)}
+  fgHandler?.postDelayed(applyPendingFg,d.settleMs)}
  private fun pkgOf(s:IslandState):String=when(s){
   is IslandState.Media->s.pkg;is IslandState.Live->s.pkg
   is IslandState.Timer->s.pkg;is IslandState.Call->s.pkg
