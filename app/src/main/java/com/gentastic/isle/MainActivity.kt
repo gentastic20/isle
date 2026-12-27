@@ -134,7 +134,7 @@ class MainActivity:ComponentActivity(){
    IslandStore.expanded.value=false;IslandStore.minimal.value=false}
   if(i.getStringExtra("demo")=="onboarding"){clearDemo();showOnboarding=true;return}
   val state:IslandState=when(i.getStringExtra("demo")?.lowercase()){
-   "media"->IslandState.Media("Midnight City","M83",playing=true,art=null,pkg="",positionMs=65_000L,durationMs=245_000L)
+   "media"->IslandState.Media("Midnight City","M83",playing=!i.getBooleanExtra("minimal",false),art=null,pkg="",positionMs=65_000L,durationMs=245_000L)
    "privacy"->IslandState.Idle
    "peek"->IslandState.Peek("Isle","Island demo peek — tap to expand",packageName,actions=emptyList())
    "timer"->IslandState.Timer(System.currentTimeMillis()+15*60_000L)
@@ -543,7 +543,7 @@ class MainActivity:ComponentActivity(){
      color=Ios.Label,fontSize=32.sp,
      fontWeight=FontWeight.Bold,letterSpacing=(-0.5).sp,textAlign=TextAlign.Center)
     Spacer(Modifier.height(8.dp))
-    Text("A few permissions, then it just works.\n$grantedCount of 5 granted",
+    Text("A few permissions, then it just works.\n$grantedCount of 6 granted",
      color=Ios.Secondary,fontSize=15.sp,lineHeight=20.sp,textAlign=TextAlign.Center)
     Spacer(Modifier.height(30.dp))
     IosGroup{

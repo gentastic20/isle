@@ -468,7 +468,7 @@ fun IosRow(
             IosIconTile(kind, tile)
             Spacer(Modifier.width(12.dp))
         }
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f).padding(end = if (value != null) 10.dp else 0.dp)) {
             Text(title, color = titleColor, fontFamily = Inter, fontSize = 17.sp,
                 lineHeight = 22.sp, letterSpacing = (-0.41).sp)
             if (subtitle != null) Text(

@@ -96,7 +96,7 @@ adb shell settings put secure enabled_notification_listeners "$PKG/$PKG.service.
 adb shell settings get secure enabled_notification_listeners || true
 adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS || true
 
-start_demo 0;            sleep 4; shot 01-tab-island
+start_demo 0;            sleep 8; shot 01-tab-island
 start_demo 1;            sleep 2; shot 02-tab-updates
 start_demo 2;            sleep 2; shot 03-tab-about
 start_demo 0 media;      sleep 5; shot 04-island-media
