@@ -6,6 +6,7 @@ import android.provider.Settings
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -1493,7 +1494,7 @@ private fun presenceAlpha(dip:Float)=
      IslandStore.endActivity(s.key)},
     contentAlignment=Alignment.Center){
     Box(Modifier.size(18.dp).clip(RoundedCornerShape(4.dp))
-     .background(Color.White))}}};return}
+     .background(Color.White))}}}};return}
  HoleSlots(holeGuardDp,
   {Row(verticalAlignment=Alignment.CenterVertically){
     if(s.countdown>0)Canvas(Modifier.size((24f*scaleF).dp)){
@@ -2715,7 +2716,7 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
    detectTapGestures{off:Offset->
     applyBrightness(1f-off.y/boxH)}}
   .pointerInput(interactive){if(interactive)
-   androidx.compose.foundation.gestures.detectVerticalDragGestures(
+   detectVerticalDragGestures(
     onDragStart={off->dragging=true
      applyBrightness(1f-off.y/boxH)},
     onVerticalDrag={change,_->
