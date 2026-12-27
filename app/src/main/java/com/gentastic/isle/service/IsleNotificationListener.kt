@@ -38,7 +38,10 @@ import com.gentastic.isle.data.*
  */
 class IsleNotificationListener:NotificationListenerService(){
  private val handler=Handler(Looper.getMainLooper())
- private val privacy=PrivacyMonitor(this)
+ // Lazy + applicationContext: a Service property initializer runs
+ // before attachBaseContext, so touching SharedPreferences through
+ // `this` here crashed listener creation (v0.17.0 screenshots CI).
+ private val privacy by lazy{PrivacyMonitor(applicationContext)}
  private var dismiss:Runnable?=null
  /** activity key -> sbn.key that created it (source-matched removal). */
  private val pruneMisses=mutableMapOf<String,Int>()
@@ -762,7 +765,9 @@ class IsleNotificationListener:NotificationListenerService(){
  * its dot immediately via the preference listener. */
 private class PrivacyMonitor(private val ctx:android.content.Context){
  private val handler=Handler(Looper.getMainLooper())
- private val prefs by lazy{Prefs(ctx)}
+ // Created in start(), never in the constructor: the owning
+ // service may not have a base context yet at construction time.
+ private lateinit var prefs:Prefs
  private var prefListener:
   android.content.SharedPreferences.OnSharedPreferenceChangeListener?=null
  private var started=false
@@ -894,6 +899,7 @@ private class PrivacyMonitor(private val ctx:android.content.Context){
    if(!gnssActive){gnssActive=true;publish()}}}
  fun start(){
   if(started)return;started=true
+  if(!::prefs.isInitialized)prefs=Prefs(ctx)
   // Toggling an indicator off clears its dot at once, and
   // toggling it back on republishes the live state.
   prefListener=prefs.listen{k->
