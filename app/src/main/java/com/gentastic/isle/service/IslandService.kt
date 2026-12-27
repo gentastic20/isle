@@ -1125,7 +1125,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     // left edge in the pill, so window resize lag (new root
     // in old surface or reverse) cannot move the centre --
     // tier-varying x was the horizontal-shift root.
-    val targetW=(IslandGeom.windowWidthDp(presetW,rightExtra)*densityNow)
+    val targetW=((maxW/2f+presetW/2f+rightExtra+2f*IslandGeom.TOUCH_PAD_X_DP)*densityNow)
      .roundToInt()
     val targetH=(IslandGeom.windowHeightDp(presetH)*densityNow)
      .roundToInt()
