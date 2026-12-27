@@ -17,8 +17,8 @@ class AnimationRootTest{
  @Test fun peekOverExpandedRestoresTier(){
   IslandStore.setActivity(IslandState.Media("S","A",true))
   IslandStore.expanded.value=true
-  IslandStore.showTransient(IslandState.Peek("T","x"))
-  assertTrue(IslandStore.state.value is IslandState.Peek)
+  IslandStore.showTransient(IslandState.Alert("Ring"))
+  assertTrue(IslandStore.state.value is IslandState.Alert)
   IslandStore.dismissTransient()
   assertTrue(IslandStore.state.value is IslandState.Media)
   assertTrue(IslandStore.expanded.value)}

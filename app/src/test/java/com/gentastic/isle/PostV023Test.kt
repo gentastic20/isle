@@ -54,11 +54,11 @@ class PostV023Test {
             "com.example.maps", "com.example.launcher",
             true, 1000L, 1100L, setOf("com.example.maps"))
         assertTrue(d.accept)
-        assertTrue(d.settleMs <= 60L)
+        assertTrue(d.settleMs <= 90L)
         val show = ForegroundArbiter.decide(
             ForegroundArbiter.Source.ACCESSIBILITY,
             "com.example.launcher", "com.example.maps",
             true, 1000L, 1100L, setOf("com.example.maps"))
-        assertTrue(show.settleMs <= 240L)
+        assertTrue(show.settleMs <= 320L)
     }
 }

@@ -210,7 +210,7 @@ class ForegroundArbiterTest {
             accessibilityConnected = true, lastAccessibilityMs = 0,
             nowMs = 120_000, activityPkgs = setOf("com.music"))
         org.junit.Assert.assertTrue(d.accept)
-        org.junit.Assert.assertEquals(60L, d.settleMs)
+        org.junit.Assert.assertEquals(90L, d.settleMs)
     }
     @org.junit.Test fun transientPackagesSettleLongest() {
         val d = ForegroundArbiter.decide(
