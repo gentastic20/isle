@@ -142,7 +142,7 @@ object IslandGeom{
   * the first or last card. */
  fun mapsCompactWidthDp(idleWDp:Float):Float=maxOf(idleWDp+92f,168f)
  fun flashExpandedSizeDp(expandedWDp:Float): Pair<Float, Float> =
-  Pair(expandedWDp*0.58f, expandedWDp*0.68f)
+  Pair(minOf(expandedWDp*0.48f,168f), minOf(expandedWDp*0.52f,180f))
  fun stackHeightDp(count:Int):Float{
   val shown=count.coerceIn(1,4)
   return shown*76f+(shown-1)*8f+24f+

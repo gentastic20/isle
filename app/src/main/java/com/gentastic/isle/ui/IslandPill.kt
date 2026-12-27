@@ -628,7 +628,7 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
  // so idle -> activity carries the dot out through the edge
  // instead of popping; the black disc fades in as it leaves.
  val privacyOutside=(privacy.camera||privacy.mic||showLocation)&&displayed !is IslandState.Idle&&
-  !big&&tw<=320.dp
+  !big&&tw<=320.dp&&bubbleState==null
  val privacyOffsetTarget=when{
   privacyOutside->(IslandGeom.rightExtraDp(bubbleWDp,false)+
    IslandGeom.SIDE_GAP_DP+indicatorDiameterDp/2f).dp
@@ -923,7 +923,7 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
       scaleF=if(oldExpanded)1f else glyphScale,
       torchOverride=previewTorchOn)}}
    MorphLayer(morph,presenceWeight,true,displayed,shownExpanded,
-    shownMinimal,tw,th,stack=shownStack){
+    shownMinimal,tw,th,stack=shownStack,trailingPad=if(privacyActive&&bubbleState!=null&&!big)26.dp else 0.dp){
     if(shownStack)StackContent(allActivities)
     else Content(displayed,shownExpanded,!preview,shownMinimal,
      holeGuardDp,
@@ -1068,38 +1068,6 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
    contentAlignment=Alignment.Center){
    PrivacyGlyphs(showCamera,showMic,showLocation,indSize,
     holeWDp)}}}
-  // Camera/mic + location together: the dot keeps its disc,
-  // location pops out as a droplet bubble on the other side
-  // with the blue arrow, instead of cramming both into one.
-  if(showLocation&&(showCamera||showMic)&&!big)Box(
-   Modifier.layout{measurable,constraints->
-    val d=indicatorDiameterDp.dp.roundToPx()
-    val placeable=measurable.measure(Constraints.fixed(d,d))
-    val rw=if(constraints.maxWidth==Constraints.Infinity)d
-     else constraints.maxWidth
-    val rh=if(constraints.maxHeight==Constraints.Infinity)d
-     else constraints.maxHeight
-    // Right side, past the privacy disc: the window reserves
-    // room there (asymmetric frame), the left pad is only 6dp
-    // so a left droplet would clip off-window.
-    val cx=rw/2+centreOffsetDp.dp.roundToPx()+
-     wState.value.roundToPx()/2-20.dp.roundToPx()
-    layout(rw,rh){placeable.place(cx-d/2,
-     privacyY.value.roundToPx()-d/2)}}){
-   Box(Modifier.fillMaxSize().graphicsLayer{
-     val a=privacyAnim.value.coerceIn(0f,1f)
-     alpha=a*presenceAlphaState.value
-     scaleX=0.55f+0.45f*a;scaleY=0.55f+0.45f*a
-     translationX=wiggle.value.dp.toPx()}
-    ,
-    contentAlignment=Alignment.Center){
-    Canvas(Modifier.size(
-     (maxOf(holeWDp,19f)*0.98f).coerceIn(19f,27f).dp)){
-     val w=size.width;val h=size.height
-     val arrow=Path().apply{
-      moveTo(w*0.92f,h*0.08f);lineTo(w*0.08f,h*0.46f)
-      lineTo(w*0.42f,h*0.58f);lineTo(w*0.54f,h*0.92f);close()}
-     drawPath(arrow,Color(0xFF0A84FF))}}}}
 private class CoordsHolder{var c:LayoutCoordinates?=null}
 /** Shared art/waveform glide between compact and expanded media.
  * Positions are shell-absolute dp (compact slots vs expanded
@@ -1178,7 +1146,7 @@ private fun presenceAlpha(dip:Float)=
 @Composable private fun MorphLayer(morph:Animatable<Float,AnimationVector1D>,
  presence:Animatable<Float,AnimationVector1D>,
  incoming:Boolean,state:IslandState,expanded:Boolean,minimal:Boolean,
- w:Dp,h:Dp,stack:Boolean=false,content:@Composable ()->Unit){
+ w:Dp,h:Dp,stack:Boolean=false,trailingPad:Dp=0.dp,content:@Composable ()->Unit){
  // Plain holder, not snapshot state: written from the layer phase,
  // must never invalidate composition.
  val blurCache=remember{MorphBlurCache()}
@@ -1263,7 +1231,7 @@ private fun presenceAlpha(dip:Float)=
  // shell reveals it). Measuring at the animated shell size
  // reflowed text, slots and controls every morph frame.
  Box(m,contentAlignment=Alignment.TopCenter){
-  Box(Modifier.requiredSize(w,h).padding(horizontal=padH,vertical=padV),
+  Box(Modifier.requiredSize(w,h).padding(start=padH,end=padH+trailingPad,top=padV,bottom=padV),
    contentAlignment=Alignment.Center){content()}}}
 /** Leading/trailing slots either side of the camera hole: the centre
  * spacer is holeGuardDp wide and always empty, so no content can
@@ -1518,6 +1486,7 @@ private fun presenceAlpha(dip:Float)=
     s.countdown>0->Text(s.countdown.toString(),
      color=Color.White,fontSize=(20f*scaleF).sp,
      fontWeight=FontWeight.SemiBold,style=Tabular)
+    minimalPresent->Spacer(Modifier.size(1.dp))
     else->ElapsedClock(s.startedAtMs,
      if(s.voice)red else Color.White,(14f*scaleF).sp)}})}
 /** Six-bar voice waveform, centre-weighted, one phase clock
@@ -2060,7 +2029,7 @@ private fun navInfo(s:IslandState.Live):NavInfo{
     Text(nav.instruction,color=Color.White,fontSize=16.sp,
      lineHeight=19.sp,fontWeight=FontWeight.SemiBold,maxLines=2,
      overflow=TextOverflow.Ellipsis)
-    val sub=listOf(nav.etaLabel,nav.remaining.ifBlank{nav.distance})
+    val sub=listOf(nav.remaining.ifBlank{nav.distance})
      .filter{it.isNotBlank()}.distinct().joinToString(" \u00b7 ")
     if(sub.isNotBlank())Text(sub,
      color=Color.White.copy(alpha=0.62f),fontSize=13.sp,
@@ -2869,7 +2838,7 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
   8->Triple(IslandState.Hello,false,null)
   9->Triple(IslandState.Alert("Silent","","","silent"),false,null)
   else->Triple(IslandState.Idle,false,null)}
- BoxWithConstraints(modifier.fillMaxWidth().height(252.dp)
+ BoxWithConstraints(modifier.fillMaxWidth().height(280.dp)
   .clip(RoundedCornerShape(28.dp))
   .background(Brush.linearGradient(listOf(
    Color(0xFF1B2A4A),Color(0xFF3A1C4D),Color(0xFF5A2A1A)))),

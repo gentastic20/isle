@@ -1100,7 +1100,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
      IslandGeom.bubbleWidthDp(bubbleKind is IslandState.Timer,scaleX,holeH,scaleY)
      else null
     val privacyOutside=(privacy.camera||privacy.mic||privacy.location)&&
-     shownState !is IslandState.Idle&&!big&&presetW<=320f
+     shownState !is IslandState.Idle&&!big&&presetW<=320f&&bubbleW==null
     val rightExtra=IslandGeom.rightExtraDp(bubbleW,privacyOutside)
     // Window = shell preset + touch pad + symmetric room for
     // right-side extras. Anything outside the window falls
