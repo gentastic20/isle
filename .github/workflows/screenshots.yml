@@ -63,7 +63,7 @@ jobs:
           profile: pixel_6
           force-avd-creation: false
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          disable-animations: true
+          disable-animations: false
           emulator-boot-timeout: 600
           # Real script file: the runner executes inline script line-by-line
           # in separate shells, so retries/functions/multi-line constructs
@@ -104,7 +104,7 @@ jobs:
             timeout 30 adb pull /sdcard/morph.mp4 screenshots/morph.mp4;
             command -v ffmpeg >/dev/null || sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg;
             ffmpeg -y -loglevel error -i screenshots/morph.mp4 -vf fps=10 screenshots/frame-%03d.png;
-            ffmpeg -y -loglevel error -i screenshots/morph.mp4 -vf "fps=12,scale=540:-1:flags=lanczos,split[s0][s1];[s0]palettegen=max_colors=128[p];[s1][p]paletteuse=dither=bayer" screenshots/transitions.gif;
+            ffmpeg -y -loglevel error -i screenshots/morph.mp4 -vf "fps=25,scale=600:-2:flags=lanczos,split[s0][s1];[s0]palettegen=max_colors=128[p];[s1][p]paletteuse=dither=bayer" screenshots/transitions.gif;
             ls -lh screenshots/transitions.gif screenshots/morph.mp4;
             ls screenshots/frame-*.png;
             uniq=$(md5sum screenshots/frame-*.png | cut -d" " -f1 | sort -u | wc -l | tr -d " ");

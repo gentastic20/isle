@@ -29,12 +29,12 @@
 ## See it move
 
 <p align="center">
-  <img src="docs/assets/transitions.gif" alt="Isle preview and island transitions" width="380">
+  <a href="docs/assets/transitions.mp4"><img src="docs/assets/transitions.gif" alt="Isle island transitions" width="520"></a>
 </p>
 
 <p align="center">
-  <em>The in-app preview and the real island share one blur transition —
-  recorded from the app itself in CI.</em>
+  <em>Tap for the smooth 60fps video. Real island states, one blur
+  transition everywhere.</em>
 </p>
 
 ## Screenshots
