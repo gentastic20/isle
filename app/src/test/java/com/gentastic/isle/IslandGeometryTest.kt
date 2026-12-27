@@ -88,14 +88,12 @@ class IslandGeometryTest {
         }
     }
 
-    @Test fun lockPillOnlyForLiveActivityWhileLocked() {
+    @Test fun lockPillPadlockShowsWhileLockedUnlessDismissed() {
         val timer = IslandState.Timer(System.currentTimeMillis() + 60_000)
         assertTrue(LockPillPolicy.shouldShow(true, false, timer))
-        assertFalse(LockPillPolicy.shouldShow(true, false, null))
-        assertFalse(LockPillPolicy.shouldShow(
+        assertTrue(LockPillPolicy.shouldShow(true, false, null))
+        assertTrue(LockPillPolicy.shouldShow(
             true, false, IslandState.Idle))
-        assertFalse(LockPillPolicy.shouldShow(
-            true, false, IslandState.Alert("Charging", "80%")))
         assertFalse(LockPillPolicy.shouldShow(true, true, timer))
         assertFalse(LockPillPolicy.shouldShow(false, false, timer))
     }
