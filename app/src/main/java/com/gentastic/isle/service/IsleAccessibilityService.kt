@@ -22,7 +22,8 @@ import android.view.accessibility.AccessibilityEvent
  * What this service deliberately does NOT do: it requests
  * no window content (canRetrieveWindowContent=false in the
  * config), no gestures, no interactive-window retrieval,
- * and it ignores every accessibility event. It reads
+ * and it reads only the foreground package name from
+ * window-state events (for suppression). It reads
  * nothing from the screen and performs no actions; its
  * only job is to lend IslandService a window layer. The
  * config declares no event types beyond the minimum the
@@ -66,7 +67,14 @@ class IsleAccessibilityService:AccessibilityService(){
  override fun onDestroy(){
   if(instance==this)instance=null
   super.onDestroy()}
- /** No-op by design: no content is retrieved and no event
-  * is acted on. See the class header. */
- override fun onAccessibilityEvent(event:AccessibilityEvent?){}
+ /** Window-state events only: the foreground package name
+  * (no content, no text) feeds activity suppression, so
+  * entering Settings/another app clears a stale usage-stats
+  * latch immediately instead of hiding the pill there.
+  * System UI (shade/keyguard) and Isle itself never count. */
+ override fun onAccessibilityEvent(event:AccessibilityEvent?){
+  if(event?.eventType!=AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED)return
+  val pkg=event.packageName?.toString()?:return
+  if(pkg==packageName||pkg=="com.android.systemui")return
+  com.gentastic.isle.data.IslandStore.setForegroundPkg(pkg)}
  override fun onInterrupt(){}}

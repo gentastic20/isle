@@ -85,39 +85,26 @@ jobs:
             bash -euo pipefail -c '
             PKG=com.gentastic.isle;
             mkdir -p screenshots;
-            start_demo() { timeout 30 adb shell am start -n "$PKG/.MainActivity"
-            --activity-clear-top --activity-single-top --ei tab 0
-            --es demo media "$@"; };
-            frame() { timeout 30 adb shell screencap -p "/sdcard/$1.png";
-            timeout 30 adb pull "/sdcard/$1.png" "screenshots/$1.png";
-            sz=$(stat -c%s "screenshots/$1.png");
-            echo "$1.png $sz bytes"; test "$sz" -gt 20000; };
             timeout 60 adb wait-for-device;
-            start_demo; sleep 4; frame 24-frame-compact-settled;
-            start_demo --ez expanded true;
-            for i in 1 2 3 4 5 6; do frame "25-frame-expand-$i"; sleep 0.05; done;
-            sleep 2; frame 26-frame-expanded-settled;
-            start_demo;
-            for i in 1 2 3 4 5 6; do frame "27-frame-collapse-$i"; sleep 0.05; done;
-            sleep 2; frame 28-frame-compact-again;
-            uniq() { md5sum "$@" | cut -d" " -f1 | sort -u | wc -l | tr -d " "; };
-            expand_uniq=$(uniq screenshots/24-frame-compact-settled.png
-            screenshots/25-frame-expand-*.png
-            screenshots/26-frame-expanded-settled.png);
-            collapse_uniq=$(uniq screenshots/26-frame-expanded-settled.png
-            screenshots/27-frame-collapse-*.png
-            screenshots/28-frame-compact-again.png);
-            expand_mid=$(uniq screenshots/25-frame-expand-*.png);
-            collapse_mid=$(uniq screenshots/27-frame-collapse-*.png);
-            echo "expand sequence distinct: $expand_uniq (mid-morph $expand_mid)";
-            echo "collapse sequence distinct: $collapse_uniq (mid-morph $collapse_mid)";
-            test "$expand_uniq" -ge 3;
-            test "$collapse_uniq" -ge 3;
-            a=$(md5sum screenshots/24-frame-compact-settled.png | cut -d" " -f1);
-            b=$(md5sum screenshots/26-frame-expanded-settled.png | cut -d" " -f1);
-            c=$(md5sum screenshots/28-frame-compact-again.png | cut -d" " -f1);
-            test "$a" != "$b"; test "$b" != "$c";
-            echo "Frame sequences captured and distinct."'
+            timeout 30 adb shell am start -n "$PKG/.MainActivity" --activity-clear-top --activity-single-top --ei tab 0 --es demo media;
+            sleep 4;
+            timeout 30 adb shell rm -f /sdcard/morph.mp4;
+            timeout 30 adb shell screenrecord --time-limit 7 --bit-rate 8000000 /sdcard/morph.mp4 &
+            REC=$!;
+            sleep 1;
+            timeout 30 adb shell am start -n "$PKG/.MainActivity" --activity-clear-top --activity-single-top --ei tab 0 --es demo media --ez expanded true;
+            sleep 2;
+            timeout 30 adb shell am start -n "$PKG/.MainActivity" --activity-clear-top --activity-single-top --ei tab 0 --es demo media;
+            sleep 2;
+            wait $REC || true;
+            timeout 30 adb pull /sdcard/morph.mp4 screenshots/morph.mp4;
+            command -v ffmpeg >/dev/null || sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg;
+            ffmpeg -y -loglevel error -i screenshots/morph.mp4 -vf fps=10 screenshots/frame-%03d.png;
+            ls screenshots/frame-*.png;
+            uniq=$(md5sum screenshots/frame-*.png | cut -d" " -f1 | sort -u | wc -l | tr -d " ");
+            echo "morph recording distinct frames: $uniq";
+            test "$uniq" -ge 8;
+            echo "Frame sequence captured from recording and distinct."'
         timeout-minutes: 30
       - uses: actions/upload-artifact@v4
         if: always()
@@ -126,4 +113,5 @@ jobs:
           path: |
             screenshots/*.png
             screenshots/*.txt
+            screenshots/*.mp4
           if-no-files-found: error

@@ -176,15 +176,13 @@ class LockPillActivity:ComponentActivity(){
    val raw=primary
    // Incoming call would render the big card; compact it.
    val shown=when{
-    raw is IslandState.Call&&raw.incoming->raw.copy(incoming=false)
-    raw!=null->raw
-    else->IslandState.Idle}
+    raw is IslandState.Recording->raw
+    else->IslandState.Locked(open=false)}
    // No live activity (ended while locked, or a launch that
    // raced its end): leave the normal lockscreen completely
    // alone instead of lingering as an idle band.
-   LaunchedEffect(primary){
-    if(!LockPillPolicy.isLiveActivity(primary))
-     finishAndRemoveTask()}
+   // Padlock pill shows on every lock (unless dismissed);
+   // live activities remain in system cards below.
    // Re-derive the band frame when the cutout probe lands or
    // calibration changes, in the same frame as the pill.
    SideEffect{applyLockFrame()}
@@ -196,7 +194,7 @@ class LockPillActivity:ComponentActivity(){
    val screenWDp=getSystemService(
     android.view.WindowManager::class.java)
     .maximumWindowMetrics.bounds.width()/density
-   val maxW=minOf(371f,screenWDp-24f)
+   val maxW=(screenWDp-32f).coerceAtLeast(240f)
    val pillH=IslandGeom.pillHeightDp(cut?.heightDp?:18f,scaleY2)
    // Offset so the shell centre sits on the camera centre,
    // matching the overlay math: the pill root carries its

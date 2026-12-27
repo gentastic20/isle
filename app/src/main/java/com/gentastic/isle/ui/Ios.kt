@@ -250,16 +250,18 @@ fun IosGlyph(kind: IosIconKind, color: Color, modifier: Modifier = Modifier) {
             IosIconKind.Download -> {
                 // Filled down arrow landing in a tray: solid shaft
                 // and head, thick tray walls, no thin line work.
-                drawRoundRect(color, p(0.415f, 0.05f),
-                    Size(w * 0.17f, h * 0.40f),
-                    CornerRadius(w * 0.05f, w * 0.05f))
-                val head = Path().apply {
-                    moveTo(w * 0.22f, h * 0.38f)
+                // One union path: no shaft/head intersection seam.
+                val arrow = Path().apply {
+                    moveTo(w * 0.415f, h * 0.05f)
+                    lineTo(w * 0.585f, h * 0.05f)
+                    lineTo(w * 0.585f, h * 0.38f)
                     lineTo(w * 0.78f, h * 0.38f)
                     lineTo(w * 0.50f, h * 0.70f)
+                    lineTo(w * 0.22f, h * 0.38f)
+                    lineTo(w * 0.415f, h * 0.38f)
                     close()
                 }
-                drawPath(head, color)
+                drawPath(arrow, color)
                 val tray = Path().apply {
                     moveTo(w * 0.13f, h * 0.58f)
                     lineTo(w * 0.26f, h * 0.58f)
@@ -280,16 +282,17 @@ fun IosGlyph(kind: IosIconKind, color: Color, modifier: Modifier = Modifier) {
             IosIconKind.Install -> {
                 // Same filled arrow-into-tray family as Download,
                 // arrow a touch higher so the two stay distinct.
-                drawRoundRect(color, p(0.425f, 0.04f),
-                    Size(w * 0.15f, h * 0.34f),
-                    CornerRadius(w * 0.045f, w * 0.045f))
-                val head = Path().apply {
-                    moveTo(w * 0.27f, h * 0.32f)
+                val arrow = Path().apply {
+                    moveTo(w * 0.425f, h * 0.04f)
+                    lineTo(w * 0.575f, h * 0.04f)
+                    lineTo(w * 0.575f, h * 0.32f)
                     lineTo(w * 0.73f, h * 0.32f)
                     lineTo(w * 0.50f, h * 0.60f)
+                    lineTo(w * 0.27f, h * 0.32f)
+                    lineTo(w * 0.425f, h * 0.32f)
                     close()
                 }
-                drawPath(head, color)
+                drawPath(arrow, color)
                 val tray = Path().apply {
                     moveTo(w * 0.15f, h * 0.62f)
                     lineTo(w * 0.27f, h * 0.62f)

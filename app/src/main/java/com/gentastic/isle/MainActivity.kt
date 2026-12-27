@@ -26,6 +26,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -103,6 +104,8 @@ class MainActivity:ComponentActivity(){
  private fun listenerOk()=Settings.Secure.getString(contentResolver,
   "enabled_notification_listeners")?.contains(packageName)==true
  private fun usageOk()=Foreground.hasAccess(this)
+ private fun accessibilityOk()=Settings.Secure.getString(contentResolver,
+  Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)?.contains(packageName)==true
  private fun batteryOk()=try{getSystemService(android.os.PowerManager::class.java)
   .isIgnoringBatteryOptimizations(packageName)}catch(e:Exception){false}
  private fun runtimeMissing():List<String>{
@@ -112,7 +115,7 @@ class MainActivity:ComponentActivity(){
    want.add(android.Manifest.permission.POST_NOTIFICATIONS)
   return want.filter{!hasPerm(it)}}
  private fun allRequiredGranted()=Settings.canDrawOverlays(this)&&listenerOk()&&
-  runtimeMissing().isEmpty()&&Updater.canInstall(this)&&batteryOk()&&usageOk()
+  accessibilityOk()&&runtimeMissing().isEmpty()&&Updater.canInstall(this)&&batteryOk()&&usageOk()
  // Liquid glass is always on with no screen capture, so there is
  // no consent flow, capture service or glass toggle to manage here.
  override fun onNewIntent(i:Intent){super.onNewIntent(i);setIntent(i);applyDemo(i)}
@@ -130,7 +133,7 @@ class MainActivity:ComponentActivity(){
   fun clearDemo(){IslandStore.dismissTransient();IslandStore.clearFocus()
    IslandStore.removeActivity("media");IslandStore.removeActivity("timer")
    IslandStore.removeActivity("live")
-   IslandStore.removeActivity("call:$packageName")
+   IslandStore.removeActivity("call:$packageName");IslandStore.removeActivity("recording");IslandStore.removeActivity("Alert");IslandStore.stackShown.value=false
    IslandStore.expanded.value=false;IslandStore.minimal.value=false}
   if(i.getStringExtra("demo")=="onboarding"){clearDemo();showOnboarding=true;return}
   val state:IslandState=when(i.getStringExtra("demo")?.lowercase()){
@@ -144,6 +147,10 @@ class MainActivity:ComponentActivity(){
    "idle"->IslandState.Idle
    "call"->IslandState.Call("Santhi",packageName,true)
    "live"->IslandState.Live("12 min","MG Road · 3.2 km",packageName,42)
+   "recording"->IslandState.Recording(0)
+   "flashlight"->IslandState.Alert("Flashlight on","3/5","",kind="flashlight")
+   "locked"->IslandState.Locked(false)
+   "picker"->IslandState.TimerPicker(900)
    "assistant"->IslandState.Assistant("speaking","what's the weather like",
     "It's 24 degrees and clear in Durgapur, cooling to 17 tonight.",0.6f)
    else->return}
@@ -173,12 +180,15 @@ class MainActivity:ComponentActivity(){
  // Start tap needed; service onStartCommand re-attaches overlay.
  override fun onResume(){super.onResume()
   val prefs=Prefs(this)
+  // Prompt on every app open until every required grant lands
+  // (demo/screenshot launches carry a tab extra and skip it).
+  if(!intent.hasExtra("tab")&&!allRequiredGranted())showOnboarding=true
   if(prefs.enabled&&Settings.canDrawOverlays(this))
    IslandService.start(this)}
  override fun onCreate(b:Bundle?){super.onCreate(b);val prefs=Prefs(this)
   // First launch: ask for every required permission up front, in one
   // guided flow. Upgraders who already granted everything skip it.
-  showOnboarding=!prefs.onboarded&&!allRequiredGranted()
+  showOnboarding=!allRequiredGranted()
   // Animated loading only on a cold start (process was dead /
   // first launch), never on return from recents or a demo
   // relaunch. Content composes underneath, so the reveal is
@@ -500,6 +510,7 @@ class MainActivity:ComponentActivity(){
   val installOk=remember(tick){Updater.canInstall(this@MainActivity)}
   val battOk=remember(tick){batteryOk()}
   val usageOkS=remember(tick){usageOk()}
+  val accessOk=remember(tick){accessibilityOk()}
   fun finish(){prefs.onboarded=true
    if(prefs.enabled&&Settings.canDrawOverlays(this@MainActivity))
     IslandService.start(this@MainActivity)
@@ -507,6 +518,11 @@ class MainActivity:ComponentActivity(){
   fun grantOverlay(){startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
    Uri.parse("package:$packageName")))}
   fun grantListener(){startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))}
+  fun grantAccessibility(){try{startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))}
+   catch(e:Exception){startActivity(Intent(Settings.ACTION_SETTINGS))}}
+  fun openAppInfo(){try{startActivity(Intent(
+    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+    Uri.fromParts("package",packageName,null)))}catch(e:Exception){}}
   fun grantRuntime(){requestPermissions(runtimeMissing().toTypedArray(),7)}
   fun grantInstall(){Updater.requestInstallPermission(this@MainActivity)}
   fun grantUsage(){try{startActivity(Intent(
@@ -518,12 +534,13 @@ class MainActivity:ComponentActivity(){
   val next:Pair<String,()->Unit>?=when{
    !overlayOk->"Allow Display Over Other Apps" to {grantOverlay()}
    !listenOk->"Allow Notification Access" to {grantListener()}
+   !accessOk->"Allow Accessibility Overlay" to {grantAccessibility()}
    !runtimeOk->"Allow Microphone, Calls & Notifications" to {grantRuntime()}
    !installOk->"Allow Isle to Install Updates" to {grantInstall()}
    !battOk->"Allow Unrestricted Battery" to {grantBattery()}
    !usageOkS->"Allow Usage Access" to {grantUsage()}
    else->null}
-  val grantedCount=listOf(overlayOk,listenOk,runtimeOk,installOk,battOk,usageOkS).count{it}
+  val grantedCount=listOf(overlayOk,listenOk,accessOk,runtimeOk,installOk,battOk,usageOkS).count{it}
   LaunchedEffect(next==null){if(next!=null)while(true){tick++;
    kotlinx.coroutines.delay(1000)}}
   // Flat dark capsule CTA floating over the permission list
@@ -553,6 +570,9 @@ class MainActivity:ComponentActivity(){
      PermRow(IosIconKind.Bell,Ios.Red,"Notification Access",
       "Media, calls, timers and live activities come from here.",listenOk){grantListener()}
      IosDivider()
+     PermRow(IosIconKind.Accessibility,Ios.Teal,"Accessibility Overlay",
+      "Island above shade, lockscreen and status bar. No screen reading.",accessOk){grantAccessibility()}
+     IosDivider()
      PermRow(IosIconKind.Mic,Ios.Orange,"Microphone, Calls & Notifications",
       "Voice search, answering calls from the island, and its lockscreen presence.",runtimeOk){grantRuntime()}
      IosDivider()
@@ -564,7 +584,10 @@ class MainActivity:ComponentActivity(){
      IosDivider()
      PermRow(IosIconKind.Expand,Ios.Purple,"Usage Access",
       "Hides an activity while its own app is on screen.",usageOkS){grantUsage()}}
-    Spacer(Modifier.height(16.dp))}
+    Spacer(Modifier.height(16.dp))
+    if(!listenOk||!accessOk)IosGroup(header="Restricted setting?",
+     footer="Sideloaded apps can be blocked at first. 1) Tap Notification Access or Accessibility above and tap Isle's toggle once; if you see Restricted setting, tap OK. 2) Open App Info below, tap the three dots at top right, then Allow restricted settings and confirm. 3) Come back and turn the toggle on. If the three-dot item is missing, do step 1 first or it is already allowed."){
+     IosPlainButton("Open App Info — Allow Restricted Settings"){openAppInfo()}}}
    Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
     .padding(horizontal=16.dp,vertical=8.dp)){
     if(next!=null)IosButton(next.first){next.second()}
@@ -642,7 +665,13 @@ class MainActivity:ComponentActivity(){
    IosRow(IosIconKind.Flashlight,Ios.Yellow,"Flashlight",
     "Tap to switch the torch",value=if(torch)"On" else "Off",
     valueColor=if(torch)Ios.Yellow else Ios.Secondary,chevron=true){
-    torch=DeviceActions.torch(this@MainActivity)}}
+    torch=DeviceActions.torch(this@MainActivity)
+    if(torch){IslandStore.setActivity(IslandState.Alert("Flashlight on","","",kind="flashlight"));IslandStore.expanded.value=true}}}
+   IosDivider()
+   IosRow(IosIconKind.Clock,Ios.Orange,"Timer Picker",
+    "Scrub the ruler in the island to start a timer",chevron=true){
+    IslandService.start(this@MainActivity)
+    IslandStore.showTransient(IslandState.TimerPicker(900))}
   if(showAssistant)AssistantCard(prefs,active)
   if(showAppearance)IosGroup(header="Appearance",
    footer=if(try{getSystemService(android.view.WindowManager::class.java)
@@ -744,122 +773,44 @@ class MainActivity:ComponentActivity(){
  // detached bubble and indicator chips; it deliberately does
  // not reuse the overlay's internals.
  @Composable private fun PreviewIsland(prefs:Prefs,torch:Boolean){
-  var tick by remember{mutableStateOf(0)}
-  DisposableEffect(prefs){val l=prefs.listen{tick++}
-   onDispose{prefs.unlisten(l)}}
-  val cut by CutoutStore.info.collectAsState()
-  if(tick<0)return // reading tick subscribes to the change feed
-  val calibKey=cut?.let{"_${it.displayId}_${it.rotation}"}?:""
-  val csx=prefs.calibScaleX(calibKey);val csy=prefs.calibScaleY(calibKey)
-  val (idleW,idleH)=IslandGeom.idleSizeDp(prefs.idleMode,
-   cut?.widthDp?:18f,cut?.heightDp?:18f,csx,csy,prefs.calibShape,false)
-  // Shown larger than life so small settings stay readable,
-  // but every dimension still moves in proportion.
-  val pillW=maxOf(idleW*1.5f,132f*csx).coerceAtMost(248f)
-  val pillH=maxOf(idleH*1.5f,34f*csy).coerceIn(18f,62f)
-  val offX=(prefs.calibX(calibKey)*0.5f).coerceIn(-44f,44f)
-  val offY=(prefs.calibY(calibKey)*0.5f).coerceIn(-16f,16f)
-  val glass=prefs.liquidGlass;val ind=prefs.indSize
-  val hair=prefs.hairline
-  val pillShape=RoundedCornerShape(
-   (if(prefs.calibShape=="circle")pillH/2f else pillH*0.34f).dp)
-  val rim=Brush.verticalGradient(listOf(
-   Color.White.copy(alpha=if(glass)0.75f else 0.60f),
-   Color.White.copy(alpha=0.16f),
-   Color.White.copy(alpha=if(glass)0.50f else 0.38f)))
-  val shellBg=if(glass)Brush.verticalGradient(listOf(
-    Color.Black.copy(alpha=0.52f),Color.Black.copy(alpha=0.72f),
-    Color.White.copy(alpha=0.10f)))
-   else Brush.verticalGradient(listOf(Color.Black,Color.Black))
-  val privacy=listOfNotNull(
-   if(prefs.indMic)IosIconKind.Mic to Ios.Orange else null,
-   if(prefs.indCamera)IosIconKind.Camera to Ios.Green else null,
-   if(prefs.indLocation)IosIconKind.Location to Ios.Blue else null)
-  val system=listOfNotNull(
-   if(prefs.indBluetooth)IosIconKind.Bluetooth to Ios.Blue else null,
-   if(prefs.indWifi)IosIconKind.Wifi to Ios.Teal else null,
-   if(prefs.indAirplane)IosIconKind.Plane to Ios.Orange else null,
-   if(prefs.indDnd)IosIconKind.Moon to Ios.Indigo else null,
-   if(prefs.indBattery)IosIconKind.Battery to Ios.Green else null,
-   if(prefs.indSilent)IosIconKind.Silent to Ios.Red else null,
-   if(torch)IosIconKind.Flashlight to Ios.Yellow else null)
-  val now=java.util.Calendar.getInstance()
-  val clock="${now.get(java.util.Calendar.HOUR).let{if(it==0)12 else it}}:"+
-   now.get(java.util.Calendar.MINUTE).toString().padStart(2,'0')
-  IosGroup(header="Live Preview",
-   footer="Every change below lands here instantly -- calibration, "+
-    "size, hairline, indicators and glass. The real island "+
-    "follows the same settings."){
-   Box(Modifier.padding(16.dp).fillMaxWidth().height(150.dp)
+  // Cycling preview images (drawn scenes), cross-blurring with the
+  // same content-only progressive blur as the island morph. The
+  // old hand-built live imitation drifted from real geometry.
+  var index by remember{mutableIntStateOf(0)}
+  var previous by remember{mutableIntStateOf(-1)}
+  val morph=remember{androidx.compose.animation.core.Animatable(1f)}
+  LaunchedEffect(Unit){while(true){kotlinx.coroutines.delay(2800)
+   previous=index;index=(index+1)%5
+   morph.snapTo(0f)
+   morph.animateTo(1f,spring(dampingRatio=0.86f,stiffness=300f))}}
+  IosGroup(header="Preview",
+   footer="Island states cycle with the same blur transition. Calibration and indicator settings apply to the real island instantly."){
+   Box(Modifier.padding(16.dp).fillMaxWidth().height(190.dp)
     .clip(RoundedCornerShape(20.dp))
     .background(Brush.linearGradient(listOf(
-     Color(0xFF1B2A4A),Color(0xFF3A1C4D),Color(0xFF5A2A1A))))){
-    if(prefs.glassBlur)Box(Modifier.fillMaxSize().background(
-     Brush.radialGradient(listOf(
-      Color.White.copy(alpha=0.14f),Color.Transparent))))
-    if(prefs.statusBar)Row(Modifier.align(Alignment.TopCenter)
-     .fillMaxWidth().padding(horizontal=18.dp,vertical=10.dp),
-     horizontalArrangement=Arrangement.SpaceBetween,
-     verticalAlignment=Alignment.CenterVertically){
-     Text(clock,color=Color.White,fontFamily=Inter,fontSize=15.sp,
-      fontWeight=FontWeight.SemiBold)
-     Row(horizontalArrangement=Arrangement.spacedBy(7.dp),
-      verticalAlignment=Alignment.CenterVertically){
-      system.forEach{(kind,tint)->
-       IosGlyph(kind,tint,Modifier.size((15f*ind).dp))}}}
-    Row(Modifier.align(Alignment.Center)
-     .offset(x=offX.dp,y=offY.dp)
-     .graphicsLayer{alpha=if(prefs.enabled)1f else 0.35f},
-     horizontalArrangement=Arrangement.spacedBy(8.dp),
-     verticalAlignment=Alignment.CenterVertically){
-     if(prefs.opening=="left")PreviewBubble(pillH,shellBg,rim,hair)
-     Box(Modifier.width(pillW.dp).height(pillH.dp).clip(pillShape)
-      .background(shellBg).border(hair.dp,rim,pillShape)
-      .padding(horizontal=12.dp),contentAlignment=Alignment.Center){
-      Row(Modifier.fillMaxWidth(),
-       horizontalArrangement=Arrangement.SpaceBetween,
-       verticalAlignment=Alignment.CenterVertically){
-       Box(Modifier.size(minOf(pillH*0.42f,18f).dp).clip(CircleShape)
-        .background(Color(0xFF1A1A22))
-        .border(0.5.dp,Color.White.copy(alpha=0.25f),CircleShape))
-       Row(horizontalArrangement=Arrangement.spacedBy(3.dp),
-        verticalAlignment=Alignment.CenterVertically){
-        listOf(0.45f,0.85f,0.6f,1f).forEach{f->
-         Box(Modifier.width(3.5.dp).height((pillH*0.42f*f).dp)
-          .clip(RoundedCornerShape(2.dp))
-          .background(Ios.Orange))}}
-       Row(horizontalArrangement=Arrangement.spacedBy(5.dp),
-        verticalAlignment=Alignment.CenterVertically){
-        privacy.forEach{(kind,tint)->
-         IosGlyph(kind,tint,Modifier.size((15f*ind).dp))}}}}
-     if(prefs.opening!="left")PreviewBubble(pillH,shellBg,rim,hair)}
-    if(!prefs.statusBar)Row(Modifier.align(Alignment.BottomCenter)
-     .padding(bottom=12.dp)
-     .graphicsLayer{alpha=if(prefs.enabled)1f else 0.35f},
-     horizontalArrangement=Arrangement.spacedBy(6.dp),
-     verticalAlignment=Alignment.CenterVertically){
-     if(system.isEmpty())Text("No system indicators",
-      color=Color.White.copy(alpha=0.55f),fontFamily=Inter,
-      fontSize=12.sp)
-     else system.forEach{(kind,tint)->
-      Box(Modifier.size((26f*ind).dp).clip(CircleShape)
-       .background(Color.Black.copy(alpha=0.55f))
-       .border(hair.dp,rim,CircleShape),
-       contentAlignment=Alignment.Center){
-       IosGlyph(kind,tint,Modifier.size((15f*ind).dp))}}}
-    if(!prefs.enabled)Text("Island off",
-     color=Color.White.copy(alpha=0.7f),fontFamily=Inter,
-     fontSize=12.sp,modifier=Modifier.align(Alignment.BottomCenter)
-      .padding(bottom=if(prefs.statusBar)12.dp else 44.dp))}}}
-
- @Composable private fun PreviewBubble(pillH:Float,shellBg:Brush,
-  rim:Brush,hair:Float){
-  Box(Modifier.size(pillH.dp).clip(CircleShape)
-   .background(shellBg).border(hair.dp,rim,CircleShape),
-   contentAlignment=Alignment.Center){
-   IosGlyph(IosIconKind.Clock,Ios.Orange,
-    Modifier.size((pillH*0.52f).dp))}}
-
+     Color(0xFF1B2A4A),Color(0xFF3A1C4D),Color(0xFF5A2A1A)))),
+    contentAlignment=Alignment.Center){
+    if(previous>=0)Box(Modifier.graphicsLayer{
+      val p=morph.value;alpha=1f-p;scaleX=1f-0.04f*p;scaleY=scaleX}
+     .blur((14f*morph.value).dp)){PreviewScene(previous)}
+    Box(Modifier.graphicsLayer{
+      val p=morph.value;alpha=p;scaleX=0.96f+0.04f*p;scaleY=scaleX}
+     .blur((14f*(1f-morph.value)).dp)){PreviewScene(index)}}}}
+ @Composable private fun PreviewScene(i:Int){
+  val titles=listOf("Now Playing","Timer","Screen Recording","Flashlight","Locked")
+  val subs=listOf("Midnight City","14:59","Recording","Level 3 of 5","")
+  val accents=listOf(Color(0xFFFF375F),Color(0xFFFF9F0A),Color(0xFFFF453A),Color(0xFFFFD60A),Color.White)
+  Box(Modifier.width(300.dp).height(if(i==0)120.dp else 64.dp)
+   .clip(RoundedCornerShape(if(i==0)36.dp else 32.dp)).background(Color.Black)
+   .padding(horizontal=20.dp),contentAlignment=Alignment.CenterStart){
+   Row(verticalAlignment=Alignment.CenterVertically){
+    Box(Modifier.size(40.dp).clip(CircleShape)
+     .background(accents[i].copy(alpha=0.25f)),contentAlignment=Alignment.Center){
+     if(i==2)Box(Modifier.size(13.dp).clip(CircleShape).background(Color(0xFFFF453A)))
+     else Text(listOf("♪","◷","●","☀","🔒")[i],color=accents[i],fontSize=18.sp)}
+    Spacer(Modifier.width(14.dp))
+    Column{Text(titles[i],color=Color.White,fontSize=16.sp,fontWeight=FontWeight.SemiBold)
+     if(subs[i].isNotBlank())Text(subs[i],color=Color.White.copy(alpha=0.65f),fontSize=14.sp)}}}}}
  @Composable private fun CustomisationCard(prefs:Prefs){
   var indSize by remember{mutableStateOf(prefs.indSize)}
   var hairline by remember{mutableStateOf(prefs.hairline)}
@@ -892,6 +843,15 @@ class MainActivity:ComponentActivity(){
    IosDivider()
    IosToggleRow(IosIconKind.Silent,Ios.Red,"Silent Mode",
     "Shown while the phone is silenced",prefs.indSilent){prefs.indSilent=it}
+   IosDivider()
+   IosToggleRow(IosIconKind.Camera,Ios.Red,"Screen Recording",
+    "Red dot in the island while recording",prefs.indRecording){prefs.indRecording=it}
+   IosDivider()
+   IosToggleRow(IosIconKind.Flashlight,Ios.Yellow,"Flashlight",
+    "Compact indicator and brightness control while on",prefs.indFlashlight){prefs.indFlashlight=it}
+   IosDivider()
+   IosToggleRow(IosIconKind.Expand,Ios.Blue,"Outside Tap Swallow",
+    "Expanded island: outside tap only collapses, nothing underneath registers",prefs.swallowOutsideTap){prefs.swallowOutsideTap=it}
    IosDivider(inset=16.dp)
    Column(Modifier.padding(16.dp),
     verticalArrangement=Arrangement.spacedBy(14.dp)){

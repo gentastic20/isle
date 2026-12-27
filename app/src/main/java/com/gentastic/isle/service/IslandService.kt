@@ -181,7 +181,10 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
    WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
   if(locked)f=f or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-  if(!expanded||locked)
+  // Outside-tap swallow toggle: on = expanded window modal, tap
+  // collapses and never reaches app below. Off = not-touch-modal,
+  // ACTION_OUTSIDE collapses and the tap registers underneath.
+  if(!expanded||locked||!Prefs(this).swallowOutsideTap)
    f=f or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
   return f}
  private fun applyTouchFlags(){
@@ -217,7 +220,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
   val rects=TouchGate.rects(frame.width,shellWpx,shellHpx,pillHpx,
    (IslandGeom.TOUCH_TOP_DP*density).roundToInt(),bubbleWpx,
    (IslandGeom.SIDE_GAP_DP*density).roundToInt(),
-   (6f*density).roundToInt(),privacyOutside,
+   (2f*density).roundToInt(),privacyOutside,
    (IslandGeom.PRIVACY_CIRCLE_DP*density).roundToInt(),
    privacyOffsetPx,(2f*density).roundToInt())
   val prevRects=touchRects
@@ -495,12 +498,15 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
    override fun onTorchModeChanged(id:String,enabled:Boolean){
     TorchState.onPlatformChanged(enabled)
     val cur=IslandStore.state.value
-    if(enabled&&!locked&&cur !is IslandState.Call)
-     flashIndicator(IslandState.Alert("Flashlight on",
-      torchLevelText(),"",kind="flashlight"),2600)
-    else if(!enabled&&cur is IslandState.Alert&&
-     cur.label.contains("Flashlight"))
-     IslandStore.dismissTransient(cur)}
+    if(enabled&&Prefs(this@IslandService).indFlashlight){
+     // Persistent while on: compact indicator stays discoverable,
+     // tap/hold expands segmented control. Not a 2.6s flash.
+     IslandStore.setActivity(IslandState.Alert("Flashlight on",
+      torchLevelText(),"",kind="flashlight"))}
+    else if(!enabled){
+     IslandStore.removeActivity("Alert")
+     if(cur is IslandState.Alert&&cur.label.contains("Flashlight"))
+      IslandStore.dismissTransient(cur)}}
    // Strength changes (our slider or another app's) update
    // the shared state and refresh a showing flashlight
    // indicator in place. API 33+ callback; never invoked
@@ -509,10 +515,22 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     newStrengthLevel:Int){
     TorchState.onPlatformChanged(true,newStrengthLevel)
     val cur=IslandStore.state.value
-    if(cur is IslandState.Alert&&cur.kind=="flashlight"&&!locked)
-     IslandStore.showTransient(IslandState.Alert(
+    if(Prefs(this@IslandService).indFlashlight)
+     IslandStore.setActivity(IslandState.Alert(
       "Flashlight on",torchLevelText(),"",kind="flashlight"))}}
   cam.registerTorchCallback(torchCb!!,Handler(Looper.getMainLooper()))
+  // Android 15 screen-recording visibility callback (indicator
+  // only; Isle never captures). Samsung recorder may not use
+  // MediaProjection, so notification detection remains primary.
+  if(Build.VERSION.SDK_INT>=35)try{
+   val wm2=getSystemService(WindowManager::class.java)
+   wm2.addScreenRecordingCallback(mainExecutor){state->
+    if(state==WindowManager.SCREEN_RECORDING_STATE_VISIBLE){
+     if(Prefs(this).indRecording)
+      IslandStore.setActivity(IslandState.Recording(0))}
+    else if(IslandStore.activity("recording")!=null)
+     IslandStore.removeActivity("recording")}}
+  catch(e:Exception){}
   // No backdrop blur: the shell is flat opaque black in every
   // presentation, so there is nothing to blur behind and no
   // blur listener to keep alive.
@@ -546,7 +564,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
    var since=System.currentTimeMillis()-Foreground.SEED_LOOKBACK_MS
    var lastReseedMs=0L
    while(true){
-    delay(800)
+    delay(350)
     val now=System.currentTimeMillis()
     if(locked){
      // Nothing is "foreground" over the keyguard: a stale
@@ -556,7 +574,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
      foregroundReseedDue=true}
     else{
      val reseedDue=foregroundReseedDue||
-      Foreground.needsReseed(fg,now)||now-lastReseedMs>60_000L
+      Foreground.needsReseed(fg,now)||now-lastReseedMs>15_000L
      if(reseedDue){
       foregroundReseedDue=false;lastReseedMs=now
       val lookback=if(Foreground.needsReseed(fg,now))
@@ -611,7 +629,15 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
   * resync, and the activity's own unlock notice, so a missed
   * broadcast cannot strand either surface. Idempotent. */
  private fun handback(){
+  val wasLocked=locked
   locked=false;IslandStore.lockPillDismissed=false
+  if(wasLocked){
+   // Padlock shackle opens in place, then pill collapses away
+   // to the live activity / idle already underneath.
+   val open=IslandState.Locked(open=true)
+   IslandStore.showTransient(open)
+   Handler(Looper.getMainLooper()).postDelayed(
+    {IslandStore.dismissTransient(open)},700)}
   // Whatever was foreground before locking is stale now:
   // reseed the suppression latch from a long lookback.
   foregroundReseedDue=true
@@ -825,11 +851,11 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
   val (w,h)=when(s){
    is IslandState.Idle->Pair(idleW,idleH)
    is IslandState.Media->when{
-    expanded->Pair(371f,196f)
+    expanded->Pair(maxW,196f)
     minimal->Pair(idleW,idleH)
     else->Pair(compactW,compactH)}
    is IslandState.Timer->when{
-    expanded->Pair(371f,112f)
+    expanded->Pair(maxW,112f)
     minimal->Pair(idleW,idleH)
     else->Pair(compactW,compactH)}
    is IslandState.Live->when{
@@ -838,15 +864,15 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     // mirroring the renderer exactly keeps the gate rect
     // and window on the visual shell.
     s.headingText.isNotBlank()||s.etaText.isNotBlank()||
-     s.routeProgress>=0->Pair(371f,128f)
-    s.progress>=0->Pair(371f,140f)
-    else->Pair(371f,128f)}
+     s.routeProgress>=0->Pair(maxW,128f)
+    s.progress>=0->Pair(maxW,140f)
+    else->Pair(maxW,128f)}
    is IslandState.Call->
-    if(s.incoming||expanded)Pair(371f,128f)
+    if(s.incoming||expanded)Pair(maxW,128f)
     else Pair(compactW,compactH)
-   is IslandState.Assistant->Pair(371f,
+   is IslandState.Assistant->Pair(maxW,
     if(s.response.isNotBlank())200f else 150f)
-   is IslandState.Peek->Pair(371f,when{
+   is IslandState.Peek->Pair(maxW,when{
     !expanded->84f
     s.actions.isNotEmpty()->176f
     s.text.isBlank()->116f
@@ -860,8 +886,11 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
    is IslandState.Alert->when{
     !alertAllowed(s,prefs)->Pair(idleW,idleH)
     s.label=="Charging"->Pair(320f,compactH)
-    s.kind=="flashlight"&&expanded->Pair(371f,148f)
-    else->Pair(371f,84f)}
+    s.kind=="flashlight"&&expanded->Pair(maxW,148f)
+    else->Pair(maxW,84f)}
+   is IslandState.Recording->if(expanded)Pair(maxW,112f) else Pair(compactW,compactH)
+   is IslandState.Locked->Pair(compactW,compactH)
+   is IslandState.TimerPicker->Pair(maxW,150f)
    else->Pair(idleW,idleH)}
   return minOf(w,maxW) to h}
  private fun showOverlay(){
@@ -979,7 +1008,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     val displayWidthPxNow=getSystemService(WindowManager::class.java)
      .maximumWindowMetrics.bounds.width()
     val screenWDp=displayWidthPxNow/densityNow
-    val maxW=minOf(371f,screenWDp-24f)
+    val maxW=(screenWDp-32f).coerceAtLeast(240f)
     val s by IslandStore.state.collectAsState()
     val expanded by IslandStore.expanded.collectAsState()
     val minimal by IslandStore.minimal.collectAsState()
@@ -995,7 +1024,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
      val l=prefs.listen{k->
       if(k==null||k.startsWith("calib")||k=="idleMode"||
        k=="glassBlur"||k=="opening"||k.startsWith("ind")||
-       k=="hairline"||k=="statusBar")prefTick++}
+       k=="hairline"||k=="statusBar"||k=="swallowOutsideTap")prefTick++}
      onDispose{prefs.unlisten(l)}}
     @Suppress("UNUSED_EXPRESSION") prefTick
     val key=cut?.let{"_${it.displayId}_${it.rotation}"}?: ""
@@ -1009,11 +1038,14 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     // header): transients wait for unlock, a dismissal
     // leaves the plain lockscreen, expanded/minimal are
     // forced off. Unlocked, the store state renders as-is.
+    val stackShown by IslandStore.stackShown.collectAsState()
+    val allActs by IslandStore.allActivities.collectAsState()
     val shownState=if(!locked)s else when{
      IslandStore.lockPillDismissed->IslandState.Idle
-     s is IslandState.Peek||s is IslandState.Alert||
-      s is IslandState.Assistant->primary?:IslandState.Idle
-     else->s}
+     // Lockscreen pill: recording first, else padlock. Live
+     // activities stay in Now Bar / cards below, not crammed here.
+     primary is IslandState.Recording->primary
+     else->IslandState.Locked(open=false)}
     val privacy by IslandStore.privacy.collectAsState()
     val privacyActive=privacy.camera||privacy.mic||privacy.location
     // Fixed window per presentation tier, computed from the same
@@ -1021,10 +1053,11 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     // IslandPill's shownExpanded/shownMinimal exactly, so a stale
     // expanded flag on a non-expandable state can't inflate the
     // window. Secondary bubble room only beside a compact primary.
-    val effExpanded=!locked&&expanded&&
+    val effExpanded=!locked&&(expanded||stackShown)&&
      (shownState is IslandState.Media||
      shownState is IslandState.Peek||shownState is IslandState.Timer||
      shownState is IslandState.Live||shownState is IslandState.Call||
+     shownState is IslandState.Recording||
      (shownState as? IslandState.Alert)?.kind=="flashlight")
     val effMinimal=!locked&&minimal&&!effExpanded&&
      (shownState is IslandState.Media||
@@ -1034,8 +1067,9 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
      (shownState as? IslandState.Alert)?.let{
       it.label!="Charging"&&alertAllowed(it,prefs)}==true||
      (shownState as? IslandState.Call)?.incoming==true
-    val (presetW,presetH)=presetDp(shownState,effExpanded,
+    val (presetW,presetH0)=presetDp(shownState,effExpanded,
      effMinimal,prefs,holeW,holeH,scaleX,scaleY,maxW,privacyActive)
+    val presetH=if(stackShown)(allActs.size.coerceIn(1,4)*84+24).toFloat() else presetH0
     // Right-side extras beside the shell: detached bubble
     // (secondary activity, or the primary itself shrunk to
     // minimal), then the privacy circle outside a compact

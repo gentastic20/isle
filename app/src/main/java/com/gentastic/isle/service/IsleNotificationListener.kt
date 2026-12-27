@@ -205,6 +205,19 @@ class IsleNotificationListener:NotificationListenerService(){
    n.flags and Notification.FLAG_PROMOTED_ONGOING!=0
   val timeLike=Regex("""^\d{1,2}:\d{2}(:\d{2})?$""")
   val blob="$title $text $sub $shortCrit $primaryInfo $secondaryInfo"
+  // Screen recording indicator (never capture): Samsung capture /
+  // system recorder ongoing notification with stop/pause/record
+  // signal. Screenshot toolbar from same package has no such
+  // ongoing stop action, so it does not false-positive.
+  val recPkg=sbn.packageName=="com.samsung.android.app.smartcapture"||
+   sbn.packageName.startsWith("com.android.systemui")
+  val recSignal=blob.contains("record",true)||
+   acts.any{it.label.contains("stop",true)||it.label.contains("pause",true)}
+  if(recPkg&&sbn.isOngoing&&recSignal){
+   if(Prefs(applicationContext).indRecording){
+    sources["recording"]=sbn.key
+    IslandStore.setActivity(IslandState.Recording(0))}
+   return}
   // Samsung Clock's timer notification is custom-RemoteViews/Now-Bar:
   // chronometer extras, category, ongoing flag and actions are NOT
   // guaranteed, and it may arrive as a group summary or with the
@@ -712,7 +725,7 @@ class IsleNotificationListener:NotificationListenerService(){
   // vanish and pop back. If the same source re-posts within
   // the grace window, sources[key] is set again and the
   // pending removal no-ops.
-  for(key in listOf("call:${sbn.packageName}","live:${sbn.packageName}","timer")){
+  for(key in listOf("call:${sbn.packageName}","live:${sbn.packageName}","timer","recording")){
    if(sources[key]==sbn.key){
     sources.remove(key)
     android.os.Handler(android.os.Looper.getMainLooper())

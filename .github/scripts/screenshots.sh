@@ -136,6 +136,10 @@ shot 22-island-timer-unknown-expanded
 # Gen S24 regression: charging was a 371x84 banner. Apple is a
 # compact 320x37 peek: bolt + green battery fill + green percent.
 start_demo 0 charging;   sleep 3; shot 23-island-charging
+start_demo 0 recording;  sleep 3; shot 24-island-recording
+start_demo 0 flashlight expanded; sleep 3; shot 25-island-flashlight
+start_demo 0 locked;     sleep 3; shot 26-island-locked
+start_demo 0 picker;     sleep 3; shot 27-island-timer-picker
 start_demo 0 idle;       sleep 2
 
 adb shell dumpsys activity services "$PKG" | grep -i islandservice || true
@@ -148,7 +152,9 @@ for f in 01-tab-island 02-tab-updates 03-tab-about 04-island-media \
          15-island-idle 16-onboarding 17-island-assistant \
          18-island-expand-midmorph 19-island-collapse-midmorph \
          20-island-minimal-split 21-island-minimal-restored \
-         22-island-timer-unknown-expanded 23-island-charging; do
+         22-island-timer-unknown-expanded 23-island-charging \
+         24-island-recording 25-island-flashlight 26-island-locked \
+         27-island-timer-picker; do
   sz=$(stat -c%s "screenshots/$f.png" 2>/dev/null || echo 0)
   echo "$f.png $sz bytes"
   [ "$sz" -gt 20000 ] || { echo "MISSING/BLANK screenshot: $f.png"; exit 1; }
@@ -179,4 +185,4 @@ for pair in "04-island-media 05-island-media-expanded" \
     exit 1
   fi
 done
-echo "All 23 screenshots captured, verified and distinct where required."
+echo "All 27 screenshots captured, verified and distinct where required."

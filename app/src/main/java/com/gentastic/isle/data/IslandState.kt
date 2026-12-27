@@ -76,7 +76,7 @@ sealed interface IslandState{
  data class Alert(val label:String,val value:String="",val icon:String="",
   val kind:String=""):IslandState{
   override val key:String="Alert"
-  override val priority:Int=0}
+  override val priority:Int get()=if(kind=="flashlight")70 else 0}
  data class Call(val name:String,val pkg:String="",val incoming:Boolean=true,
   val answer:PendingIntent?=null,val decline:PendingIntent?=null,
   val startedAtMs:Long=0):IslandState{
@@ -93,6 +93,19 @@ sealed interface IslandState{
   override val priority:Int=80}
  /** Assistant session: phase listening|thinking|speaking|error,
   * live transcript, spoken answer, mic level 0..1 for the wave. */
+ /** Screen recording indicator only: countdown 3..1, then 0 = recording.
+  * Isle never captures the screen; detection is notification based. */
+ data class Recording(val countdown:Int=0):IslandState{
+  override val key:String="recording"
+  override val priority:Int=85}
+ /** Lockscreen padlock state: closed on lock, open during unlock. */
+ data class Locked(val open:Boolean=false):IslandState{
+  override val key:String="locked"
+  override val priority:Int=95}
+ /** Timer picker ruler in the expanded island. */
+ data class TimerPicker(val seconds:Int=300):IslandState{
+  override val key:String="timerpicker"
+  override val priority:Int=0}
  data class Assistant(val phase:String="listening",val transcript:String="",
   val response:String="",val level:Float=0.3f):IslandState{
   override val key:String="Assistant"
@@ -346,8 +359,7 @@ object LockPillPolicy{
   s is IslandState.Media||s is IslandState.Timer||
   s is IslandState.Live||s is IslandState.Call
  fun shouldShow(locked:Boolean,dismissed:Boolean,
-  primary:IslandState?):Boolean=
-  locked&&!dismissed&&isLiveActivity(primary)}
+  primary:IslandState?):Boolean=locked&&!dismissed}
 
 /** Compact timer tap routing. A tap opens the clock app; a hold
  * expands (handled by the pill gestures). The pill opens the
@@ -397,6 +409,10 @@ object IslandStore{
  val primary=MutableStateFlow<IslandState?>(null)
  val expanded=MutableStateFlow(false)
  val minimal=MutableStateFlow(false)
+ /** Pull-down on expanded: stack of every active card. */
+ val stackShown=MutableStateFlow(false)
+ /** Every visible activity, priority order, for the stack. */
+ val allActivities=MutableStateFlow<List<IslandState>>(emptyList())
  private val activities=mutableListOf<IslandState>()
  private var transient:IslandState?=null
  private var focusKey:String?=null
@@ -446,6 +462,7 @@ object IslandStore{
    if(it.key==focusKey&&!callPreempts&&
     (focusPinned||it.priority>=topPriority))1000 else it.priority})
   primary.value=vis.maxByOrNull{it.priority}
+  allActivities.value=sorted
   val shownTransient=transient?.takeIf{!suppressed(it)}
   state.value=shownTransient?:sorted.firstOrNull()?:IslandState.Idle
   secondary.value=if(shownTransient==null)sorted.getOrNull(1) else sorted.firstOrNull()}
@@ -495,8 +512,10 @@ object IslandStore{
   * the tap passes through to the app below (service window
   * flags), it must not dismiss or switch anything. */
  @Synchronized fun collapseExpanded():Boolean{
+  if(stackShown.value){stackShown.value=false;return true}
   if(!expanded.value)return false
   expanded.value=false;return true}
+ @Synchronized fun showStack(){if(allActivities.value.isNotEmpty())stackShown.value=true}
  /** 10s of nothing: retire every dormant activity so the island
   * goes empty (or drops just the stale secondary bubble while a
   * real activity keeps running). Expanded/minimal reset only
@@ -526,10 +545,10 @@ object IslandStore{
   val target=secondary.value?:return
   if(target.key==state.value.key)return
   focusKey=target.key;focusUntilMs=Long.MAX_VALUE;focusPinned=false
-  expanded.value=false;minimal.value=false;recompute()}
+  expanded.value=false;minimal.value=false;stackShown.value=false;recompute()}
  /** Bring a named activity forward (bubble tap with a known key). */
  @Synchronized fun focusActivity(key:String){
   if(activities.none{it.key==key}||state.value.key==key)return
   focusKey=key;focusUntilMs=Long.MAX_VALUE;focusPinned=true
-  expanded.value=false;minimal.value=false;recompute()}
+  expanded.value=false;minimal.value=false;stackShown.value=false;recompute()}
  @Synchronized fun clearFocus(){focusKey=null;focusPinned=false;recompute()}}
