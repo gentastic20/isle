@@ -619,6 +619,7 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
     initialVelocity=-gv)}
   if(k!=null)lastBubbleGlyphKey=k}
  val rootCoords=remember{CoordsHolder()}
+ val shellFracX=remember{floatArrayOf(0f)}
  // Privacy indicator placement. Idle (and big cards, where an
  // outside circle would leave the screen): inside the shell's
  // right edge. Compact activity: just outside the right edge
@@ -846,9 +847,11 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
     val compactPx=compactHF.dp.roundToPx()
     val topPx=IslandGeom.TOUCH_TOP_DP.dp.roundToPx()+
      if(sh<=compactPx+4)(compactPx-sh)/2 else 0
+    val exactLeft=(rw-wState.value.toPx())/2f+
+     centreOffsetDp.dp.toPx()-padPx
+    shellFracX[0]=exactLeft-exactLeft.toInt()
     layout(rw,rh){placeable.place(
-     (rw-sw)/2+centreOffsetDp.dp.roundToPx()-padPx,
-     topPx-padPx)}}){
+     exactLeft.toInt(),topPx-padPx)}}){
   // Presence dissolve: shell AND content (this layer wraps
   // both) blur + scale + fade through the morph midpoint and
   // resolve back -- the fruity disappear/reappear. Identity
@@ -859,6 +862,12 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
   // cached, null-at-rest effect the content layers use, so
   // a settled island pays no offscreen pass.
   Box(Modifier.fillMaxSize().graphicsLayer{
+    // Subpixel centre: layout placement is integer px and shell
+    // width parity flips as it springs, alternating centre by
+    // 0.5px. Compensate fractionally in layer phase so centre
+    // is exact every frame. Root width is fixed (service), so
+    // size.width here is stable across tiers.
+    translationX=shellFracX[0]
     // Presence envelope: appear/disappear melts through a
     // slight shrink + fade + blur at the morph midpoint and
     // resolves crisp at both ends, so no presentation ever
@@ -871,9 +880,7 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
     val sc=0.72f+0.28f*pres
     // Droplet stretch: while the bubble splits/merges the
     // shell elongates a touch toward it, then relaxes.
-    val bf=bubbleFrac.value.coerceIn(0f,1f)
-    val stretch=1f+0.035f*sin(3.1415927f*bf)
-    scaleX=sc*stretch;scaleY=sc*(2f-stretch)
+    scaleX=sc;scaleY=sc
     transformOrigin=TransformOrigin(0.5f,0.5f)
     renderEffect=null}
    .padding(24.dp)){

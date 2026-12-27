@@ -103,7 +103,7 @@ jobs:
             wait $REC || true;
             timeout 30 adb pull /sdcard/morph.mp4 screenshots/morph.mp4;
             command -v ffmpeg >/dev/null || sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg;
-            ffmpeg -y -loglevel error -i screenshots/morph.mp4 -vf fps=10 screenshots/frame-%03d.png;
+            ffmpeg -y -loglevel error -i screenshots/morph.mp4 screenshots/frame-%04d.png; ffprobe -v error -select_streams v:0 -show_entries stream=avg_frame_rate,nb_frames,duration -of default=noprint_wrappers=1 screenshots/morph.mp4;
             ffmpeg -y -loglevel error -i screenshots/morph.mp4 -vf "fps=25,scale=600:-2:flags=lanczos,split[s0][s1];[s0]palettegen=max_colors=128[p];[s1][p]paletteuse=dither=bayer" screenshots/transitions.gif;
             ls -lh screenshots/transitions.gif screenshots/morph.mp4;
             ls screenshots/frame-*.png;

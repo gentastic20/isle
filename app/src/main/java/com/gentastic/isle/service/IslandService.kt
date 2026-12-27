@@ -925,8 +925,8 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
      val x=ev.x.toInt();val y=ev.y.toInt()
      gestureOnIsland=touchOnIsland(x,y);gestureTracked=true
      downAtMs=ev.eventTime;downX=ev.x;downY=ev.y
-     if(!gestureOnIsland){IslandStore.collapseExpanded();return true}}
-    MotionEvent.ACTION_MOVE->if(gestureTracked&&!gestureOnIsland)return true}
+     if(!gestureOnIsland){IslandStore.collapseExpanded();return false}}
+    MotionEvent.ACTION_MOVE->if(gestureTracked&&!gestureOnIsland)return false}
    val handled=super.dispatchTouchEvent(ev)
    if(ev.actionMasked==MotionEvent.ACTION_UP||
     ev.actionMasked==MotionEvent.ACTION_CANCEL){
@@ -1105,7 +1105,15 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     // Window = shell preset + touch pad + symmetric room for
     // right-side extras. Anything outside the window falls
     // through to the app below while collapsed.
-    val targetW=(IslandGeom.windowWidthDp(presetW,rightExtra)*densityNow)
+    // FIXED window width at every tier (expanded width + pad).
+    // Tier-varying width was the horizontal-shift root: window
+    // x/width and Compose root width update in different
+    // transactions, so one presented frame had new x with old
+    // root (or reverse) and shell centre jumped by half the
+    // width delta. Constant width/x means no transaction can
+    // move the centre; only height varies (top-anchored).
+    // Compact+bubble/privacy fit inside expanded width.
+    val targetW=(IslandGeom.windowWidthDp(maxW,0f)*densityNow)
      .roundToInt()
     val targetH=(IslandGeom.windowHeightDp(presetH)*densityNow)
      .roundToInt()
