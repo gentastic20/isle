@@ -795,7 +795,7 @@ class MainActivity:ComponentActivity(){
      .blur((14f*morph.value).dp)){PreviewScene(previous)}
     Box(Modifier.graphicsLayer{
       val p=morph.value;alpha=p;scaleX=0.96f+0.04f*p;scaleY=scaleX}
-     .blur((14f*(1f-morph.value)).dp)){PreviewScene(index)}}}
+     .blur((14f*(1f-morph.value)).dp)){PreviewScene(index)}}}}
  @Composable private fun PreviewScene(i:Int){
   val titles=listOf("Now Playing","Timer","Screen Recording","Flashlight","Locked")
   val subs=listOf("Midnight City","14:59","Recording","Level 3 of 5","")
@@ -810,7 +810,7 @@ class MainActivity:ComponentActivity(){
      else Text(listOf("♪","◷","●","☀","◉")[i],color=accents[i],fontSize=18.sp)}
     Spacer(Modifier.width(14.dp))
     Column{Text(titles[i],color=Color.White,fontSize=16.sp,fontWeight=FontWeight.SemiBold)
-     if(subs[i].isNotBlank())Text(subs[i],color=Color.White.copy(alpha=0.65f),fontSize=14.sp)}}}}}
+     if(subs[i].isNotBlank())Text(subs[i],color=Color.White.copy(alpha=0.65f),fontSize=14.sp)}}}}
  @Composable private fun CustomisationCard(prefs:Prefs){
   var indSize by remember{mutableStateOf(prefs.indSize)}
   var hairline by remember{mutableStateOf(prefs.hairline)}
