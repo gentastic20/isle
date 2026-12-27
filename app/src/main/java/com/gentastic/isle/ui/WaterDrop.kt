@@ -20,6 +20,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -63,7 +65,7 @@ fun WaterDrop(
             morph.snapTo(0f)
             // Under-damped on purpose: the overshoot past 1f is what
             // flips the stretch into a gel bulge before settling.
-            morph.animateTo(1f, spring(dampingRatio = 0.48f, stiffness = 340f))
+            morph.animateTo(1f, spring(dampingRatio = 0.52f, stiffness = 240f))
         }
     }
 
@@ -78,7 +80,7 @@ fun WaterDrop(
     }
     val targetX = if (hug) anchorOffsetDp else 0f
     val x by animateFloatAsState(
-        targetX, spring(dampingRatio = 0.68f, stiffness = 460f), label = "anchorX",
+        targetX, spring(dampingRatio = 0.66f, stiffness = 330f), label = "anchorX",
     )
 
     val m: Modifier = Modifier
@@ -125,12 +127,12 @@ internal fun dropletTravel(f: Float): Float {
  * plain circle once detached. Overshoot squashes it slightly. */
 internal fun dropletScaleX(f: Float): Float {
     val base = 0.62f + 0.38f * f.coerceIn(0f, 1.08f)
-    return base * (1f + 0.16f * sin(PI.toFloat() * f.coerceIn(0f, 1f)))
+    return base * (1f + 0.12f * sin(PI.toFloat() * f.coerceIn(0f, 1f)))
 }
 
 internal fun dropletScaleY(f: Float): Float {
     val base = 0.62f + 0.38f * f.coerceIn(0f, 1.08f)
-    return base * (1f - 0.09f * sin(PI.toFloat() * f.coerceIn(0f, 1f)))
+    return base * (1f - 0.07f * sin(PI.toFloat() * f.coerceIn(0f, 1f)))
 }
 
 /** Unscaled left edge of the bubble for split fraction [f]: starts
@@ -221,7 +223,24 @@ internal fun DropletNeck(
             quadraticBezierTo(midX, cy + neckHalf * waist, xA, cy + neckHalf)
             close()
         }
+        // Drawn shadow under the neck, matching the bodies it
+        // joins, then the fill, then a very thin hairline along
+        // the two concave waists so the boundary stays readable
+        // mid-split without a seam across either body.
+        withTransform({ translate(0f, 2.5.dp.toPx()) }) {
+            drawPath(path, Color.Black.copy(alpha = 0.16f))
+        }
         drawPath(path, Color.Black)
+        val hairline = Path().apply {
+            moveTo(xA, cy - neckHalf)
+            quadraticBezierTo(midX, cy - neckHalf * waist, xB, cy - halfB)
+            moveTo(xB, cy + halfB)
+            quadraticBezierTo(midX, cy + neckHalf * waist, xA, cy + neckHalf)
+        }
+        drawPath(
+            hairline, Color.White.copy(alpha = 0.13f),
+            style = Stroke(width = max(1f, 0.5.dp.toPx())),
+        )
         // Round the roots into both bodies so no corner shows
         // where the bridge meets either cap.
         drawCircle(Color.Black, neckHalf, Offset(xA, cy))

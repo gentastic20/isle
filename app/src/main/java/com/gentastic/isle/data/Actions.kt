@@ -48,6 +48,27 @@ object DeviceActions {
         true
     } catch (e: Exception) { false }
 
+    /** Opens the clock app at its timers screen, falling back to
+     * the alarms screen when no timers handler is present. Used
+     * for a compact timer tap when the timer carries neither an
+     * open intent nor a launchable package. */
+    fun openClock(ctx: Context): Boolean {
+        for (action in listOf(
+            AlarmClock.ACTION_SHOW_TIMERS,
+            AlarmClock.ACTION_SHOW_ALARMS,
+        )) {
+            try {
+                ctx.startActivity(
+                    Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+                return true
+            } catch (e: Exception) {
+                // No handler for this screen; try the next one.
+            }
+        }
+        return false
+    }
+
     fun timer(ctx: Context, minutes: Int = 5): Boolean = try {
         ctx.startActivity(
             Intent(AlarmClock.ACTION_SET_TIMER)

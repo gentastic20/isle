@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -22,42 +23,41 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import com.gentastic.isle.data.CutoutStore
+import com.gentastic.isle.data.IslandGeom
 import com.gentastic.isle.data.IslandState
 import com.gentastic.isle.data.IslandStore
+import com.gentastic.isle.data.IslandWindowGeometry
+import com.gentastic.isle.data.LockPillPolicy
 import com.gentastic.isle.data.Prefs
+import kotlin.math.roundToInt
 import com.gentastic.isle.service.IslandService
 import com.gentastic.isle.ui.IslandPill
 
-/** The lockscreen pill. TYPE_APPLICATION_OVERLAY windows are
- * layered UNDER the keyguard by the platform, so the overlay
- * pill can never appear there -- the one surface a third-party
- * app may put over the lockscreen is an Activity with
- * showWhenLocked (the alarm-clock / incoming-call mechanism).
+/** The lockscreen pill. Overlay windows layer under the
+ * keyguard, so the one surface an app may put over the
+ * lockscreen is an activity shown when locked.
  *
- * v0.13 shape: ONLY the compact pill, in a small transparent
- * window hugging the camera band (not a 300dp full-width slab),
- * so the keyguard clock, widgets and Now Bar below are never
- * covered. The window is FLAG_NOT_TOUCHABLE: every touch --
- * shade pull, unlock swipe, widget tap -- passes straight
- * through to the lockscreen. It is deliberately FOCUSABLE
- * (no FLAG_NOT_FOCUSABLE) so the back gesture/button is
- * delivered here instead of the keyguard: back finishes this
- * activity and reveals the plain normal lockscreen. It
- * finishes on unlock (USER_PRESENT, plus a keyguard re-check
- * on resume) and hands back to the overlay. Expanded/minimal
- * are forced off while locked -- the overlay composition is
- * paused then, so this cannot collapse anything the user sees
- * unlocked beyond returning to compact, which the lock
- * handoff already did. An incoming call renders as the
- * compact pill too (name + elapsed); answering stays with the
- * dialer's own lockscreen UI.
+ * Shape: only the compact pill, in a small transparent window
+ * hugging the camera band, and only while a live activity
+ * exists. Idle and transient alerts launch nothing and leave
+ * the normal lockscreen completely alone; no banner card ever
+ * renders here, so the clock and widgets below the band are
+ * never covered. The window is not touchable, so shade pulls,
+ * unlock swipes and widget taps pass straight through to the
+ * lockscreen. It is focusable, deliberately: an unfocusable
+ * window never receives the back gesture, which then goes to
+ * the keyguard and the pill cannot be dismissed. Back
+ * finishes this activity for the rest of the lock session and
+ * reveals the plain lockscreen. Expanded and minimal are
+ * forced off while locked. An incoming call renders as the
+ * compact pill; answering stays with the dialer surface.
  *
- * Launched by IslandService on screen-off / wake-while-locked.
- * Background-activity-launch is exempt for apps holding
- * SYSTEM_ALERT_WINDOW (granted in onboarding), and the lock
- * Live Update also carries this activity as its full-screen
- * intent as a second route. turnScreenOn is deliberately OFF:
- * locking the phone must never light the screen back up. */
+ * Launched by the service when a live activity exists while
+ * locked. Background launch is exempt for overlay-grant
+ * holders, and the lock Live Update carries this activity as
+ * its full-screen intent as a second route. The screen is
+ * never turned on by locking.
+ */
 class LockPillActivity:ComponentActivity(){
  private val unlock=object:BroadcastReceiver(){
   override fun onReceive(c:Context,i:Intent){finishToOverlay()}}
@@ -70,6 +70,48 @@ class LockPillActivity:ComponentActivity(){
  private fun finishToOverlay(){
   IslandService.start(this)
   finishAndRemoveTask()}
+ private var lastLockFrame:IslandWindowGeometry.Frame?=null
+ /** Size and position the compact band atomically: width,
+  * height, x and y are written into the attributes before the
+  * single assignment, with x derived from the cutout centre
+  * (IslandWindowGeometry), so a late cutout probe or a
+  * calibration change moves the whole band in one frame
+  * instead of leaving the shell off-centre until unlock. The
+  * band holds the compact shell plus a detached bubble and a
+  * privacy circle, and nothing taller: its bottom edge sits
+  * just below the shell, clear of the clock and widgets. */
+ private fun applyLockFrame(){
+  val prefs=Prefs(this)
+  val cut=CutoutStore.info.value
+  val key=cut?.let{"_${it.displayId}_${it.rotation}"}?:""
+  val density=resources.displayMetrics.density
+  val displayWidthPx=getSystemService(
+   android.view.WindowManager::class.java)
+   .maximumWindowMetrics.bounds.width()
+  val screenWDp=displayWidthPx/density
+  val anchorDp=(cut?.anchorOffsetFromCenterDp?:0f)+prefs.calibX(key)
+  val centerYDp=(cut?.centerYDp?:18f)+prefs.calibY(key)
+  val holeW=cut?.widthDp?:18f;val holeH=cut?.heightDp?:18f
+  val scaleX=prefs.calibScaleX(key);val scaleY=prefs.calibScaleY(key)
+  val compactW=IslandGeom.compactWidthDp(holeW,scaleX)
+  val pillH=IslandGeom.pillHeightDp(holeH,scaleY)
+  // Widest compact arrangement: timer bubble, then privacy.
+  val rightExtra=IslandGeom.rightExtraDp(
+   IslandGeom.bubbleWidthDp(true,scaleX,holeH,scaleY),true)
+  val widthDp=minOf(screenWDp,
+   IslandGeom.windowWidthDp(compactW,rightExtra))
+  val heightDp=centerYDp+pillH/2f+IslandGeom.TOUCH_BOTTOM_DP+6f
+  val frame=IslandWindowGeometry.clampedFrame(
+   displayWidthPx/2f+anchorDp*density,0,
+   (widthDp*density).roundToInt(),
+   (heightDp*density).roundToInt(),displayWidthPx)
+  if(frame==lastLockFrame)return
+  lastLockFrame=frame
+  window.attributes=window.attributes.apply{
+   gravity=Gravity.TOP or Gravity.LEFT
+   x=frame.x;y=frame.y;width=frame.width;height=frame.height
+   alpha=1f;dimAmount=0f;windowAnimations=0
+   setBlurBehindRadius(0)}}
  override fun onCreate(savedInstanceState:Bundle?){
   super.onCreate(savedInstanceState)
   setShowWhenLocked(true)
@@ -84,57 +126,33 @@ class LockPillActivity:ComponentActivity(){
    object:OnBackPressedCallback(true){
     override fun handleOnBackPressed(){
      IslandStore.lockPillDismissed=true
+     // Tell the service in the same step, so the lock Live
+     // Update comes down with the pill and neither surface is
+     // relaunched or reposted this lock session.
+     IslandService.start(this@LockPillActivity,
+      IslandService.ACTION_LOCK_DISMISSED)
      finishAndRemoveTask()}})
   WindowCompat.setDecorFitsSystemWindows(window,false)
   window.setBackgroundDrawableResource(android.R.color.transparent)
   window.setDimAmount(0f)
-  // NOT_FOCUSABLE + NOT_TOUCHABLE: a pure visual band over the
-  // keyguard. The focusable version made Samsung treat this
-  // activity as the top app and hide the keyguard clock/
-  // widgets behind it (power wake showed a black screen with
-  // only the pill). Unfocused, the keyguard stays the focused
-  // surface -- clock, widgets, Now Bar, unlock swipe and the
-  // back gesture all behave as the normal lockscreen, with
-  // the compact pill drawn over the camera band.
+  // Not touchable, but focusable. Every touch passes to the
+  // keyguard; key and back-gesture events come here, which is
+  // what makes back dismiss the pill instead of doing nothing
+  // on the keyguard. No dim, no blur, transparent background:
+  // the lockscreen clock, widgets and controls below the band
+  // stay exactly as they are.
+  window.clearFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+   WindowManager.LayoutParams.FLAG_DIM_BEHIND or
+   WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
   window.addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-   WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+   WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
   window.setBackgroundDrawable(
    android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
-  // Compact-pill band only: wide enough for the compact shell
-  // plus a detached secondary bubble, tall enough for the shell
-  // around the camera centre plus morph overshoot -- and no
-  // more, so nothing below the status band is ever covered.
-  val prefs0=Prefs(this)
-  val cut0=CutoutStore.info.value
-  val key0=cut0?.let{"_${it.displayId}_${it.rotation}"}?:""
-  val density=resources.displayMetrics.density
-  val screenWDp=resources.displayMetrics.widthPixels/density
-  val anchorDp=(cut0?.anchorOffsetFromCenterDp?:0f)+prefs0.calibX(key0)
-  val centerYDp=(cut0?.centerYDp?:18f)+prefs0.calibY(key0)
-  val scaleX=prefs0.calibScaleX(key0);val scaleY=prefs0.calibScaleY(key0)
-  // The window must contain the largest presentation allowed
-  // over the keyguard, or the shell clips at the window edge:
-  // a non-charging alert is a 371x84 banner (Silent/Ring/DND/
-  // low battery can all fire while locked), and a compact pill
-  // plus detached bubble plus privacy circle reaches ~184dp
-  // from the shell centre. On a ~360dp screen maxW already
-  // caps the banner inside 340dp; wider screens need the room.
-  val maxShellWDp=minOf(371f,screenWDp-24f)
-  val widthDp=minOf(screenWDp-8f,maxOf(340f*scaleX,maxShellWDp+4f))
-  val heightDp=maxOf(84f,centerYDp+46f*scaleY,
-   centerYDp-18.5f*scaleY+88f)
-  window.setLayout((widthDp*density).toInt(),(heightDp*density).toInt())
-  window.attributes=window.attributes.apply{
-   // Explicit left gravity + computed x (centre gravity gets
-   // clamped inside the display at near-full width and shifts
-   // the shell sideways -- same jump as the overlay).
-   gravity=Gravity.TOP or Gravity.LEFT
-   x=((screenWDp/2f+anchorDp-widthDp/2f)*density).toInt();y=0}
+  applyLockFrame()
   registerReceiver(unlock,IntentFilter(Intent.ACTION_USER_PRESENT))
   setContent{
-   val state by IslandStore.state.collectAsState()
    val primary by IslandStore.primary.collectAsState()
    val expanded by IslandStore.expanded.collectAsState()
    val minimal by IslandStore.minimal.collectAsState()
@@ -147,36 +165,44 @@ class LockPillActivity:ComponentActivity(){
    LaunchedEffect(expanded,minimal){
     if(expanded)IslandStore.expanded.value=false
     if(minimal)IslandStore.minimal.value=false}
-   // Privacy on the lockscreen: notification peeks, the
-   // deprecated Search state and the assistant never render
-   // over the keyguard. What shows is the primary live
-   // activity (media/timer/live/call), transient alerts
-   // (Locked/Unlocked/charging), or the bare empty idle
-   // capsule around the camera.
-   val raw=when{
-    state is IslandState.Alert->state
-    primary!=null->primary!!
-    else->IslandState.Idle}
+   // Only the primary live activity renders here. Peeks,
+   // transient alerts and the assistant never render over the
+   // keyguard, so no banner card can cover the clock or
+   // widgets; idle renders nothing at all.
+   val raw=primary
    // Incoming call would render the big card; compact it.
-   val shown=if(raw is IslandState.Call&&raw.incoming)
-    raw.copy(incoming=false) else raw
-   // Activity ended while locked: leave the normal lockscreen
-   // completely alone instead of lingering as an idle band.
-   LaunchedEffect(primary,state){
-    if(primary==null&&state !is IslandState.Alert)
+   val shown=when{
+    raw is IslandState.Call&&raw.incoming->raw.copy(incoming=false)
+    raw!=null->raw
+    else->IslandState.Idle}
+   // No live activity (ended while locked, or a launch that
+   // raced its end): leave the normal lockscreen completely
+   // alone instead of lingering as an idle band.
+   LaunchedEffect(primary){
+    if(!LockPillPolicy.isLiveActivity(primary))
      finishAndRemoveTask()}
+   // Re-derive the band frame when the cutout probe lands or
+   // calibration changes, in the same frame as the pill.
+   SideEffect{applyLockFrame()}
    val key=cut?.let{"_${it.displayId}_${it.rotation}"}?:""
    val anchor=(cut?.anchorOffsetFromCenterDp?:0f)+prefs.calibX(key)
    val centerY=(cut?.centerYDp?:18f)+prefs.calibY(key)
    val scaleX2=prefs.calibScaleX(key);val scaleY2=prefs.calibScaleY(key)
+   val density=resources.displayMetrics.density
+   val screenWDp=getSystemService(
+    android.view.WindowManager::class.java)
+    .maximumWindowMetrics.bounds.width()/density
    val maxW=minOf(371f,screenWDp-24f)
-   // IslandPill's root carries its transparent touch pad around
-   // the shell; offset so the SHELL centre sits on the camera
-   // centre, matching the overlay window math in IslandService.
-   // The window itself is already centred on the anchor, so no
-   // extra horizontal offset is applied here.
+   val pillH=IslandGeom.pillHeightDp(cut?.heightDp?:18f,scaleY2)
+   // Offset so the shell centre sits on the camera centre,
+   // matching the overlay math: the pill root carries its
+   // touch pad above the shell, and the shell height comes
+   // from the shared geometry, not a fixed half-height that
+   // drifted when the cutout was taller than nominal. The
+   // window is already centred on the anchor horizontally.
    Box(Modifier.fillMaxSize(),contentAlignment=Alignment.TopCenter){
-    Box(Modifier.offset(y=(centerY-18.5f*scaleY2-22f).dp)){
+    Box(Modifier.offset(
+     y=(centerY-IslandGeom.TOUCH_TOP_DP-pillH/2f).dp)){
      IslandPill(shown,prefs.idleMode,cut?.widthDp?:18f,
       cut?.heightDp?:18f,scaleX2,scaleY2,maxW,prefs.calibShape,
       prefs.glassBlur,anchor,centerY,screenWDp)}}}}
@@ -187,8 +213,9 @@ class LockPillActivity:ComponentActivity(){
   // owns the pill now, this window must not linger on top --
   // hand back and remove the task so opening an app cannot
   // pop this activity back to the front.
-  if(!getSystemService(KeyguardManager::class.java).isKeyguardLocked)
-   finishToOverlay()}
+  if(IslandStore.lockPillDismissed)finishAndRemoveTask()
+  else if(!getSystemService(KeyguardManager::class.java)
+   .isKeyguardLocked)finishToOverlay()}
  override fun onDestroy(){
   try{unregisterReceiver(unlock)}catch(e:Exception){}
   super.onDestroy()}}

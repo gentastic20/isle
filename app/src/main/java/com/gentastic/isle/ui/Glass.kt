@@ -486,3 +486,32 @@ fun ScrollEdgeBlur(
         })
     }
 }
+
+/**
+ * Capsule rim for floating chrome. Glass on: the refractive
+ * rim/sheen layer plus a bright top hairline fading to a
+ * fainter counter-edge at the bottom, so the capsule edge
+ * catches light over any backdrop. Glass off: the same
+ * hairline at flat strength only -- same geometry, no optics.
+ * Paints over the surface beneath it and under later content,
+ * so labels drawn after it stay crisp.
+ */
+@Composable
+fun Modifier.capsuleRim(
+    shape: RoundedCornerShape,
+    radiusDp: Float,
+    glass: Boolean,
+): Modifier {
+    val rim = Brush.verticalGradient(
+        listOf(
+            Color.White.copy(alpha = if (glass) 0.55f else 0.16f),
+            Color.White.copy(alpha = if (glass) 0.10f else 0.05f),
+            Color.White.copy(alpha = if (glass) 0.32f else 0.10f),
+        )
+    )
+    val time = rememberGlassTime()
+    val base = if (glass) liquidGlass(time = time,
+        radiusDp = radiusDp, intensity = 0.9f, shape = shape)
+    else this
+    return base.border(if (glass) 0.75.dp else 0.5.dp, rim, shape)
+}

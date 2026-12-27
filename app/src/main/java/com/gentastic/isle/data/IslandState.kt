@@ -2,6 +2,7 @@ package com.gentastic.isle.data
 import android.app.PendingIntent
 import android.graphics.Bitmap
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlin.math.roundToInt
 
 /**
  * Apple presentation model (HIG Live Activities):
@@ -97,6 +98,101 @@ sealed interface IslandState{
  * (app-ops active watch + camera/mic/GNSS callbacks). */
 data class PrivacyState(val camera:Boolean=false,
  val mic:Boolean=false,val location:Boolean=false)
+
+/** Pure window-frame arithmetic for the centre-anchored island.
+ *
+ * The shell centre is the window centre, so a frame is fully
+ * described by its centre, width and height. Widths are forced
+ * even and the centre is rounded once: x is then an exact
+ * integer and x + width / 2 is the same centre at every tier
+ * width. With odd widths the rounded x alternated by half a
+ * pixel between tiers, which read as a sideways step when a
+ * presentation opened or closed. Callers must write x, y,
+ * width and height into the layout params before the single
+ * relayout call, so the window manager never presents a frame
+ * with a new width at the old x (or the reverse). */
+object IslandWindowGeometry{
+ data class Frame(val x:Int,val y:Int,val width:Int,val height:Int){
+  val centreX:Int get()=x+width/2}
+ /** Smallest even width at least [widthPx] (at least 2). */
+ fun evenWidth(widthPx:Int):Int=
+  maxOf(2,if(widthPx%2==0)widthPx else widthPx+1)
+ /** Frame centred on [centreXPx]; no clamping to the display,
+  * so a near-full-width window keeps its centre instead of
+  * being pushed inside the display edge. */
+ fun frame(centreXPx:Float,yPx:Int,widthPx:Int,heightPx:Int):Frame{
+  val w=evenWidth(widthPx)
+  return Frame(centreXPx.roundToInt()-w/2,yPx,w,maxOf(1,heightPx))}
+ /** Frame for an activity window, which the platform may clamp
+  * to the display: width capped to the display and x kept
+  * inside it, centre preserved whenever that fits. */
+ fun clampedFrame(centreXPx:Float,yPx:Int,widthPx:Int,heightPx:Int,
+  displayWidthPx:Int):Frame{
+  val w=minOf(evenWidth(widthPx),evenWidth(displayWidthPx))
+  val x=(centreXPx.roundToInt()-w/2)
+   .coerceIn(0,maxOf(0,displayWidthPx-w))
+  return Frame(x,yPx,w,maxOf(1,heightPx))}
+ /** Frame to present immediately on a tier change: grow to the
+  * target at once (the shell springs inside, never clipped),
+  * but never shrink yet -- the closing morph needs the room
+  * until it settles. Centre and top always follow the target,
+  * so growth and the later shrink share one centre. */
+ fun immediate(current:Frame?,target:Frame):Frame{
+  if(current==null)return target
+  val w=evenWidth(maxOf(current.width,target.width))
+  return Frame(target.centreX-w/2,target.y,w,
+   maxOf(current.height,target.height))}
+ fun needsShrink(current:Frame,target:Frame):Boolean=
+  current.width>target.width||current.height>target.height}
+
+/** Countdown display arithmetic. The displayed second is the
+ * floor of the remaining time, matching the system chronometer:
+ * 5.9s remaining reads 0:05, not the 0:06 a ceiling produced,
+ * which made the island run a second behind the clock app.
+ * Ticks are scheduled on the end-time second boundary (the
+ * instant the remaining time crosses a whole second), never on
+ * a fixed one-second delay from composition, so the display
+ * changes in step with the chronometer instead of drifting. */
+object TimerDisplay{
+ fun floorSeconds(remainingMs:Long):Long=
+  if(remainingMs<=0L)0L else remainingMs/1000L
+ fun remainingMs(endsAtMs:Long,nowMs:Long):Long=
+  maxOf(0L,endsAtMs-nowMs)
+ /** Delay until the floored display next changes: the remaining
+  * time modulo one second, plus one millisecond so the tick
+  * lands just past the boundary, when the floor has actually
+  * dropped. Always in 1..1000 while time remains. */
+ fun nextTickDelayMs(endsAtMs:Long,nowMs:Long):Long{
+  val remaining=endsAtMs-nowMs
+  if(remaining<=0L)return 0L
+  return remaining%1000L+1L}
+ fun format(remainingMs:Long):String{
+  val s=floorSeconds(remainingMs)
+  return if(s>=3600L)"${s/3600}:${(s%3600/60).toString().padStart(2,'0')}:"+
+   (s%60).toString().padStart(2,'0')
+  else "${s/60}:${(s%60).toString().padStart(2,'0')}"}}
+
+/** When the lockscreen pill may exist at all: only while locked,
+ * only for a real live activity, and never after the user has
+ * dismissed it for this lock session. Idle, transient alerts
+ * and peeks leave the normal lockscreen completely alone. */
+object LockPillPolicy{
+ fun isLiveActivity(s:IslandState?):Boolean=
+  s is IslandState.Media||s is IslandState.Timer||
+  s is IslandState.Live||s is IslandState.Call
+ fun shouldShow(locked:Boolean,dismissed:Boolean,
+  primary:IslandState?):Boolean=
+  locked&&!dismissed&&isLiveActivity(primary)}
+
+/** Compact timer tap routing. A tap opens the clock app; a hold
+ * expands (handled by the pill gestures). The pill opens the
+ * timer's own intent or package when it has one, so the service
+ * fallback only fires when neither route exists -- otherwise a
+ * timer with no launchable package swallowed the tap. */
+object TimerTapPolicy{
+ fun shouldOpenClockFallback(compact:Boolean,hasOpenIntent:Boolean,
+  packageLaunchable:Boolean):Boolean=
+  compact&&!hasOpenIntent&&!packageLaunchable}
 
 object IslandStore{
  /** Package currently in the foreground (usage-stats poll in

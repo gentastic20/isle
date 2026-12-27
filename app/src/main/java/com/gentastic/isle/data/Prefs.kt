@@ -24,10 +24,13 @@ class Prefs(c:Context){private val p=c.getSharedPreferences("isle",0)
  // Independent horizontal / vertical size tweak. Both fall back
  // to the legacy uniform calibScale. 1.0 = automatic size
  // (cutout plus padding); the sliders only nudge from there.
- fun calibScaleX(k:String="")=p.getFloat("calibScaleX$k",p.getFloat("calibScale$k",1f))
- fun setCalibScaleX(v:Float,k:String="")=p.edit().putFloat("calibScaleX$k",v).apply()
- fun calibScaleY(k:String="")=p.getFloat("calibScaleY$k",p.getFloat("calibScale$k",1f))
- fun setCalibScaleY(v:Float,k:String="")=p.edit().putFloat("calibScaleY$k",v).apply()
+ // Size range is 5%..220% on both axes: near-invisible at the
+ // floor, still wide at the ceiling. Clamped on read and write
+ // so a stored value can never sit outside the slider range.
+ fun calibScaleX(k:String="")=p.getFloat("calibScaleX$k",p.getFloat("calibScale$k",1f)).coerceIn(0.05f,2.2f)
+ fun setCalibScaleX(v:Float,k:String="")=p.edit().putFloat("calibScaleX$k",v.coerceIn(0.05f,2.2f)).apply()
+ fun calibScaleY(k:String="")=p.getFloat("calibScaleY$k",p.getFloat("calibScale$k",1f)).coerceIn(0.05f,2.2f)
+ fun setCalibScaleY(v:Float,k:String="")=p.edit().putFloat("calibScaleY$k",v.coerceIn(0.05f,2.2f)).apply()
  var calibShape get()=p.getString("calibShape","circle")?:"circle"; set(v)=p.edit().putString("calibShape",v).apply()
  var opening get()=p.getString("opening","auto")?:"auto"; set(v)=p.edit().putString("opening",v).apply()
  var idleVisibility get()=p.getString("idleVisibility","invisible")?:"invisible"; set(v)=p.edit().putString("idleVisibility",v).apply()

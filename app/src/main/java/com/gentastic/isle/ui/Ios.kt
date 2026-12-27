@@ -28,9 +28,12 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.StrokeCap
@@ -162,9 +165,23 @@ fun IosGlyph(kind: IosIconKind, color: Color, modifier: Modifier = Modifier) {
         }
         when (kind) {
             IosIconKind.Island -> {
-                drawRoundRect(color, p(0.06f, 0.30f), Size(w * 0.88f, h * 0.40f),
-                    CornerRadius(h * 0.20f, h * 0.20f), style = stroke)
-                circle(0.50f, 0.50f, 0.07f, fill = true)
+                // Solid wide pill; lens and level bars are knocked
+                // out of the fill so the bar shows through them.
+                val pill = Path().apply {
+                    fillType = PathFillType.EvenOdd
+                    addRoundRect(RoundRect(
+                        Rect(w * 0.03f, h * 0.27f, w * 0.97f, h * 0.73f),
+                        CornerRadius(h * 0.23f, h * 0.23f)))
+                    addOval(Rect(w * 0.17f, h * 0.41f, w * 0.35f, h * 0.59f))
+                    listOf(0.62f to 0.40f, 0.73f to 0.33f, 0.84f to 0.45f)
+                        .forEach { (x, top) ->
+                            addRoundRect(RoundRect(
+                                Rect(w * x, h * top, w * (x + 0.055f),
+                                    h * (1f - top)),
+                                CornerRadius(w * 0.028f, w * 0.028f)))
+                        }
+                }
+                drawPath(pill, color)
             }
             IosIconKind.Music -> {
                 line(0.38f, 0.72f, 0.38f, 0.24f); line(0.74f, 0.64f, 0.74f, 0.16f)
@@ -196,18 +213,64 @@ fun IosGlyph(kind: IosIconKind, color: Color, modifier: Modifier = Modifier) {
                 drawPath(path, color)
             }
             IosIconKind.Download -> {
-                line(0.50f, 0.12f, 0.50f, 0.62f)
-                line(0.32f, 0.46f, 0.50f, 0.64f); line(0.68f, 0.46f, 0.50f, 0.64f)
-                line(0.18f, 0.82f, 0.82f, 0.82f)
+                // Filled down arrow landing in a tray: solid shaft
+                // and head, thick tray walls, no thin line work.
+                drawRoundRect(color, p(0.415f, 0.05f),
+                    Size(w * 0.17f, h * 0.40f),
+                    CornerRadius(w * 0.05f, w * 0.05f))
+                val head = Path().apply {
+                    moveTo(w * 0.22f, h * 0.38f)
+                    lineTo(w * 0.78f, h * 0.38f)
+                    lineTo(w * 0.50f, h * 0.70f)
+                    close()
+                }
+                drawPath(head, color)
+                val tray = Path().apply {
+                    moveTo(w * 0.13f, h * 0.58f)
+                    lineTo(w * 0.26f, h * 0.58f)
+                    lineTo(w * 0.26f, h * 0.79f)
+                    lineTo(w * 0.74f, h * 0.79f)
+                    lineTo(w * 0.74f, h * 0.58f)
+                    lineTo(w * 0.87f, h * 0.58f)
+                    lineTo(w * 0.87f, h * 0.84f)
+                    quadraticBezierTo(w * 0.87f, h * 0.94f,
+                        w * 0.77f, h * 0.94f)
+                    lineTo(w * 0.23f, h * 0.94f)
+                    quadraticBezierTo(w * 0.13f, h * 0.94f,
+                        w * 0.13f, h * 0.84f)
+                    close()
+                }
+                drawPath(tray, color)
             }
             IosIconKind.Install -> {
-                line(0.50f, 0.10f, 0.50f, 0.54f)
-                line(0.34f, 0.38f, 0.50f, 0.56f); line(0.66f, 0.38f, 0.50f, 0.56f)
-                val path = Path().apply {
-                    moveTo(w * 0.16f, h * 0.62f); lineTo(w * 0.16f, h * 0.88f)
-                    lineTo(w * 0.84f, h * 0.88f); lineTo(w * 0.84f, h * 0.62f)
+                // Same filled arrow-into-tray family as Download,
+                // arrow a touch higher so the two stay distinct.
+                drawRoundRect(color, p(0.425f, 0.04f),
+                    Size(w * 0.15f, h * 0.34f),
+                    CornerRadius(w * 0.045f, w * 0.045f))
+                val head = Path().apply {
+                    moveTo(w * 0.27f, h * 0.32f)
+                    lineTo(w * 0.73f, h * 0.32f)
+                    lineTo(w * 0.50f, h * 0.60f)
+                    close()
                 }
-                drawPath(path, color, style = stroke)
+                drawPath(head, color)
+                val tray = Path().apply {
+                    moveTo(w * 0.15f, h * 0.62f)
+                    lineTo(w * 0.27f, h * 0.62f)
+                    lineTo(w * 0.27f, h * 0.80f)
+                    lineTo(w * 0.73f, h * 0.80f)
+                    lineTo(w * 0.73f, h * 0.62f)
+                    lineTo(w * 0.85f, h * 0.62f)
+                    lineTo(w * 0.85f, h * 0.85f)
+                    quadraticBezierTo(w * 0.85f, h * 0.94f,
+                        w * 0.76f, h * 0.94f)
+                    lineTo(w * 0.24f, h * 0.94f)
+                    quadraticBezierTo(w * 0.15f, h * 0.94f,
+                        w * 0.15f, h * 0.85f)
+                    close()
+                }
+                drawPath(tray, color)
             }
             IosIconKind.Drop -> {
                 val path = Path().apply {
@@ -259,14 +322,30 @@ fun IosGlyph(kind: IosIconKind, color: Color, modifier: Modifier = Modifier) {
                 line(0.20f, 0.54f, 0.42f, 0.76f); line(0.42f, 0.76f, 0.82f, 0.26f)
             }
             IosIconKind.Heart -> {
+                // Standard heart silhouette, widened: the drawn
+                // shape is 0.94 of the smaller side across and
+                // 0.76 tall (about 1.24:1), centred on that side
+                // so the proportions hold at every size and in
+                // any box, nav and support alike. Coordinates
+                // are a 24-unit heart grid mapped with separate
+                // x/y scales to land on those exact extents.
+                fun hx(x: Float) = w / 2f + (x - 12f) * s * 0.047f
+                fun hy(y: Float) = h / 2f + (y - 12.175f) * s * 0.0414f
                 val path = Path().apply {
-                    // Wide lobes, low point: the standard heart
-                    // silhouette, not a narrow valentine.
-                    moveTo(w * 0.50f, h * 0.92f)
-                    cubicTo(w * 0.02f, h * 0.62f, w * 0.04f, h * 0.16f, w * 0.27f, h * 0.13f)
-                    cubicTo(w * 0.40f, h * 0.11f, w * 0.50f, h * 0.20f, w * 0.50f, h * 0.30f)
-                    cubicTo(w * 0.50f, h * 0.20f, w * 0.60f, h * 0.11f, w * 0.73f, h * 0.13f)
-                    cubicTo(w * 0.96f, h * 0.16f, w * 0.98f, h * 0.62f, w * 0.50f, h * 0.92f)
+                    moveTo(hx(12f), hy(21.35f))
+                    lineTo(hx(10.55f), hy(20.03f))
+                    cubicTo(hx(5.4f), hy(15.36f), hx(2f), hy(12.28f),
+                        hx(2f), hy(8.5f))
+                    cubicTo(hx(2f), hy(5.42f), hx(4.42f), hy(3f),
+                        hx(7.5f), hy(3f))
+                    cubicTo(hx(9.24f), hy(3f), hx(10.91f), hy(3.81f),
+                        hx(12f), hy(5.09f))
+                    cubicTo(hx(13.09f), hy(3.81f), hx(14.76f), hy(3f),
+                        hx(16.5f), hy(3f))
+                    cubicTo(hx(19.58f), hy(3f), hx(22f), hy(5.42f),
+                        hx(22f), hy(8.5f))
+                    cubicTo(hx(22f), hy(12.28f), hx(18.6f), hy(15.36f),
+                        hx(13.45f), hy(20.03f))
                     close()
                 }
                 drawPath(path, color)
@@ -280,9 +359,18 @@ fun IosGlyph(kind: IosIconKind, color: Color, modifier: Modifier = Modifier) {
                 }
             }
             IosIconKind.Refresh -> {
-                drawArc(color, -40f, 290f, false, p(0.16f, 0.16f),
-                    Size(w * 0.68f, h * 0.68f), style = stroke)
-                line(0.86f, 0.14f, 0.84f, 0.36f); line(0.86f, 0.14f, 0.64f, 0.16f)
+                // Bold open arc with a solid arrowhead at its
+                // end, kept inside the box so nothing clips.
+                drawArc(color, -20f, 310f, false, p(0.17f, 0.17f),
+                    Size(w * 0.66f, h * 0.66f),
+                    style = Stroke(width = sw * 1.30f, cap = StrokeCap.Round))
+                val head = Path().apply {
+                    moveTo(w * 0.763f, h * 0.245f)
+                    lineTo(w * 0.651f, h * 0.061f)
+                    lineTo(w * 0.563f, h * 0.305f)
+                    close()
+                }
+                drawPath(head, color)
             }
             IosIconKind.Globe -> {
                 circle(0.50f, 0.50f, 0.40f)
@@ -452,7 +540,7 @@ fun IosRow(
     val haptics = LocalHapticFeedback.current
     val highlight by animateColorAsState(
         if (pressed && onClick != null) Ios.GroupElevated else Color.Transparent,
-        spring(dampingRatio = 0.9f, stiffness = 700f), label = "rowHighlight")
+        spring(dampingRatio = 0.92f, stiffness = 460f), label = "rowHighlight")
     Row(
         Modifier.fillMaxWidth().background(highlight)
             .then(if (onClick != null) Modifier.clickable(
@@ -497,11 +585,11 @@ fun IosSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val swell = animateFloatAsState(if (pressed) 1.03f else 1f,
-        spring(dampingRatio = 0.62f, stiffness = 520f), label = "switchSwell")
+        spring(dampingRatio = 0.68f, stiffness = 360f), label = "switchSwell")
     val knobX by animateDpAsState(if (checked) 22.dp else 2.dp,
-        spring(dampingRatio = 0.85f, stiffness = 500f), label = "switch")
+        spring(dampingRatio = 0.88f, stiffness = 340f), label = "switch")
     val track by animateColorAsState(if (checked) Ios.Green else Ios.SwitchOff,
-        spring(dampingRatio = 0.85f, stiffness = 500f), label = "switchTrack")
+        spring(dampingRatio = 0.88f, stiffness = 340f), label = "switchTrack")
     Box(
         Modifier.graphicsLayer { scaleX = swell.value; scaleY = swell.value }
             .size(51.dp, 31.dp).clip(CircleShape)
@@ -558,7 +646,7 @@ fun IosSegmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit) 
     val sel = selected.coerceIn(0, options.lastIndex)
     val pos = remember { Animatable(sel.toFloat()) }
     LaunchedEffect(sel) {
-        pos.animateTo(sel.toFloat(), spring(dampingRatio = 0.82f, stiffness = 420f))
+        pos.animateTo(sel.toFloat(), spring(dampingRatio = 0.86f, stiffness = 290f))
     }
     BoxWithConstraints(
         Modifier.fillMaxWidth().clip(CircleShape).background(Ios.Fill)
@@ -632,7 +720,7 @@ private fun FlatIosButton(
     val pressed by interaction.collectIsPressedAsState()
     val haptics = LocalHapticFeedback.current
     val press = animateFloatAsState(if (pressed && enabled) 1f else 0f,
-        spring(dampingRatio = 0.62f, stiffness = 520f), label = "buttonPress")
+        spring(dampingRatio = 0.68f, stiffness = 360f), label = "buttonPress")
     val shape = RoundedCornerShape(percent = 50)
     val baseBg = if (inGroup) Ios.ButtonBgInGroup else Ios.ButtonBg
     Box(
@@ -734,7 +822,7 @@ fun IosSlider(
     var dragging by remember { mutableStateOf(false) }
     var atEnd by remember { mutableStateOf(false) }
     val swell = animateFloatAsState(if (dragging) 1.12f else 1f,
-        spring(dampingRatio = 0.62f, stiffness = 520f), label = "sliderSwell")
+        spring(dampingRatio = 0.68f, stiffness = 360f), label = "sliderSwell")
     val span = (range.endInclusive - range.start).takeIf { it > 0f } ?: 1f
     val fraction = ((value - range.start) / span).coerceIn(0f, 1f)
     BoxWithConstraints(modifier.fillMaxWidth().height(32.dp)) {

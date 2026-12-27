@@ -50,7 +50,7 @@ object IslandGeom{
   * fully covered. Idle and compact share this height, so the
   * shell centre stays on the lens centre in both. */
  fun pillHeightDp(holeHDp:Float,scaleY:Float):Float=
-  maxOf(37f*scaleY,minOf(holeHDp+12f,52f)).coerceAtLeast(30f)
+  maxOf(37f*scaleY,minOf(holeHDp+12f,52f)*scaleY).coerceAtLeast(2f)
  /** Idle shell size. Fit-camera hugs the cutout plus a few dp of
   * padding per side (capsule shape wider); dynamic keeps the
   * wide capsule but never narrower than the cutout plus room.
@@ -70,16 +70,16 @@ object IslandGeom{
    var w=(if(shape=="capsule")holeWDp+26f else d+2f)*scaleX
    if(privacy)w=maxOf(w,holeWDp+44f)
    return Pair(w,(holeHDp+2f)*scaleY)}
-  var w=maxOf(124f*scaleX,holeWDp+36f)
+  var w=124f*scaleX
   if(privacy)w=maxOf(w,holeWDp+48f)
   return Pair(w,pillHeightDp(holeHDp,scaleY))}
  fun compactWidthDp(holeWDp:Float,scaleX:Float):Float=
-  maxOf(164f*scaleX,holeWDp+72f)
+  maxOf(164f*scaleX,(holeWDp+72f)*scaleX)
  // Detached bubble is a CIRCLE: width always equals the shell
  // height it sits beside (pillHeightDp), never a 62dp oval for
  // timers or a 37dp-wide/49dp-tall oval for media.
  fun bubbleWidthDp(isTimer:Boolean,scaleX:Float,holeHDp:Float=18f,
-  scaleY:Float=1f):Float=pillHeightDp(holeHDp,scaleY)+(if(isTimer)25f else 0f)
+  scaleY:Float=1f):Float=pillHeightDp(holeHDp,scaleY)
  /** Distance from the shell's right edge to the far edge of the
   * right-side extras, in shell order: bubble, then privacy. */
  fun rightExtraDp(bubbleWDp:Float?,privacyOutside:Boolean):Float{

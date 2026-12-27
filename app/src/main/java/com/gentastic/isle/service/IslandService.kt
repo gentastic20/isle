@@ -25,13 +25,21 @@ import android.media.AudioManager
 import kotlin.math.roundToInt
 
 /** Overlay window FIXED per presentation tier: shell preset +
- * touch pad + right-side extras room (IslandGeom). On a tier
- * change the window grows immediately (transparent, shell
- * springs inside it, centre pinned to the cutout) and shrinks
- * only ~550ms after a collapse so the morph is never clipped.
- * No per-frame window resizes -- that was updateViewLayout IPC
- * every frame = jitter + heat. The window is centre-anchored
- * by gravity, so width changes never shift the shell sideways.
+ * touch pad + right-side extras room (IslandGeom). Centre
+ * anchoring is atomic (IslandWindowGeometry): gravity is
+ * always top-left, widths are even, and x is derived from the
+ * one rounded centre, so x + width / 2 is identical at every
+ * tier. A tier change writes x, y, width, height and flags
+ * into the params before a single relayout call -- growth in
+ * the same frame the shell spring retargets (a post-composition
+ * effect let the shell spring clipped inside the old window
+ * and then unclip sideways, the opening/closing glitch), and
+ * shrink only ~550ms after a collapse so the morph is never
+ * clipped. The window is never removed and re-added on a state
+ * change, and no centre gravity is used, so the platform never
+ * clamps a near-full-width frame inside the display and shifts
+ * the shell. No per-frame window resizes either -- that was
+ * relayout IPC every frame, jitter and heat.
  *
  * Shade / quick-settings limit: TYPE_APPLICATION_OVERLAY is
  * layered below the notification shade by the platform, and no
@@ -45,6 +53,7 @@ import kotlin.math.roundToInt
  * top of the shade itself. */
 class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegistryOwner{
  companion object{const val ACTION_RESTART="com.gentastic.isle.RESTART"
+  const val ACTION_LOCK_DISMISSED="com.gentastic.isle.LOCK_DISMISSED"
   // NO foreground service, NO persistent notification (Gen:
   // "Notification showing not needed. Get rid of that."). An FGS
   // notification cannot be hidden -- Android mandates it -- so
@@ -98,21 +107,67 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
  private var touchBubbleRect:android.graphics.Rect?=null
  private var gestureOnIsland=false
  private var gestureTracked=false
- private var idlePassThrough=false
  private var expandedModal=false
+ private var lastAppliedFrame:IslandWindowGeometry.Frame?=null
+ private var lastAppliedFlags:Int?=null
+ // Bumped on configuration change so the composition re-reads
+ // display metrics instead of keeping the width and density
+ // captured when the overlay was first created (a rotation
+ // otherwise left the frame centred on the old display width).
+ private var configTick by mutableStateOf(0)
+ /** The one flag set for the overlay. Always unfocusable (no
+  * text field lives in the island, and a focusable window
+  * fights the shade and keyboard for input), never dim or blur
+  * behind, not touchable while locked (the composition stays
+  * attached behind the keyguard, ready to reveal on unlock),
+  * touch-modal only while expanded so an outside tap collapses
+  * without also clicking the app underneath. */
+ private fun overlayFlags(expanded:Boolean):Int{
+  var f=WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+   WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+   WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
+   WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+  if(locked)f=f or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+  if(!expanded||locked)
+   f=f or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+  return f}
  private fun applyTouchFlags(){
   val p=overlayParams?:return;val v=view?:return
-  var f=p.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-   WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
-  f=if(locked||idlePassThrough)
-   f or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-   else f and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
-  f=if(expandedModal&&!locked)
-   f and WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL.inv()
-   else f or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
-  if(f!=p.flags){p.flags=f
-   try{getSystemService(WindowManager::class.java)
+  val f=overlayFlags(expandedModal)
+  if(f!=p.flags){p.flags=f;lastAppliedFlags=f
+   if(v.parent!=null)try{getSystemService(WindowManager::class.java)
     .updateViewLayout(v,p)}catch(e:Exception){}}}
+ /** Present one window frame atomically: every field that
+  * moves the shell (gravity, x, y, width, height) plus flags
+  * is written before the single relayout call, and the touch
+  * rects are derived from the same frame, so input gating can
+  * never disagree with what is on screen. Unchanged frames
+  * skip the relayout entirely, so same-tier data updates
+  * (media position, timer tick) never touch the window. */
+ private fun applyWindowFrame(frame:IslandWindowGeometry.Frame,
+  flags:Int,shellWpx:Int,shellHpx:Int,bubbleWpx:Int?,density:Float){
+  val p=overlayParams?:return;val v=view?:return
+  val left=(frame.width-shellWpx)/2
+  val top=(IslandGeom.TOUCH_TOP_DP*density).roundToInt()
+  val pad=(4*density).roundToInt()
+  touchShellRect.set(left-pad,top-pad,left+shellWpx+pad,top+shellHpx+pad)
+  touchBubbleRect=bubbleWpx?.let{bw->
+   val bLeft=left+shellWpx+(IslandGeom.SIDE_GAP_DP*density).roundToInt()
+   android.graphics.Rect(bLeft-pad,top-pad,bLeft+bw+pad,top+shellHpx+pad)}
+  if(frame==lastAppliedFrame&&flags==lastAppliedFlags&&
+   p.x==frame.x&&p.y==frame.y&&p.width==frame.width&&
+   p.height==frame.height&&p.flags==flags)return
+  p.gravity=Gravity.TOP or Gravity.LEFT
+  p.x=frame.x;p.y=frame.y;p.width=frame.width;p.height=frame.height
+  p.flags=flags;p.alpha=1f;p.dimAmount=0f;p.setBlurBehindRadius(0)
+  // No window animation on frame changes: an animated resize
+  // interpolates x and width separately and the centre wanders.
+  p.windowAnimations=0
+  if(Build.VERSION.SDK_INT>=30)p.layoutInDisplayCutoutMode=
+   WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+  lastAppliedFrame=frame;lastAppliedFlags=flags
+  if(v.parent!=null)try{getSystemService(WindowManager::class.java)
+   .updateViewLayout(v,p)}catch(e:Exception){}}
  // Lockscreen presence, two surfaces:
  // 1. The pill itself: TYPE_APPLICATION_OVERLAY windows layer
  //    UNDER the keyguard, so the overlay can never show locked
@@ -272,14 +327,17 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
      if(fg!=null&&fg!=packageName)IslandStore.setForegroundPkg(fg)
      else if(fg==packageName)IslandStore.setForegroundPkg(null)}
     since=System.currentTimeMillis()-2_000
-    if(view?.parent==null&&!locked)ensureOverlay()
+    // Pre-attached in every state, locked included: the overlay
+    // sits behind the keyguard while locked and is simply
+    // revealed on unlock, with no attach or app-open needed.
+    if(view?.parent==null)ensureOverlay()
     val kg=getSystemService(KeyguardManager::class.java).isKeyguardLocked
     if(!kg&&locked)handback()}}
   media=MediaRepo(this).also{it.start()}
   updateCutout();showOverlay()
   lifecycleRegistry.currentState=Lifecycle.State.STARTED}
  override fun onConfigurationChanged(c:android.content.res.Configuration){
-  super.onConfigurationChanged(c);updateCutout()}
+  super.onConfigurationChanged(c);updateCutout();configTick++}
  /** Refresh cutout geometry. A probe that finds nothing (service
   * context insets can lag a rotation) must not overwrite a good
   * path-derived centre with the status-bar fallback, or the
@@ -289,34 +347,41 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
   if(info.type!=CutoutType.NONE||CutoutStore.info.value==null)
    CutoutStore.info.value=info}
  /** Unlock handback, the one place lock->overlay returns:
-  * clear the lock flag (ungates the overlay composition, which
-  * is empty while locked -- a latched locked=true was "unlock,
-  * no island"), cancel the lock Live Update, reset the
-  * back-swipe dismissal, refresh stale media, re-attach the
-  * overlay. LockPillActivity finishes itself on unlock; this
+  * clear the lock flag (the overlay composition stayed alive
+  * behind the keyguard, so clearing the flag and the
+  * not-touchable bit is the whole reveal -- no recomposition
+  * from empty, no pop), cancel the lock Live Update, reset
+  * the back dismissal, refresh stale media, and make sure the
+  * overlay is attached. LockPillActivity finishes itself on
+  * unlock; this
   * runs from USER_PRESENT, SCREEN_ON-unlocked, onStartCommand
   * resync, and the activity's own unlock notice, so a missed
   * broadcast cannot strand either surface. Idempotent. */
  private fun handback(){
   locked=false;IslandStore.lockPillDismissed=false
   cancelLockLive();applyTouchFlags();media?.refresh();ensureOverlay()}
- /** Put the transparent pill activity over the keyguard.
+ /** Put the transparent pill activity over the keyguard, only
+  * when a live activity exists (LockPillPolicy): idle and
+  * transient alerts leave the normal lockscreen completely
+  * alone, with no activity launched over it at all.
   * singleInstance: re-launching just brings the existing pill
   * forward, never stacks copies. Guarded on the overlay grant
   * (that grant IS the background-launch exemption; without it
   * the island is off anyway) and the master toggle.
-  * Persistence guards (Gen: power wake replaced the lockscreen,
-  * back-swipe pill kept returning, unlock/app-open popped it):
+  * Persistence guards:
   *  - keyguard is re-checked at launch time, not just our flag:
   *    a stale locked=true must never launch the pill over an
   *    unlocked app the user just opened;
-  *  - a back-swipe dismissal suppresses relaunch for the rest
-  *    of this lock session (normal lockscreen, no pill). */
+  *  - a back dismissal suppresses relaunch for the rest of
+  *    this lock session (plain lockscreen, no pill, and the
+  *    lock Live Update is cancelled with it). */
  private fun launchLockPill(){
   if(IslandStore.lockPillDismissed)return
   if(!getSystemService(KeyguardManager::class.java).isKeyguardLocked){
    if(locked)handback();return}
   locked=true
+  if(!LockPillPolicy.shouldShow(true,false,
+   IslandStore.primary.value))return
   if(!Prefs(this).enabled||
    !android.provider.Settings.canDrawOverlays(this))return
   try{startActivity(Intent(this,LockPillActivity::class.java)
@@ -344,9 +409,14 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
   * nothing -- iPhone idle is just the black cutout too. */
  private fun postLockLive(primary:IslandState?){
   if(!locked){if(lastLockSig!=null)cancelLockLive();return}
-  fun fmt(ms:Long):String{val s=maxOf(0L,ms/1000)
-   return if(s>=3600)"${s/3600}:${(s%3600/60).toString().padStart(2,'0')}"
-    else "${s/60}:${(s%60).toString().padStart(2,'0')}"}
+  // Dismissed for this lock session: the plain lockscreen
+  // stays plain. Reposting on the next track or timer change
+  // would bring the controls surface back over it.
+  if(IslandStore.lockPillDismissed){cancelLockLive();return}
+  // Floored seconds, matching the system chronometer and the
+  // pill countdown (TimerDisplay); a ceiling here ran the chip
+  // a second behind the clock app.
+  fun fmt(ms:Long):String=TimerDisplay.format(ms)
   val b=NotificationCompat.Builder(this,"isle-lock-live")
    .setSmallIcon(R.drawable.ic_isle_pill)
    .setOngoing(true).setSilent(true).setOnlyAlertOnce(true)
@@ -480,7 +550,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     minimal->Pair(idleW,idleH)
     else->Pair(compactW,compactH)}
    is IslandState.Timer->when{
-    expanded->Pair(371f,156f)
+    expanded->Pair(371f,112f)
     minimal->Pair(idleW,idleH)
     else->Pair(compactW,compactH)}
    is IslandState.Live->
@@ -513,24 +583,38 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     catch(e:Exception){attached=false}
    return}
   val density=resources.displayMetrics.density
-  val screenWDp=resources.displayMetrics.widthPixels/density
-  val maxW=minOf(371f,screenWDp-24f)
+  // Full display width from the window manager, the same source
+  // the cutout probe measures against. Display metrics from a
+  // service context can report a narrower app area, which put
+  // the computed centre off the lens centre.
+  val displayWidthPx=wm.maximumWindowMetrics.bounds.width()
+  // First frame already centre-anchored (even width, x from the
+  // centre), never a small square at the top-left corner that
+  // the first tier computation then jumps to the middle.
+  val initialFrame=IslandWindowGeometry.frame(
+   displayWidthPx/2f,0,(48*density).roundToInt(),
+   (48*density).roundToInt())
   val params=WindowManager.LayoutParams(
-   (48*density).roundToInt(),(48*density).roundToInt(),
+   initialFrame.width,initialFrame.height,
    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-   WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-    WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
-    // Not-touchable until the first tier computes touch mode:
-    // a fresh idle island must never eat a status-bar tap.
-    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-   PixelFormat.TRANSLUCENT).apply{gravity=Gravity.TOP or Gravity.LEFT;x=0;y=0
+   // Not-touchable until the first tier computes its flags: a
+   // fresh island must never eat a status-bar tap, and while
+   // locked it stays not-touchable behind the keyguard.
+   overlayFlags(false) or
+    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+   PixelFormat.TRANSLUCENT).apply{
+    gravity=Gravity.TOP or Gravity.LEFT
+    x=initialFrame.x;y=initialFrame.y;alpha=1f;dimAmount=0f
+    setBlurBehindRadius(0);windowAnimations=0
     // Always lay out into the cutout area: the shell sits on
     // the lens, inside what would otherwise be letterboxed.
-    // (Shade layering limit is documented at the class header:
-    // this window type is below the shade by platform design.)
+    // Shade layering: this window type layers below the
+    // notification shade by platform design (see class
+    // header), so the island is visible through a translucent
+    // shade scrim and present the instant the shade closes,
+    // but cannot be drawn above the shade itself. Staying
+    // attached, unfocused and free of dim and blur behind is
+    // what keeps that behaviour consistent.
     if(Build.VERSION.SDK_INT>=30)layoutInDisplayCutoutMode=
      WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS}
   overlayParams=params
@@ -542,6 +626,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
    // only). ACTION_OUTSIDE (touch beyond the window) collapses
    // expanded only; collapsed it has already passed through
    // to the app below via FLAG_NOT_TOUCH_MODAL.
+   var downAtMs=0L;var downX=0f;var downY=0f
    setOnTouchListener{_,ev->
     when(ev.actionMasked){
      MotionEvent.ACTION_OUTSIDE->{
@@ -552,29 +637,55 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
        touchShellRect.contains(x,y)||
        touchBubbleRect?.contains(x,y)==true
       gestureOnIsland=onIsland;gestureTracked=true
+      downAtMs=ev.eventTime;downX=ev.x;downY=ev.y
       if(onIsland)false
       else{IslandStore.collapseExpanded();true}}
      MotionEvent.ACTION_MOVE->gestureTracked&&!gestureOnIsland
      MotionEvent.ACTION_UP,MotionEvent.ACTION_CANCEL->{
       val consume=gestureTracked&&!gestureOnIsland
+      // Compact timer tap opens the clock app, once. The pill
+      // gesture opens the timer intent or package when it has
+      // one; this fallback covers a timer with neither, whose
+      // tap used to do nothing. Hold still expands (the pill
+      // long-press), minimal tap still restores compact, and a
+      // swipe is neither: duration and drift gate it to a tap.
+      if(ev.actionMasked==MotionEvent.ACTION_UP&&gestureOnIsland&&
+       !locked&&ev.eventTime-downAtMs<300){
+       val driftPx=16*resources.displayMetrics.density
+       val timer=IslandStore.state.value as? IslandState.Timer
+       if(timer!=null&&
+        kotlin.math.abs(ev.x-downX)<driftPx&&
+        kotlin.math.abs(ev.y-downY)<driftPx&&
+        TimerTapPolicy.shouldOpenClockFallback(
+         compact=!IslandStore.expanded.value&&
+          !IslandStore.minimal.value,
+         hasOpenIntent=timer.openIntent!=null,
+         packageLaunchable=timer.pkg.isNotBlank()&&
+          packageManager.getLaunchIntentForPackage(timer.pkg)!=null))
+        DeviceActions.openClock(this@IslandService)}
       gestureTracked=false;gestureOnIsland=false;consume}
      else->false}}
    setViewTreeLifecycleOwner(this@IslandService)
    setViewTreeViewModelStoreOwner(this@IslandService)
    setViewTreeSavedStateRegistryOwner(this@IslandService)
    setContent{
-    // Locked, this overlay window sits UNDER the keyguard --
-    // invisible -- yet IslandPill kept composing in full beside
-    // LockPillActivity's identical IslandPill: two waveform
-    // infinite transitions, two countdown tickers, two blur-
-    // morph layer pairs, two dormant timers, double the RAM/
-    // battery for one visible pill. Empty the composition while
-    // locked; the lock pill runs the same composable once, so
-    // morphs/timers/empty-after-10s still happen exactly once.
-    // On unlock the pill recomposes fresh at morph=1 (settled,
-    // no pop beyond the existing lock->overlay handoff; a live
-    // expanded/minimal target blur-morphs in from compact).
-    if(locked)return@setContent
+    // The composition stays alive while locked, attached
+    // behind the keyguard and not touchable: on unlock the
+    // settled pill is simply revealed in sync with the
+    // keyguard leaving, with no recomposition from empty and
+    // no pop. The cost is a second composed pill beside the
+    // lockscreen one while locked; its window is not visible,
+    // so the platform skips its drawing, and the shared store
+    // keeps both presentations identical. The same attached,
+    // unfocused window is what sits below the notification
+    // shade: visible through a translucent scrim, present the
+    // instant the shade closes, never detached for it.
+    @Suppress("UNUSED_EXPRESSION") configTick
+    val densityNow=resources.displayMetrics.density
+    val displayWidthPxNow=getSystemService(WindowManager::class.java)
+     .maximumWindowMetrics.bounds.width()
+    val screenWDp=displayWidthPxNow/densityNow
+    val maxW=minOf(371f,screenWDp-24f)
     val s by IslandStore.state.collectAsState()
     val expanded by IslandStore.expanded.collectAsState()
     val minimal by IslandStore.minimal.collectAsState()
@@ -630,96 +741,61 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     val privacyOutside=privacyActive&&s !is IslandState.Idle&&
      !big&&presetW<=320f
     val rightExtra=IslandGeom.rightExtraDp(bubbleW,privacyOutside)
-    // Window = shell + generous touch pad (IslandGeom): the
-    // whole island plus pad is the hit area. Anything outside
-    // the window falls through to the app below
-    // (FLAG_NOT_TOUCH_MODAL).
-    val targetW=(IslandGeom.windowWidthDp(presetW,rightExtra)*density)
+    // Window = shell preset + touch pad + symmetric room for
+    // right-side extras. Anything outside the window falls
+    // through to the app below while collapsed.
+    val targetW=(IslandGeom.windowWidthDp(presetW,rightExtra)*densityNow)
      .roundToInt()
-    val targetH=(IslandGeom.windowHeightDp(presetH)*density)
+    val targetH=(IslandGeom.windowHeightDp(presetH)*densityNow)
      .roundToInt()
-    // Tier change only -- same-tier data updates (media position,
-    // timer tick) never touch the window. Grow IMMEDIATELY to the
-    // larger of current/target per axis (transparent window, shell
-    // springs inside, top edge pinned to the camera); shrink after
-    // ~480ms so the collapse morph is never clipped. A new tier
-    // mid-delay cancels the pending shrink via effect restart.
-    // Touch mode per tier (see touchShellRect): idle passes
-    // through entirely, expanded is touch-modal so an outside
-    // tap collapses without clicking through, everything else
-    // is shell/bubble-gated with outside pass-through.
-    // Idle is touchable-but-gated (mode 1), NOT pass-through:
-    // holding the blank island must wiggle. The idle window is
-    // only the shell plus a few dp, touches on the transparent
-    // pad are consumed+ignored by the gate, and everything
-    // beyond the window passes through (NOT_TOUCH_MODAL) -- so
-    // the rest of the screen is never blocked.
-    val touchMode=if(effExpanded)2 else 1
-    LaunchedEffect(targetW,targetH,anchor,centerY,holeH,scaleY,
-     touchMode,presetW,presetH,bubbleW){
-     // Always unfocusable, never dim/blur behind: no text field
-     // lives in the island, and focusable windows fight the
-     // shade/keyboard for input. Attached+unfocused is also the
-     // shade behaviour: the window never detaches for the shade
-     // (it layers below it by platform design), so it is simply
-     // there again the instant the shade closes.
-     params.flags=params.flags or
-      WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-      WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
-     params.flags=params.flags and
-      WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv() and
-      WindowManager.LayoutParams.FLAG_DIM_BEHIND.inv()
-     idlePassThrough=touchMode==0;expandedModal=touchMode==2
-     params.flags=if(idlePassThrough)
-      params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-      else params.flags and
-       WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
-     params.flags=if(expandedModal)
-      params.flags and
-       WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL.inv()
-      else params.flags or
-       WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
-     params.setBlurBehindRadius(0);params.dimAmount=0f
-     fun updateTouchRects(){
-      val shellWpx=(presetW*density).roundToInt()
-      val shellHpx=(presetH*density).roundToInt()
-      val left=(params.width-shellWpx)/2
-      val top=(IslandGeom.TOUCH_TOP_DP*density).roundToInt()
-      val pad=(4*density).roundToInt()
-      touchShellRect.set(left-pad,top-pad,
-       left+shellWpx+pad,top+shellHpx+pad)
-      touchBubbleRect=bubbleW?.let{bw->
-       val bLeft=left+shellWpx+
-        (IslandGeom.SIDE_GAP_DP*density).roundToInt()
-       android.graphics.Rect(bLeft-pad,top-pad,
-        bLeft+(bw*density).roundToInt()+pad,top+shellHpx+pad)}}
-     // Explicit left gravity + computed x: with centre gravity
-     // the system clamps a near-screen-width window inside the
-     // display, so growing/shrinking the tier window shifted
-     // the shell sideways (the collapse horizontal jump).
-     // Here the shell centre is screen-centre+anchor by
-     // construction at every window width, updated atomically
-     // with each width change below.
-     fun placeX(){params.x=(((screenWDp/2f+anchor)-
-      params.width/density/2f)*density).roundToInt()}
-     placeX()
-     // Shell centre must sit ON the cutout centre: shell top is
-     // TOUCH_TOP_DP below the window top and the compact/idle
-     // shell is pillHeight tall, so y=centerY-top-pillHeight/2.
-     // Negative y is legal: FLAG_LAYOUT_NO_LIMITS is set, and
-     // clamping it pinned the shell below the lens before.
-     val pillH=IslandGeom.pillHeightDp(holeH,scaleY)
-     params.y=((centerY-IslandGeom.TOUCH_TOP_DP-pillH/2f)*density)
-      .roundToInt()
-     params.width=maxOf(params.width,targetW)
-     params.height=maxOf(params.height,targetH)
-     placeX();updateTouchRects()
-     try{wm.updateViewLayout(view,params)}catch(e:Exception){}
-     if(params.width!=targetW||params.height!=targetH){
+    // Shell centre must sit on the cutout centre: shell top is
+    // TOUCH_TOP_DP below the window top and the compact shell
+    // is pillHeight tall, so y = centreY - top - pillHeight/2.
+    // Negative y is legal with the no-limits flag; clamping it
+    // pinned the shell below the lens.
+    val pillH=IslandGeom.pillHeightDp(holeH,scaleY)
+    val targetY=((centerY-IslandGeom.TOUCH_TOP_DP-pillH/2f)*densityNow)
+     .roundToInt()
+    // One rounded centre for every tier, from the full display
+    // width plus the cutout anchor. The frame derives x from
+    // that centre and an even width, so the centre is exact
+    // and identical whether the window is idle-sized or
+    // near-full-width, with no gravity clamping.
+    val centreXPx=displayWidthPxNow/2f+anchor*densityNow
+    val targetFrame=IslandWindowGeometry.frame(
+     centreXPx,targetY,targetW,targetH)
+    val immediateFrame=IslandWindowGeometry.immediate(
+     lastAppliedFrame,targetFrame)
+    // Expanded is touch-modal so an outside tap collapses
+    // without clicking through; every other tier, idle
+    // included, is shell-gated with outside pass-through, so
+    // holding the blank island can still wiggle. Locked is
+    // not touchable at all (overlayFlags).
+    val frameFlags=overlayFlags(effExpanded)
+    val shellWpx=(presetW*densityNow).roundToInt()
+    val shellHpx=(presetH*densityNow).roundToInt()
+    val bubbleWpx=bubbleW?.let{(it*densityNow).roundToInt()}
+    // Growth and flag changes land in the same frame the shell
+    // spring retargets, before layout and draw. The previous
+    // post-composition effect ran after that frame: opening a
+    // presentation sprang the shell clipped inside the old
+    // narrow window and then unclipped it sideways when the
+    // window caught up, and closing clipped the same way.
+    SideEffect{
+     expandedModal=effExpanded
+     applyWindowFrame(immediateFrame,frameFlags,
+      shellWpx,shellHpx,bubbleWpx,densityNow)}
+    // Shrink only after the closing morph settles, as one
+    // atomic frame with the same centre. A new tier during
+    // the delay cancels the pending shrink by effect restart,
+    // and the window is never removed and re-added.
+    LaunchedEffect(targetFrame,frameFlags,shellWpx,shellHpx,
+     bubbleWpx,densityNow){
+     if(IslandWindowGeometry.needsShrink(
+       immediateFrame,targetFrame)){
       delay(550)
-      params.width=targetW;params.height=targetH
-      placeX();updateTouchRects()
-      try{wm.updateViewLayout(view,params)}catch(e:Exception){}}}
+      applyWindowFrame(targetFrame,frameFlags,
+       shellWpx,shellHpx,bubbleWpx,densityNow)}}
     Box(Modifier.fillMaxSize(),contentAlignment=Alignment.TopCenter){
      IslandPill(s,prefs.idleMode,holeW,holeH,scaleX,scaleY,maxW,prefs.calibShape,
       prefs.glassBlur,anchor,centerY,screenWDp)}
@@ -749,6 +825,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
    .removeView(it)}catch(e:Exception){}
    try{it.disposeComposition()}catch(e:Exception){}}
   view=null;overlayParams=null;attached=false
+  lastAppliedFrame=null;lastAppliedFlags=null
   updateCutout()
   media?.refresh();showOverlay()
   val alert=IslandState.Alert("Island restarted")
@@ -760,6 +837,11 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
  // the service sits idle/locked). ACTION_RESTART = full rebuild.
  override fun onStartCommand(i:Intent?,flags:Int,startId:Int):Int{
   if(!Prefs(this).enabled){stopSelf();return START_NOT_STICKY}
+  // Back dismissal on the lockscreen: remember it for this
+  // lock session and take the lock Live Update down with the
+  // pill, revealing the plain lockscreen.
+  if(i?.action==ACTION_LOCK_DISMISSED){
+   IslandStore.lockPillDismissed=true;cancelLockLive()}
   // Re-sync the lock flag with reality (a missed USER_PRESENT /
   // SCREEN_ON must not leave the overlay gated or ungated).
   val kgLocked=getSystemService(KeyguardManager::class.java)

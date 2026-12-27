@@ -235,11 +235,11 @@ class MainActivity:ComponentActivity(){
     if(!scrubbing&&!pagerState.isScrollInProgress&&
      pagerState.settledPage!=tab)
      pagerState.animateScrollToPage(tab,
-      animationSpec=spring(dampingRatio=0.85f,stiffness=380f))}
+      animationSpec=spring(dampingRatio=0.88f,stiffness=260f))}
    val grow by animateFloatAsState(if(scrubbing)1.10f else 1f,
-    spring(dampingRatio=0.65f,stiffness=350f),label="blobGrow")
+    spring(dampingRatio=0.70f,stiffness=240f),label="blobGrow")
    val squish by animateFloatAsState(if(pressed&&!scrubbing)0.96f else 1f,
-    spring(dampingRatio=0.60f,stiffness=500f),label="blobSquish")
+    spring(dampingRatio=0.66f,stiffness=340f),label="blobSquish")
    // One scroll state per page, kept across tab switches.
    val pageScrolls=remember{List(3){ScrollState(0)}}
    Box(Modifier.fillMaxSize().background(Ios.Bg)){
@@ -281,30 +281,35 @@ class MainActivity:ComponentActivity(){
      ScrollEdgeBlur(backdrop,top=false,
       Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(108.dp))
       {edgeIntensity(false)}
-     // Floating liquid-glass tab bar (Kyant recipe): vibrancy +
-     // blur 8dp + lens 24/24 depthEffect, dark tint 0.40.
-     // Selection is one fluid glass blob that springs between
-     // tabs, stretching with its own velocity (jelly squash),
-     // squishing on press, growing while scrubbed -- and it can
-     // be dragged across the bar, snapping to the nearest tab on
-     // release, pages sliding with it the whole way.
+     // Floating capsule tab bar, detached from every edge.
+     // Glass on: the page behind refracts through a strongly
+     // blurred, dark-tinted capsule with a lit rim, and the
+     // selection is a clear lens blob -- almost no fill, the
+     // refraction and rim carry it. Glass off: the same
+     // capsule and blob geometry in flat dark fills with a
+     // flat hairline. Either way the tint is deep enough that
+     // white unselected and blue selected icon+label stay
+     // readable over bright content scrolling underneath.
+     // The blob springs between tabs, stretching with its own
+     // velocity, squishing on press, growing while scrubbed,
+     // and can be dragged across the bar, snapping to the
+     // nearest tab on release, pages sliding with it.
      val barShape=RoundedCornerShape(32.dp)
+     val glassOn=liquidGlass&&android.os.Build.VERSION.SDK_INT>=33
      val density=androidx.compose.ui.platform.LocalDensity.current
-     val blurPx=with(density){8.dp.toPx()};val lensPx=with(density){24.dp.toPx()}
+     val blurPx=with(density){14.dp.toPx()};val lensPx=with(density){20.dp.toPx()}
      val blobLensPx=with(density){18.dp.toPx()}
-     val blobBlurPx=with(density){2.dp.toPx()}
+     val blobBlurPx=with(density){1.dp.toPx()}
      Box(Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
-      .padding(horizontal=18.dp,vertical=10.dp).fillMaxWidth().height(62.dp)
-      .then(if(liquidGlass&&android.os.Build.VERSION.SDK_INT>=33)
+      .padding(horizontal=18.dp,vertical=10.dp).fillMaxWidth().height(64.dp)
+      .then(if(glassOn)
        Modifier.drawBackdrop(backdrop=backdrop,shape={barShape},
         effects={vibrancy();blur(blurPx)
          lens(lensPx,lensPx,depthEffect=true)},
         highlight={Highlight.Default},shadow={Shadow.Default},
-        onDrawSurface={drawRect(Color(0xFF121212).copy(alpha=0.34f))})
+        onDrawSurface={drawRect(Color(0xFF0B0B0D).copy(alpha=0.54f))})
        else Modifier.clip(barShape).background(Color(0xF21C1C1E)))
-      .border(0.5.dp,Brush.verticalGradient(listOf(
-       Color.White.copy(alpha=0.22f),Color.White.copy(alpha=0.06f),
-       Color.White.copy(alpha=0.14f))),barShape)
+      .capsuleRim(barShape,32f,glassOn)
       .padding(5.dp)){
       BoxWithConstraints(Modifier.fillMaxSize()){
        val itemW=maxWidth/3
@@ -323,18 +328,19 @@ class MainActivity:ComponentActivity(){
          val v=kotlin.math.abs(pagerState.currentPageOffsetFraction)*2f
          scaleX=(1f+v*0.16f)*grow*squish
          scaleY=(1f-v*0.05f)*grow*squish}
-        .then(if(liquidGlass&&android.os.Build.VERSION.SDK_INT>=33)
-         // Clear lens blob, Music-style: almost no fill, the
-         // refraction + rim carry it, content stays readable
-         // through the selection as it travels.
+        .then(if(glassOn)
+         // Clear lens blob: near-zero fill and no highlight
+         // wash, so it never turns into an opaque white pill
+         // over bright content; refraction plus the rim
+         // below are the whole effect.
          Modifier.drawBackdrop(backdrop=backdrop,shape={blobShape},
           effects={vibrancy();blur(blobBlurPx)
            lens(blobLensPx,blobLensPx,depthEffect=true)},
-          highlight={Highlight.Default},shadow={Shadow.Default},
-          onDrawSurface={drawRect(Color.White.copy(alpha=0.07f))})
+          highlight={null},shadow={null},
+          onDrawSurface={drawRect(Color.White.copy(alpha=0.04f))})
          else Modifier.clip(blobShape)
-          .background(Color(0xFF3A3A3C))
-          .border(0.5.dp,Color.White.copy(alpha=0.10f),blobShape)))
+          .background(Color(0xFF3A3A3C)))
+        .capsuleRim(blobShape,27f,glassOn))
        Row(Modifier.fillMaxSize(),
         verticalAlignment=Alignment.CenterVertically){
         val items=listOf(
@@ -344,17 +350,18 @@ class MainActivity:ComponentActivity(){
         items.forEach{(label,kind,i)->
          val sel=(dragIndex?:tab)==i
          val tint by animateColorAsState(
-          if(sel)Ios.Blue else Ios.Secondary,tween(220),label="tabTint")
-         val iconScale by animateFloatAsState(if(sel)1.12f else 1f,
-          spring(dampingRatio=0.65f,stiffness=400f),label="tabIcon")
+          if(sel)Ios.Blue else Color.White,tween(340),label="tabTint")
+         val iconScale by animateFloatAsState(if(sel)1.08f else 1f,
+          spring(dampingRatio=0.70f,stiffness=260f),label="tabIcon")
          Column(Modifier.weight(1f).fillMaxHeight(),
           horizontalAlignment=Alignment.CenterHorizontally,
           verticalArrangement=Arrangement.Center){
-          IosGlyph(kind,tint,Modifier.size(27.dp).graphicsLayer{
+          IosGlyph(kind,tint,Modifier.size(26.dp).graphicsLayer{
            scaleX=iconScale;scaleY=iconScale})
+          Spacer(Modifier.height(2.dp))
           Text(label,color=tint,fontFamily=Inter,fontSize=11.sp,
-           lineHeight=12.sp,letterSpacing=0.12.sp,
-           fontWeight=FontWeight.Medium)}}}
+           lineHeight=12.sp,letterSpacing=0.12.sp,maxLines=1,
+           fontWeight=if(sel)FontWeight.SemiBold else FontWeight.Medium)}}}
        // One gesture surface for the whole bar: tap selects,
        // drag scrubs the pager (blob follows by derivation),
        // release springs the pager onto the nearest tab.
@@ -381,7 +388,7 @@ class MainActivity:ComponentActivity(){
             scrubJob?.cancel()
             scrubJob=barScope.launch{
              pagerState.animateScrollToPage(target,
-              animationSpec=spring(dampingRatio=0.85f,stiffness=380f))}
+              animationSpec=spring(dampingRatio=0.88f,stiffness=260f))}
             break}
            val x=change.position.x
            if(!dragging&&kotlin.math.abs(x-startX)>viewConfiguration.touchSlop){
@@ -445,7 +452,7 @@ class MainActivity:ComponentActivity(){
  @Composable private fun LoadingScreen(done:()->Unit){
   val t=remember{androidx.compose.animation.core.Animatable(0f)}
   LaunchedEffect(Unit){
-   t.animateTo(1f,tween(980,easing=
+   t.animateTo(1f,tween(1180,easing=
     androidx.compose.animation.core.CubicBezierEasing(0.22f,1f,0.36f,1f)))
    done()}
   fun seg(a:Float,b:Float):Float=
@@ -785,45 +792,47 @@ class MainActivity:ComponentActivity(){
   var shape by remember{mutableStateOf(prefs.calibShape)}
   var opening by remember{mutableStateOf(prefs.opening)}
   var done by remember{mutableStateOf(prefs.calibrated)}
-  // Preview = actual idle geometry (same formula as IslandPill):
-  // black 37dp pill, width from hole*scale + shape padding, offset
-  // by the sliders; white ring = fixed physical camera to align to.
   val holeMin=minOf(cut?.widthDp?:18f,cut?.heightDp?:18f)
-  // Preview is the REAL idle geometry (IslandGeom.idleSizeDp),
-  // animated: flipping Circle/Capsule or dragging a slider
-  // morphs the preview and the live island together, realtime.
-  val (rawW,rawH)=IslandGeom.idleSizeDp(prefs.idleMode,
-   cut?.widthDp?:18f,cut?.heightDp?:18f,csx,csy,shape,false)
-  val pillW by animateFloatAsState(rawW,
-   spring(dampingRatio=0.8f,stiffness=380f),label="calibW")
-  val pillH by animateFloatAsState(rawH,
-   spring(dampingRatio=0.8f,stiffness=380f),label="calibH")
+  // Realtime preview: the 100% idle geometry scaled directly
+  // by the two size sliders, bound with no animation between
+  // finger and preview, so every drag frame shows the exact
+  // percentage -- down to the 5% floor on either axis, up to
+  // the wide 220% ceiling. The white ring is the fixed
+  // physical camera to align the black pill over.
+  val (baseW,baseH)=IslandGeom.idleSizeDp(prefs.idleMode,
+   cut?.widthDp?:18f,cut?.heightDp?:18f,1f,1f,shape,false)
+  val pillW=baseW*csx;val pillH=baseH*csy
   IosGroup(header="Camera Calibration",
    footer="Drag a slider and the real island moves live. In the preview, align the black pill over the white camera ring."){
    Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
     IosRow(IosIconKind.Camera,Ios.Gray,"Camera",
      cut?.let{"${it.type} hole ${it.widthDp.toInt()}×${it.heightDp.toInt()}dp at ${it.centerXDp.toInt()}, ${it.centerYDp.toInt()}dp"}
       ?:"Detecting…")
-    Box(Modifier.fillMaxWidth().height(96.dp)
+    BoxWithConstraints(Modifier.fillMaxWidth().height(96.dp)
      .clip(RoundedCornerShape(12.dp)).background(Color(0xFF101410)),
      contentAlignment=Alignment.Center){
-     Box(Modifier.size(holeMin.dp).clip(CircleShape)
+     // Only the widest settings shrink the whole preview
+     // (ring, pill and offsets together, proportions kept)
+     // so 220% stays inside the card instead of clipping.
+     val fit=minOf(1f,
+      (maxWidth.value-20f)/maxOf(holeMin,pillW+2f*kotlin.math.abs(cx)),
+      80f/maxOf(holeMin,pillH+2f*kotlin.math.abs(cy)))
+     Box(Modifier.size((holeMin*fit).dp).clip(CircleShape)
       .border(2.dp,Color.White,CircleShape))
-     Box(Modifier.offset(x=cx.dp,y=cy.dp).width(pillW.dp).height(pillH.dp)
+     Box(Modifier.offset(x=(cx*fit).dp,y=(cy*fit).dp)
+      .width((pillW*fit).dp).height((pillH*fit).dp)
       .clip(CircleShape).background(Color.Black)
-      .border(0.5.dp,Color.White.copy(alpha=0.35f),CircleShape),
-      contentAlignment=Alignment.Center){
-      Box(Modifier.size(holeMin.dp)
-       .clip(CircleShape).background(Color(0xFF222222))
-       .border(0.5.dp,Color.White.copy(alpha=0.5f),CircleShape))}}
+      .border(0.5.dp,Color.White.copy(alpha=0.6f),CircleShape))}
     CalibSlider("X Offset","${cx.toInt()}dp",cx,-80f..80f){
      cx=kotlin.math.round(it);prefs.setCalibX(cx,key)}
     CalibSlider("Y Offset","${cy.toInt()}dp",cy,-40f..40f){
      cy=kotlin.math.round(it);prefs.setCalibY(cy,key)}
-    CalibSlider("Horizontal Size","${(csx*100).toInt()}%",csx,0.4f..2.2f){
-     csx=it;prefs.setCalibScaleX(it,key)}
-    CalibSlider("Vertical Size","${(csy*100).toInt()}%",csy,0.4f..2.2f){
-     csy=it;prefs.setCalibScaleY(it,key)}
+    CalibSlider("Horizontal Size",
+     "${kotlin.math.round(csx*100)}%",csx,0.05f..2.2f){
+     csx=it.coerceIn(0.05f,2.2f);prefs.setCalibScaleX(csx,key)}
+    CalibSlider("Vertical Size",
+     "${kotlin.math.round(csy*100)}%",csy,0.05f..2.2f){
+     csy=it.coerceIn(0.05f,2.2f);prefs.setCalibScaleY(csy,key)}
     Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
      Text("Shape",color=Ios.Label,fontSize=17.sp)
      IosSegmented(listOf("Circle","Capsule"),if(shape=="circle")0 else 1){i->
@@ -940,6 +949,9 @@ class MainActivity:ComponentActivity(){
     chevron=true){payUpi()}}
   IosGroup(header=stringResource(R.string.buy_me_a_chai),
    footer=stringResource(R.string.buy_me_a_chai_footer)){
+   Box(Modifier.fillMaxWidth().padding(top=18.dp),
+    contentAlignment=Alignment.Center){
+    IosGlyph(IosIconKind.Heart,Ios.Pink,Modifier.size(32.dp))}
    Box(Modifier.fillMaxWidth().padding(20.dp),contentAlignment=Alignment.Center){
     Image(painterResource(R.drawable.upi_qr),
      stringResource(R.string.buy_me_a_chai_qr_description),
