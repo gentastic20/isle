@@ -844,7 +844,7 @@ class MainActivity:ComponentActivity(){
     "Opens App Info for the three-dot menu",chevron=true){
     try{startActivity(Intent(
      Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-     Uri.fromParts("package",packageName,null)))}catch(e:Exception){}}
+     Uri.fromParts("package",packageName,null)))}catch(e:Exception){}}}
   IosGroup(header="About This App"){
    IosRow(IosIconKind.Info,Ios.Blue,"Version",
     value=Updater.currentVersion(this@MainActivity))}}
