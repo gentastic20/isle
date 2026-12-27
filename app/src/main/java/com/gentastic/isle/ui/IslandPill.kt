@@ -1324,9 +1324,9 @@ private fun presenceAlpha(dip:Float)=1f
   Animatable((s.seconds/60f).coerceIn(1f,120f))}
  val scope=rememberCoroutineScope()
  var lastTick by remember{mutableIntStateOf(minutes.value.toInt())}
- val shownSeconds=(kotlin.math.round(minutes.value)*60)
+ val shownSeconds=(minutes.value.roundToInt()*60)
   .coerceIn(60,7200)
- fun tickCheck(){val m=kotlin.math.round(minutes.value)
+ fun tickCheck(){val m=minutes.value.roundToInt()
   if(m!=lastTick){lastTick=m
    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)}}
  Column(Modifier.fillMaxWidth()){
@@ -1341,12 +1341,12 @@ private fun presenceAlpha(dip:Float)=1f
      onDragEnd={
        // Snap to the nearest minute on the shell spring.
        scope.launch{minutes.animateTo(
-        kotlin.math.round(minutes.value).toFloat()
+        minutes.value.roundToInt().toFloat()
          .coerceIn(1f,120f),
         spring(dampingRatio=0.84f,stiffness=290f))}},
      onDragCancel={
        scope.launch{minutes.animateTo(
-        kotlin.math.round(minutes.value).toFloat()
+        minutes.value.roundToInt().toFloat()
          .coerceIn(1f,120f),
         spring(dampingRatio=0.84f,stiffness=290f))}})}){
    Canvas(Modifier.fillMaxSize()){

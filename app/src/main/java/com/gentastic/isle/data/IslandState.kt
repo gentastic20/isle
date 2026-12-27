@@ -488,7 +488,6 @@ object IslandStore{
  /** Current user priority order; loaded from prefs by the
   * service/activity and applied live on change. */
  @Volatile var priorityOrder:List<String>=PriorityOrder.DEFAULT
-  private set
  @Synchronized fun setPriorityOrder(order:List<String>){
   val parsed=PriorityOrder.parse(order.joinToString(","))
   if(parsed==priorityOrder)return

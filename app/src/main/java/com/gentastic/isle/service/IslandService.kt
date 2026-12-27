@@ -964,36 +964,56 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
    // pill; taps land on the pill body below it. If a device
    // ignores internal insets for overlay windows, the gate
    // listener below still keeps pad taps from acting.
-   val insetsListener=
-    android.view.ViewTreeObserver.OnComputeInternalInsetsListener{info->
-     val rects=if(System.currentTimeMillis()<=touchUnionUntilMs)
-      touchUnion?:touchRects else touchRects
-     if(rects==null){
-      info.setTouchableInsets(
-       android.view.ViewTreeObserver.InternalInsetsInfo
-        .TOUCHABLE_INSETS_FRAME)
-     }else{
-      val region=android.graphics.Region()
-      val topInset=(8f*resources.displayMetrics.density)
-       .roundToInt()
-      fun add(r:TouchGate.RectPx,insetTop:Int){
-       region.op(android.graphics.Rect(r.left,
-        r.top+insetTop,r.right,r.bottom),
-        android.graphics.Region.Op.UNION)}
-      add(rects.shell,topInset)
-      rects.bubble?.let{add(it,0)}
-      rects.privacy?.let{add(it,0)}
-      info.setTouchableInsets(
-       android.view.ViewTreeObserver.InternalInsetsInfo
-        .TOUCHABLE_INSETS_REGION)
-      info.touchableRegion.set(region)}}
-   addOnAttachStateChangeListener(
+   // Registered reflectively: the internal-insets types are
+   // not in the SDK stubs this project compiles against.
+   // Any failure leaves the gate listener below in charge.
+   val insetsListener:Any?=try{
+    val listenerClass=Class.forName(
+     "android.view.ViewTreeObserver\$OnComputeInternalInsetsListener")
+    java.lang.reflect.Proxy.newProxyInstance(
+     listenerClass.classLoader,arrayOf(listenerClass))
+    {_,method,args->
+     if(method.name=="onComputeInternalInsets"&&
+      !args.isNullOrEmpty()){
+      val info=args[0]
+      val rects=if(System.currentTimeMillis()<=touchUnionUntilMs)
+       touchUnion?:touchRects else touchRects
+      try{
+       val setInsets=info.javaClass.getMethod(
+        "setTouchableInsets",Int::class.javaPrimitiveType)
+       if(rects==null)setInsets.invoke(info,0)
+       else{
+        val region=android.graphics.Region()
+        val topInset=(8f*resources.displayMetrics.density)
+         .roundToInt()
+        fun add(r:TouchGate.RectPx,insetTop:Int){
+         region.op(android.graphics.Rect(r.left,
+          r.top+insetTop,r.right,r.bottom),
+          android.graphics.Region.Op.UNION)}
+        add(rects.shell,topInset)
+        rects.bubble?.let{add(it,0)}
+        rects.privacy?.let{add(it,0)}
+        // TOUCHABLE_INSETS_REGION = 3.
+        setInsets.invoke(info,3)
+        val field=info.javaClass.getField("touchableRegion")
+        (field.get(info) as android.graphics.Region).set(region)}
+      }catch(e:Exception){}}
+     null}
+   }catch(e:Exception){null}
+   if(insetsListener!=null)addOnAttachStateChangeListener(
     object:android.view.View.OnAttachStateChangeListener{
      override fun onViewAttachedToWindow(v:android.view.View){
-      v.viewTreeObserver.removeOnComputeInternalInsetsListener(
-       insetsListener)
-      v.viewTreeObserver.addOnComputeInternalInsetsListener(
-       insetsListener)}
+      try{
+       val cls=Class.forName(
+        "android.view.ViewTreeObserver\$OnComputeInternalInsetsListener")
+       val observer=v.viewTreeObserver
+       observer.javaClass.getMethod(
+        "removeOnComputeInternalInsetsListener",cls)
+        .invoke(observer,insetsListener)
+       observer.javaClass.getMethod(
+        "addOnComputeInternalInsetsListener",cls)
+        .invoke(observer,insetsListener)
+      }catch(e:Exception){}}
      override fun onViewDetachedFromWindow(
       v:android.view.View){}})
    // Island taps only: gate every gesture by where it LANDS.

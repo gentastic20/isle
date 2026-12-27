@@ -883,7 +883,7 @@ class MainActivity:ComponentActivity(){
      IosGlyph(IosIconKind.Clock,Color(0xFFFF9F0A),
       Modifier.size(20.dp))
      Text("14:59",color=Color(0xFFFF9F0A),fontSize=14.sp,
-      fontWeight=FontWeight.SemiBold)}}}
+      fontWeight=FontWeight.SemiBold)}}
    3->Box(pill,contentAlignment=Alignment.Center){
     Row(Modifier.fillMaxWidth(),
      horizontalArrangement=Arrangement.SpaceBetween,
@@ -891,7 +891,7 @@ class MainActivity:ComponentActivity(){
      Box(Modifier.size(13.dp).clip(CircleShape)
       .background(Color(0xFFFF453A)))
      Text("0:42",color=Color.White,fontSize=14.sp,
-      fontWeight=FontWeight.SemiBold)}}}
+      fontWeight=FontWeight.SemiBold)}}
    4->Box(pill,contentAlignment=Alignment.Center){
     Row(Modifier.fillMaxWidth(),
      horizontalArrangement=Arrangement.SpaceBetween,
@@ -903,7 +903,7 @@ class MainActivity:ComponentActivity(){
       Text("Flashlight",color=Color.White,fontSize=14.sp,
        fontWeight=FontWeight.SemiBold)}
      Text("On",color=Color(0xFFFFD60A),fontSize=14.sp,
-      fontWeight=FontWeight.SemiBold)}}}
+      fontWeight=FontWeight.SemiBold)}}
    else->Box(pill,contentAlignment=Alignment.CenterStart){
     Canvas(Modifier.width(15.dp).height(17.dp)){
      val w=size.width;val h=size.height;val stroke=w*0.10f

@@ -235,7 +235,7 @@ class IsleNotificationListener:NotificationListenerService(){
    (blob.contains("recording",true)&&
     act(-1,"stop","pause")!=null&&
     sbn.packageName.contains("record",true)))
-  if(sbn.isOngoing&&voiceSignal&&!isTimer){
+  if(sbn.isOngoing&&voiceSignal&&!isClock){
    sources["voice-recording"]=sbn.key
    val elapsedMatch=Regex("(\\d{1,2}):(\\d{2})(?::(\\d{2}))?")
     .find("$title $text $shortCrit")
