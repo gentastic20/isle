@@ -94,7 +94,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
  override val viewModelStore=ViewModelStore()
  private val savedStateController=SavedStateRegistryController.create(this)
  override val savedStateRegistry get()=savedStateController.savedStateRegistry
- private var view:ComposeView?=null
+ private var view:GatedComposeView?=null
  private var attached=false
  private var wasPlugged:Boolean?=null
  private var media:MediaRepo?=null
@@ -909,7 +909,11 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
   * region used previously is unreachable at targetSdk 35: the
   * mode setter succeeds, the region field is hidden-API blocked,
   * and the window was left with an empty touchable region. */
- private inner class GatedComposeView(ctx:Context):ComposeView(ctx){
+ private inner class GatedComposeView(ctx:Context):android.widget.FrameLayout(ctx){
+  val compose=ComposeView(ctx)
+  init{addView(compose,LayoutParams(LayoutParams.MATCH_PARENT,LayoutParams.MATCH_PARENT))}
+  fun setContent(content:@androidx.compose.runtime.Composable ()->Unit)=compose.setContent(content)
+  fun disposeComposition()=compose.disposeComposition()
   private var downAtMs=0L;private var downX=0f;private var downY=0f
   override fun dispatchTouchEvent(ev:MotionEvent):Boolean{
    when(ev.actionMasked){
