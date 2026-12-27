@@ -2547,6 +2547,7 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
      fontSize=12.sp,fontWeight=FontWeight.SemiBold,
      maxLines=1,softWrap=false)}}}
 
+}
 /**
  * Animated preview built from the real shell, not a mockup:
  * the same [IslandPill] cycles through live scenes, so the
@@ -2613,4 +2614,4 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
    maxWDp=(stageW-20f).coerceIn(260f,371f),
    calibShape=calibShape,screenWDp=stageW,
    preview=true,previewExpanded=scene.second,
-   previewTorchOn=scene.third)}}}
+   previewTorchOn=scene.third)}}
