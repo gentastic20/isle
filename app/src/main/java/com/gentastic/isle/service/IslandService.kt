@@ -1029,8 +1029,11 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
      onDispose{prefs.unlisten(l)}}
     @Suppress("UNUSED_EXPRESSION") prefTick
     val key=cut?.let{"_${it.displayId}_${it.rotation}"}?: ""
-    val anchor=(cut?.anchorOffsetFromCenterDp?:0f)+prefs.calibX(key)
-    val centerY=(cut?.centerYDp?:18f)+prefs.calibY(key)
+    val landscape=cut!=null&&(cut.rotation==1||cut.rotation==3)
+    val anchor=if(landscape&&!prefs.landscapeAtCamera)prefs.calibX(key)
+     else (cut?.anchorOffsetFromCenterDp?:0f)+prefs.calibX(key)
+    val centerY=if(landscape&&!prefs.landscapeAtCamera)18f+prefs.calibY(key)
+     else (cut?.centerYDp?:18f)+prefs.calibY(key)
     val holeW=cut?.widthDp?:18f;val holeH=cut?.heightDp?:18f
     val scaleX=prefs.calibScaleX(key);val scaleY=prefs.calibScaleY(key)
     val secondary by IslandStore.secondary.collectAsState()

@@ -920,7 +920,7 @@ private class CoordsHolder{var c:LayoutCoordinates?=null}
     val sc=lerp(24f/56f,1f,t);scaleX=sc;scaleY=sc
     transformOrigin=TransformOrigin(0f,0f)
     setBlur(artBlur,5f*4f*p*(1f-p))}){
-   TrackArt(s,56.dp)}
+   TrackArt(s,64.dp)}
   Box(Modifier.layout{measurable,_->
     val p=morph.value.coerceIn(0f,1f);val e=p*p*(3f-2f*p)
     val t=if(fromExpanded)1f-e else e
@@ -1526,7 +1526,7 @@ private fun navInfo(s:IslandState.Live):NavInfo{
  Column(Modifier.fillMaxWidth()){
   Spacer(Modifier.height(4.dp))
   Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-   if(hideShared)Spacer(Modifier.size(56.dp)) else TrackArt(s,56.dp)
+   if(hideShared)Spacer(Modifier.size(64.dp)) else TrackArt(s,64.dp)
    Spacer(Modifier.width(14.dp))
    Box(Modifier.weight(1f)){TrackText(s.title,s.artist)}
    Spacer(Modifier.width(12.dp))
@@ -1891,8 +1891,13 @@ private fun GraphicsLayerScope.setBlur(cache:MorphBlurCache,blurDp:Float){
  else Spacer(Modifier.height(19.dp))}
 @Composable private fun ArtBitmap(b:Bitmap?,size:Dp,circle:Boolean=false){
  val shape:Shape=if(circle)CircleShape
-  else RoundedCornerShape(if(size>30.dp)12.dp else 6.dp)
- if(b!=null)Image(b.asImageBitmap(),null,
+  else RoundedCornerShape(size*0.22f)
+ // Force rounded-square: centre-crop wide video thumbnails to a
+ // square bitmap first, never a wide rectangle in the island.
+ val square=remember(b){b?.let{val side=minOf(it.width,it.height)
+  if(it.width==it.height)it else Bitmap.createBitmap(it,
+   (it.width-side)/2,(it.height-side)/2,side,side)}}
+ if(square!=null)Image(square.asImageBitmap(),null,
   Modifier.size(size).clip(shape),contentScale=ContentScale.Crop)
  // Placeholder: system grey tile, drawn note glyph.
  else Box(Modifier.size(size).clip(shape)

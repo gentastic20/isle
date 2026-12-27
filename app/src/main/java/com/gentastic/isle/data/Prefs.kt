@@ -59,6 +59,7 @@ class Prefs(c:Context){private val p=c.getSharedPreferences("isle",0)
  // Status-bar replacement: time and system indicators move
  // around the island. Default off -- it changes what the top
  // of every screen looks like, so it is opt-in only.
+ var landscapeAtCamera get()=p.getBoolean("landscapeAtCamera",true); set(v)=p.edit().putBoolean("landscapeAtCamera",v).apply()
  var swallowOutsideTap get()=p.getBoolean("swallowOutsideTap",true); set(v)=p.edit().putBoolean("swallowOutsideTap",v).apply()
  var indRecording get()=p.getBoolean("indRecording",true); set(v)=p.edit().putBoolean("indRecording",v).apply()
  var indFlashlight get()=p.getBoolean("indFlashlight",true); set(v)=p.edit().putBoolean("indFlashlight",v).apply()
