@@ -193,6 +193,7 @@ internal fun DropletNeck(
     // or not) still never redraws this.
     presenceAlpha: State<Float>? = null,
     centreOffsetDp: Float = 0f,
+    fixedCentreDp: Float? = null,
 ) {
     Canvas(Modifier.fillMaxSize()) {
         val f = frac.value
@@ -201,7 +202,7 @@ internal fun DropletNeck(
         if (pAlpha <= 0.01f) return@Canvas
         val fc = f.coerceIn(0f, 1f)
         val wigglePx = wiggle.value.dp.toPx()
-        val shellRight = size.width / 2f + centreOffsetDp.dp.toPx() +
+        val shellRight = (fixedCentreDp?.dp?.toPx() ?: (size.width / 2f + centreOffsetDp.dp.toPx())) +
             shellWidth.value.toPx() / 2f + wigglePx
         val pillHPx = pillHDp.dp.toPx()
         val bubbleWPx = bubbleWidthDp.dp.toPx()

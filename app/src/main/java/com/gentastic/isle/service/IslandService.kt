@@ -1105,15 +1105,13 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     // Window = shell preset + touch pad + symmetric room for
     // right-side extras. Anything outside the window falls
     // through to the app below while collapsed.
-    // FIXED window width at every tier (expanded width + pad).
-    // Tier-varying width was the horizontal-shift root: window
-    // x/width and Compose root width update in different
-    // transactions, so one presented frame had new x with old
-    // root (or reverse) and shell centre jumped by half the
-    // width delta. Constant width/x means no transaction can
-    // move the centre; only height varies (top-anchored).
-    // Compact+bubble/privacy fit inside expanded width.
-    val targetW=(IslandGeom.windowWidthDp(maxW,0f)*densityNow)
+    // FIXED window LEFT edge at every tier (expanded left),
+    // width hugs the tier so shade/app touches outside the
+    // shell pass through. Shell centre is pinned from the
+    // left edge in the pill, so window resize lag (new root
+    // in old surface or reverse) cannot move the centre --
+    // tier-varying x was the horizontal-shift root.
+    val targetW=(IslandGeom.windowWidthDp(presetW,rightExtra)*densityNow)
      .roundToInt()
     val targetH=(IslandGeom.windowHeightDp(presetH)*densityNow)
      .roundToInt()
@@ -1136,14 +1134,16 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     // centre by half the extras room. Frame x derives from
     // the SHELL centre, so the shell stays pinned to the lens
     // at every tier and the dead pad on the left is gone.
-    val centreOffsetDp=IslandGeom.shellCentreOffsetDp(rightExtra)
-    val centreOffsetPx=(centreOffsetDp*densityNow).roundToInt()
+    val centreOffsetDp=0f
+    val fixedCentrePx=((IslandGeom.TOUCH_PAD_X_DP+maxW/2f)*densityNow)
+     .roundToInt()
+    val centreOffsetPx=fixedCentrePx-targetW/2
     fun frameFor(wPx:Int,hPx:Int):IslandWindowGeometry.Frame{
      val w=IslandWindowGeometry.evenWidth(wPx)
      // Never clamp x to the screen: clamping shifts the shell
      // centre off the lens for wide tiers (horizontal drift).
      // FLAG_LAYOUT_NO_LIMITS allows the negative x.
-     val x=centreXPx.roundToInt()-centreOffsetPx-w/2
+     val x=centreXPx.roundToInt()-fixedCentrePx
      return IslandWindowGeometry.Frame(x,targetY,w,hPx)}
     val targetFrame=frameFor(targetW,targetH)
     // Grow immediately, shrink after settle (same centre).

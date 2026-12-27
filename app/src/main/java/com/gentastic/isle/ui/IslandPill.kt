@@ -619,6 +619,11 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
     initialVelocity=-gv)}
   if(k!=null)lastBubbleGlyphKey=k}
  val rootCoords=remember{CoordsHolder()}
+ // Shell centre pinned from window LEFT edge (expanded centre),
+ // never root centre: window width varies by tier and resize
+ // lag then cannot move centre. Preview centres in its stage.
+ val fixedCentreDp=if(preview||maxWDp<=0f)null
+  else IslandGeom.TOUCH_PAD_X_DP+maxWDp/2f
  val shellFracX=remember{floatArrayOf(0f)}
  val shellFracY=remember{floatArrayOf(0f)}
  val bubbleFracX=remember{floatArrayOf(0f)}
@@ -717,8 +722,8 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
     // Shell centre in root coords: the root fills the window
     // and the shell is centre-anchored in it, so centre x is
     // half the root width at touch-down.
-    val centerX=(rootCoords.c?.size?.width?:0)/2f+
-     centreOffsetDp.dp.toPx()
+    val centerX=fixedCentreDp?.dp?.toPx()?:
+     ((rootCoords.c?.size?.width?:0)/2f+centreOffsetDp.dp.toPx())
     val startRel=startPos.x-centerX
     var fired=false;var longFired=false;var longCancelled=false
     var lockedAxis=0 // 1=vertical 2=horizontal
@@ -818,7 +823,8 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
     if(hState.value.toPx()<=compactPx+4.dp.toPx())
      (compactPx-hState.value.toPx())/2f else 0f
    val top=top0+(hState.value.toPx()*ps-sh)/2f
-   val left=size.width/2f+centreOffsetDp.dp.toPx()-sw/2f+
+   val left=(fixedCentreDp?.dp?.toPx()?:(size.width/2f+
+    centreOffsetDp.dp.toPx()))-sw/2f+
     wiggle.value.dp.toPx()
    val r=minOf(44.dp.toPx(),sh/2f)
    for(i in 3 downTo 1){val grow=i*2.2.dp.toPx()
@@ -852,8 +858,8 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
      maxOf(0f,(compactPx-hState.value.toPx())/2f)
     val topPx=exactTop.toInt()
     shellFracY[0]=exactTop-topPx
-    val exactLeft=(rw-wState.value.toPx())/2f+
-     centreOffsetDp.dp.toPx()-padPx
+    val exactLeft=(fixedCentreDp?.dp?.toPx()?:(rw/2f+
+     centreOffsetDp.dp.toPx()))-wState.value.toPx()/2f-padPx
     shellFracX[0]=exactLeft-exactLeft.toInt()
     layout(rw,rh){placeable.place(
      exactLeft.toInt(),topPx-padPx)}}){
@@ -951,7 +957,7 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
   // reads nothing once detached/absent, so idle redraw stays zero.
   DropletNeck(bubbleFrac,wState,hState,lastBubbleW[0],compactHF,
    IslandGeom.TOUCH_TOP_DP,IslandGeom.SIDE_GAP_DP,wiggle,hairlineDp,
-   presenceAlphaState,centreOffsetDp)
+   presenceAlphaState,centreOffsetDp,fixedCentreDp)
   // Detached bubble beside the shell: the shrunk primary
   // activity, or the secondary activity. It buds out of the
   // shell's right cap and travels to its slot as the neck
@@ -983,7 +989,8 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
       else constraints.maxWidth
      val rh=if(constraints.maxHeight==Constraints.Infinity)bh
       else constraints.maxHeight
-     val shellRight=rw/2f+centreOffsetDp.dp.toPx()+
+     val shellRight=(fixedCentreDp?.dp?.toPx()?:(rw/2f+
+      centreOffsetDp.dp.toPx()))+
       wState.value.roundToPx()/2f
      val x=dropletBubbleLeftPx(shellRight,bw.toFloat(),
       IslandGeom.SIDE_GAP_DP.dp.toPx(),bubbleFrac.value)
@@ -1050,7 +1057,8 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
      else constraints.maxWidth
     val rh=if(constraints.maxHeight==Constraints.Infinity)d
      else constraints.maxHeight
-    val cx=rw/2f+centreOffsetDp.dp.toPx()+
+    val cx=(fixedCentreDp?.dp?.toPx()?:(rw/2f+
+     centreOffsetDp.dp.toPx()))+
      wState.value.toPx()/2f+privacyOffset.value.toPx()
     val exactPx=cx-d/2f;privacyFracX[0]=exactPx-exactPx.toInt()
     layout(rw,rh){placeable.place(exactPx.toInt(),
