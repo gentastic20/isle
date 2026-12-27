@@ -109,7 +109,7 @@ jobs:
             ls screenshots/frame-*.png;
             uniq=$(md5sum screenshots/frame-*.png | cut -d" " -f1 | sort -u | wc -l | tr -d " ");
             echo "morph recording distinct frames: $uniq";
-            test "$uniq" -ge 8;
+            test "$uniq" -ge 30;
             echo "Frame sequence captured from recording and distinct."'
         timeout-minutes: 30
       - uses: actions/upload-artifact@v4

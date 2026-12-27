@@ -158,7 +158,14 @@ start_demo 0 live expanded; sleep 3; shot 36-island-live-expanded
 start_demo 0 ringing;    sleep 3; shot 37-island-ringing
 start_demo 0 maps;       sleep 3; shot 38-island-maps-compact
 start_demo 0 maps expanded; sleep 3; shot 39-island-maps-expanded
-start_demo 0 flashlight; sleep 1; shot 40-island-flashlight-compact
+start_demo 0 flashlight; sleep 1; shot 40-island-flashlight-compact 41-shade-pull-left \
+         42-shade-pull-right 43-shade-pull-compact
+start_demo 0 idle;       sleep 2
+# Fixed-width window must not eat shade pulls outside shell.
+swipe 180 0 180 900 300; sleep 2; shot 41-shade-pull-left; key 4; sleep 1
+swipe 900 0 900 900 300; sleep 2; shot 42-shade-pull-right; key 4; sleep 1
+start_demo 0 media; sleep 3
+swipe 180 0 180 900 300; sleep 2; shot 43-shade-pull-compact; key 4; sleep 1
 start_demo 0 idle;       sleep 2
 # Real in-app preview animation: record the Island tab preview
 # cycling its states (the README "see it move" asset source).
@@ -185,7 +192,8 @@ for f in 01-tab-island 02-tab-app 03-tab-updates 03b-tab-about 04-island-media \
          33-island-recording-expanded 34-island-silent \
          35-island-ring 36-island-live-expanded \
          37-island-ringing 38-island-maps-compact \
-         39-island-maps-expanded 40-island-flashlight-compact; do
+         39-island-maps-expanded 40-island-flashlight-compact 41-shade-pull-left \
+         42-shade-pull-right 43-shade-pull-compact; do
   sz=$(stat -c%s "screenshots/$f.png" 2>/dev/null || echo 0)
   echo "$f.png $sz bytes"
   [ "$sz" -gt 20000 ] || { echo "MISSING/BLANK screenshot: $f.png"; exit 1; }
