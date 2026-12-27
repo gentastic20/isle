@@ -173,6 +173,7 @@ class MainActivity:ComponentActivity(){
    "flashlight"->IslandState.Alert("Flashlight on","3/5","",kind="flashlight")
    "locked"->IslandState.Locked(false)
    "picker"->IslandState.TimerPicker(900)
+   "stack","multi"->IslandState.Idle
    "assistant"->IslandState.Assistant("speaking","what's the weather like",
     "It's 24 degrees and clear in Durgapur, cooling to 17 tonight.",0.6f)
    else->return}
@@ -197,7 +198,7 @@ class MainActivity:ComponentActivity(){
      IslandStore.expanded.value=true
      IslandStore.stackShown.value=true}
     return}
-   when(state){is IslandState.Peek,is IslandState.Assistant,is IslandState.Alert->
+   when(state){is IslandState.Peek,is IslandState.Assistant,is IslandState.Alert,is IslandState.TimerPicker->
     IslandStore.showTransient(state);is IslandState.Idle->IslandStore.dismissTransient()
    else->IslandStore.setActivity(state)}
    if(i.getBooleanExtra("expanded",false))IslandStore.expanded.value=true

@@ -1,9 +1,13 @@
 <p align="center">
-  <img src="docs/assets/banner.png" alt="isle" width="720">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-dark.png">
+    <img src="docs/assets/banner.png" alt="isle" width="760">
+  </picture>
 </p>
 
 <p align="center">
-  A fluid live-activity island for Android, growing out of your camera cutout.
+  <strong>Media, timers, calls and live activities — growing out of your camera cutout.</strong><br>
+  One solid-black shell, one spring system, content that blur-resolves into place.
 </p>
 
 <p align="center">
@@ -13,12 +17,24 @@
   <a href="LICENSE"><img alt="MIT licence" src="https://img.shields.io/badge/licence-MIT-black"></a>
 </p>
 
+<p align="center">
+  <a href="https://github.com/gentastic20/isle/releases/latest"><strong>Download the latest APK</strong></a>
+  &nbsp;·&nbsp; Android 12+ &nbsp;·&nbsp; No screen capture, ever
+</p>
+
 > **Alpha.** Isle is in active development and tested mainly on a Galaxy S24.
 > Expect rough edges, and please report what breaks with your device and
 > Android version.
 
+## See it move
+
 <p align="center">
-  <a href="https://github.com/gentastic20/isle/releases/latest"><strong>Download the latest APK</strong></a>
+  <img src="docs/assets/transitions.gif" alt="Isle preview and island transitions" width="380">
+</p>
+
+<p align="center">
+  <em>The in-app preview and the real island share one blur transition —
+  recorded from the app itself in CI.</em>
 </p>
 
 ## Screenshots
@@ -30,46 +46,46 @@
   <img src="docs/assets/recording.png" alt="Screen recording indicator" width="720">
 </p>
 
-## Videos
-
-Demo videos are coming soon.
-
 ## Features
 
 **Island**
 
 - One solid-black shell that morphs with a single spring system: idle,
-  compact, detached minimal bubble, expanded card, and banner states
-- Content blur transitions, droplet split and merge for the minimal bubble
-- Tap to open, hold to expand, swipe up to collapse, swipe across the compact
-  island to cycle to the next task, pull down again on an expanded card to
-  see every active card, swipe a stack card sideways to end that task
+  compact, detached minimal bubble, expanded card, stack, and banner states
+- Content blur transitions everywhere, droplet split and merge for the
+  minimal bubble, subtle progressive shadow
+- Tap to open, hold to expand, swipe up to collapse, swipe across the
+  compact island to cycle to the next task, pull down again on an expanded
+  card to see every active card, swipe a stack card sideways to end it
 - Touch area follows the visual shell only, so nearby taps and shade pulls
   from the top edge still work, even with several activities up
-- Activity priority you can reorder (calls, recording, timers, flashlight,
-  media, live activities), with a one-tap Default reset
-- Lockscreen pill with lock state and unlock animation
+- Activity priority you can reorder — calls, recording, timers, flashlight,
+  media, live activities — with a one-tap Default reset
+- Lockscreen pill with padlock state and unlock animation
 - Landscape placement stays at the camera area, with a settings toggle
 
 **Live activities**
 
-- Media: square artwork, waveform, progress, and playback controls
-- Timer: countdown, expanded controls, and a scrub-ruler timer picker
+- Media: square artwork, waveform, progress, and playback controls, with
+  metadata that never blanks out mid-track
+- Timer: countdown with a clean digit roll, expanded controls, and a
+  smooth scrub-ruler timer picker
 - Calls, maps directions, charging, flashlight with segmented brightness,
-  ringer and silent alerts, and notification peeks
+  ringer and silent alerts, and notification peeks that queue behind
+  banners instead of rendering across them
 - Screen and voice recording inside the island, with elapsed time and
   stop/pause where the recording app offers them
-- Notification peeks queue behind banners and expanded cards instead of
-  rendering across them
-- Privacy and system indicators for camera, microphone, location, Bluetooth,
-  Wi-Fi, airplane mode, Do Not Disturb, battery, and silent mode, each with
-  its own toggle
+- Privacy and system indicators for camera, microphone, location,
+  Bluetooth, Wi-Fi, airplane mode, Do Not Disturb, battery, and silent
+  mode, each with its own toggle
 
 **Customisation**
 
-- Calibration for size and position, with camera auto-fit
+- Calibration for size and position, with camera auto-fit; glyphs scale
+  and re-centre with the pill
 - Hairline width and indicator size
 - Liquid glass in-app UI, with a toggle
+  ([why there is one glass engine](docs/LIQUID-GLASS.md))
 - Outside-tap swallow toggle
 - Status-bar replacement and optional accessibility overlay
 - Cycling preview scenes that match the real island states, cross-blurring
@@ -121,10 +137,11 @@ Requires JDK 17 and the Android SDK.
 ./gradlew assembleDebug
 ```
 
-GitHub Actions builds and screenshot-tests every push, and publishes a
-signed APK on version tags. Release notes list what is new, what was
-fixed, and anything still awaiting device confirmation.
+GitHub Actions builds and screenshot-tests every push, records the
+transition demo above from the emulator, and publishes a signed APK on
+version tags. Release notes list what is new, what was fixed, and
+anything still awaiting device confirmation.
 
 ## Licence
 
-[MIT](LICENSE) © 2026 Gen (gentastic20)
+MIT. See [LICENSE](LICENSE).

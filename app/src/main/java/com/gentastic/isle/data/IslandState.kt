@@ -129,7 +129,8 @@ sealed interface IslandState{
  /** Lockscreen padlock state: closed on lock, open during unlock. */
  data class Locked(val open:Boolean=false):IslandState{
   override val key:String="locked"
-  override val priority:Int=95}
+  override val priority:Int=95
+  override val category:String="locked"}
  /** Timer picker ruler in the expanded island. */
  data class TimerPicker(val seconds:Int=300):IslandState{
   override val key:String="timerpicker"
@@ -426,6 +427,9 @@ object PriorityOrder{
  /** Higher wins. Position dominates; built-in priority is a
   * small tiebreak inside the type. */
  fun score(order:List<String>,s:IslandState):Int{
+  // Lockscreen padlock is not user-orderable: it owns the
+  // pill while it exists, above every activity type.
+  if(s.category=="locked")return 100_000+s.priority
   val idx=order.indexOf(s.category)
   val rank=if(idx<0)order.size else idx
   return (order.size-rank)*1000+s.priority}}

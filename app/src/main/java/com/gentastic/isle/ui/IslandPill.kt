@@ -322,10 +322,10 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
    is IslandState.Assistant->Pair(expandedW,
     if(s.response.isNotBlank())200.dp else 150.dp)
    is IslandState.Peek->Pair(expandedW,when{
-    !exp->84.dp
-    s.actions.isNotEmpty()->176.dp
-    s.text.isBlank()->116.dp
-    else->140.dp})
+    !exp->76.dp
+    s.actions.isNotEmpty()->140.dp
+    s.text.isBlank()->96.dp
+    else->116.dp})
    // Charging compact peek: the capsule widens to ~320 wide
    // (bolt+battery left, green percent right), holds briefly,
    // then collapses back -- never a tall banner.
@@ -1010,7 +1010,7 @@ private fun presenceAlpha(dip:Float)=1f
   // finishes ahead of the shell spring; outgoing holds to
   // 0.72 so the two curves always overlap and the shell is
   // never visually empty mid-morph.
-  val a=if(incoming){val t=((p-0.12f)/0.70f).coerceIn(0f,1f);t*t*(3f-2f*t)}
+  val a=if(incoming){val t=((p-0.05f)/0.60f).coerceIn(0f,1f);t*t*(3f-2f*t)}
    else{val t=(p/0.55f).coerceIn(0f,1f);1f-t*t*(3f-2f*t)}
   alpha=a
   val e=p*p*(3f-2f*p)
@@ -1092,14 +1092,22 @@ private fun presenceAlpha(dip:Float)=1f
     {TimerClockIcon(s,(20f*scaleF).dp)},
     {if(!minimalPresent)TimerText(s,(14f*scaleF).sp)})
   is IslandState.Peek->Column(Modifier.fillMaxWidth()){
-   // Top row slots either side of the hole; title/text below it.
-   HoleSlots(holeGuardDp,{AppIcon(s.pkg)},
-    {Text("›",color=Color.White.copy(alpha=0.6f),fontSize=20.sp)})
-   Spacer(Modifier.height(4.dp))
-   Text(s.title,color=Color.White,fontSize=15.sp,fontWeight=FontWeight.SemiBold,
-    maxLines=1,overflow=TextOverflow.Ellipsis)
-   if(s.text.isNotBlank())Text(s.text,color=Color.White.copy(alpha=0.6f),fontSize=13.sp,
-    maxLines=if(expanded)3 else 1,overflow=TextOverflow.Ellipsis)
+   // Banner form: app icon disc, title/text beside it. The
+   // old top-slot row put the icon under the status clock
+   // and clipped the text at the shell's bottom edge.
+   Row(Modifier.fillMaxWidth(),
+    verticalAlignment=Alignment.CenterVertically){
+    AppIcon(s.pkg,44.dp)
+    Spacer(Modifier.width(12.dp))
+    Column(Modifier.weight(1f)){
+     Text(s.title,color=Color.White,fontSize=16.sp,
+      fontWeight=FontWeight.SemiBold,maxLines=1,
+      overflow=TextOverflow.Ellipsis)
+     if(s.text.isNotBlank())Text(s.text,
+      color=Color.White.copy(alpha=0.6f),fontSize=13.sp,
+      maxLines=if(expanded)3 else 1,
+      overflow=TextOverflow.Ellipsis)}
+    Text("›",color=Color.White.copy(alpha=0.6f),fontSize=20.sp)}
    if(expanded&&s.actions.isNotEmpty()){Spacer(Modifier.height(10.dp))
     Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
      s.actions.forEach{(label,intent)->
@@ -1279,9 +1287,8 @@ private fun presenceAlpha(dip:Float)=1f
     s.countdown>0->Text(s.countdown.toString(),
      color=Color.White,fontSize=(20f*scaleF).sp,
      fontWeight=FontWeight.SemiBold,style=Tabular)
-    !minimalPresent->ElapsedClock(s.startedAtMs,
-     Color.White,(14f*scaleF).sp)
-    else->Unit}})}
+    else->ElapsedClock(s.startedAtMs,
+     Color.White,(14f*scaleF).sp)}})}
 /** Lockscreen padlock, redrawn to the reference: small glyph
  * (about 0.42 of pill height), left inside the wide black
  * pill, body wider than tall, thin shackle that lifts and
@@ -2295,7 +2302,7 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
   var barW by remember{mutableFloatStateOf(1f)}
   fun levelAt(x:Float)=
    (1+(x/barW).coerceIn(0f,0.999f)*5).toInt().coerceIn(1,5)
-  Box(Modifier.fillMaxWidth().height(48.dp)
+  Box(Modifier.fillMaxWidth().height(40.dp)
    .onSizeChanged{barW=it.width.toFloat().coerceAtLeast(1f)}
    .pointerInput(interactive){if(interactive)
     detectTapGestures{off:Offset->applySegment(levelAt(off.x))}}

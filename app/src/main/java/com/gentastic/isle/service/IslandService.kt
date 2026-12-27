@@ -886,10 +886,10 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
    is IslandState.Assistant->Pair(maxW,
     if(s.response.isNotBlank())200f else 150f)
    is IslandState.Peek->Pair(maxW,when{
-    !expanded->84f
-    s.actions.isNotEmpty()->176f
-    s.text.isBlank()->116f
-    else->140f})
+    !expanded->76f
+    s.actions.isNotEmpty()->140f
+    s.text.isBlank()->96f
+    else->116f})
    // Charging compact peek 320 wide, flashlight expands to
    // its strength card, other indicators are banners. An
    // indicator the user switched off renders at idle size

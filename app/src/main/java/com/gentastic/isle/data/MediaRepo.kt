@@ -217,6 +217,15 @@ class MediaRepo(private val ctx: Context) {
                 ?: artFromUri(artUri)
             if (artCache == null) fetchHttpsArt(artUri, key)
         }
+        // A blank, artless, paused session is not an activity:
+        // publishing it put a generic note tile on the island
+        // over real states (locked/picker demos, Gen's generic
+        // Now Playing card). Playing blank still publishes;
+        // the store merge keeps the last good metadata.
+        if (title.isBlank() && artCache == null && !isPlaying(c)) {
+            IslandStore.removeActivity("media")
+            return
+        }
         IslandStore.setActivity(IslandState.Media(
             title, artist, isPlaying(c), artCache,
             pkg = pkg,
