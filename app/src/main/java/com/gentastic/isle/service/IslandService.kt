@@ -1062,12 +1062,12 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
      (shownState is IslandState.Media||
      shownState is IslandState.Peek||shownState is IslandState.Timer||
      shownState is IslandState.Live||shownState is IslandState.Call||
-     shownState is IslandState.Recording||
+     shownState is IslandState.Recording||shownState is IslandState.TimerPicker||
      (shownState as? IslandState.Alert)?.kind=="flashlight")
     val effMinimal=!locked&&minimal&&!effExpanded&&
      (shownState is IslandState.Media||
       shownState is IslandState.Timer)
-    val big=effExpanded||shownState is IslandState.Peek||
+    val big=effExpanded||shownState is IslandState.TimerPicker||shownState is IslandState.Peek||
      shownState is IslandState.Assistant||
      (shownState as? IslandState.Alert)?.let{
       it.label!="Charging"&&alertAllowed(it,prefs)}==true||
