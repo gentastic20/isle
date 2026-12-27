@@ -70,7 +70,7 @@
   metadata that never blanks out mid-track
 - Timer: countdown with a clean digit roll, expanded controls, and a
   smooth scrub-ruler timer picker
-- Calls, maps directions, charging, flashlight with segmented brightness,
+- Calls, maps directions, charging, flashlight with continuous drag brightness,
   ringer and silent alerts, and notification peeks that queue behind
   banners instead of rendering across them
 - Screen and voice recording inside the island, with elapsed time and
@@ -88,8 +88,8 @@
   ([why there is one glass engine](docs/LIQUID-GLASS.md))
 - Outside-tap swallow toggle
 - Status-bar replacement and optional accessibility overlay
-- Cycling preview scenes that match the real island states, cross-blurring
-  with the same transition the island itself uses
+- Animated preview built from the real island itself, cycling its states
+  with the same morph, blur and rolling digits as the overlay
 
 **Assistant**
 
