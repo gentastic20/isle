@@ -1094,7 +1094,8 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
      alpha=a*presenceAlphaState.value
      scaleX=0.55f+0.45f*a;scaleY=0.55f+0.45f*a
      translationX=wiggle.value.dp.toPx()}
-    .clip(CircleShape).background(Color.Black),
+    .clip(CircleShape).background(Color.Black)
+    .border(1.dp,Color.White.copy(alpha=0.14f),CircleShape),
     contentAlignment=Alignment.Center){
     Canvas(Modifier.size(
      (maxOf(holeWDp,19f)*0.98f).coerceIn(19f,27f).dp)){
