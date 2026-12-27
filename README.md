@@ -6,8 +6,8 @@
 </p>
 
 <p align="center">
-  <strong>Media, timers, calls and live activities — growing out of your camera cutout.</strong><br>
-  One solid-black shell, one spring system, content that blur-resolves into place.
+  <strong>media, timers, calls and live activities — growing out of your camera cutout.</strong><br>
+  one solid-black shell, one spring system, content that blur-resolves into place.
 </p>
 
 <p align="center">
@@ -29,21 +29,12 @@
 ## See it move
 
 <p align="center">
-  <a href="docs/assets/transitions.mp4"><img src="docs/assets/transitions.gif" alt="Isle island transitions" width="520"></a>
+  <a href="docs/assets/preview.mp4"><img src="docs/assets/preview.gif" alt="Isle in-app preview cycling through its states" width="520"></a>
 </p>
 
 <p align="center">
-  <em>Tap for the smooth 60fps video. Real island states, one blur
-  transition everywhere.</em>
-</p>
-
-## Screenshots
-
-<p align="center">
-  <img src="docs/assets/media-compact.png" alt="Compact media island" width="720"><br>
-  <img src="docs/assets/media-expanded.png" alt="Expanded media card" width="720"><br>
-  <img src="docs/assets/timer-expanded.png" alt="Expanded timer card" width="720"><br>
-  <img src="docs/assets/recording.png" alt="Screen recording indicator" width="720">
+  <em>The in-app preview, cycling the real island through its states.
+  Tap for the video.</em>
 </p>
 
 ## Features
@@ -57,8 +48,10 @@
 - Tap to open, hold to expand, swipe up or across to switch between
   live activities, pull down again on an expanded
   card to see every active card, swipe a stack card sideways to end it
-- Touch area follows the visual shell only, so nearby taps and shade pulls
+- Touch area hugs the visual shell only, so nearby taps and shade pulls
   from the top edge still work, even with several activities up
+- A finished timer or ringing alarm takes focus expanded, with Stop and
+  Snooze where the clock app offers them, until it is dismissed
 - Activity priority you can reorder — calls, recording, timers, flashlight,
   media, live activities — with a one-tap Default reset
 - Lockscreen pill with padlock state and unlock animation
@@ -70,11 +63,12 @@
   metadata that never blanks out mid-track
 - Timer: countdown with a clean digit roll, expanded controls, and a
   smooth scrub-ruler timer picker
-- Calls, maps directions, charging, flashlight with continuous drag brightness,
+- Calls, maps directions (arrow-only compact, banner expanded),
+  charging, flashlight with a continuous beam-and-arc brightness control,
   ringer and silent alerts, and notification peeks that queue behind
   banners instead of rendering across them
 - Screen and voice recording inside the island, with a live waveform,
-  elapsed time and stop/pause where the recording app offers them
+  elapsed time and a stop control where the recording app offers one
 - Privacy and system indicators for camera, microphone, location,
   Bluetooth, Wi-Fi, airplane mode, Do Not Disturb, battery, and silent
   mode, each with its own toggle
@@ -143,7 +137,7 @@ Requires JDK 17 and the Android SDK.
 ```
 
 GitHub Actions builds and screenshot-tests every push, records the
-transition demo above from the emulator, and publishes a signed APK on
+in-app preview above from the emulator, and publishes a signed APK on
 version tags. Release notes list what is new, what was fixed, and
 anything still awaiting device confirmation.
 

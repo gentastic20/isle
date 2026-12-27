@@ -868,7 +868,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     !expanded&&(s.headingText.isNotBlank()||
      s.etaText.isNotBlank()||s.routeProgress>=0||
      s.pkg.contains("maps",true)||s.pkg.contains("waze",true))->
-     Pair(maxOf(idleW+92f,150f),compactH)
+     Pair(maxOf(idleW+72f,138f),compactH)
     !expanded->Pair(compactW,compactH)
     s.headingText.isNotBlank()||s.etaText.isNotBlank()||
      s.routeProgress>=0->Pair(maxW,92f)
@@ -1101,7 +1101,11 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
      else null
     val privacyOutside=privacyActive&&
      shownState !is IslandState.Idle&&!big&&presetW<=320f
-    val rightExtra=IslandGeom.rightExtraDp(bubbleW,privacyOutside)
+    val locationDroplet=privacy.location&&
+     (privacy.camera||privacy.mic)&&!big
+    val rightExtra=IslandGeom.rightExtraDp(bubbleW,privacyOutside)+
+     if(locationDroplet)IslandGeom.PRIVACY_CIRCLE_DP+
+      IslandGeom.SIDE_GAP_DP else 0f
     // Window = shell preset + touch pad + symmetric room for
     // right-side extras. Anything outside the window falls
     // through to the app below while collapsed.

@@ -1079,9 +1079,14 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
      else constraints.maxWidth
     val rh=if(constraints.maxHeight==Constraints.Infinity)d
      else constraints.maxHeight
-    val cx=rw/2+centreOffsetDp.dp.roundToPx()-
-     wState.value.roundToPx()/2-
-     (IslandGeom.SIDE_GAP_DP+indicatorDiameterDp/2f).dp.roundToPx()
+    // Right side, past the privacy disc: the window reserves
+    // room there (asymmetric frame), the left pad is only 6dp
+    // so a left droplet would clip off-window.
+    val cx=rw/2+centreOffsetDp.dp.roundToPx()+
+     wState.value.roundToPx()/2+
+     maxOf(privacyOffset.value.value+indicatorDiameterDp+
+      IslandGeom.SIDE_GAP_DP,
+      IslandGeom.SIDE_GAP_DP+indicatorDiameterDp/2f).dp.roundToPx()
     layout(rw,rh){placeable.place(cx-d/2,
      privacyY.value.roundToPx()-d/2)}}){
    Box(Modifier.fillMaxSize().graphicsLayer{
@@ -1507,8 +1512,8 @@ private fun presenceAlpha(dip:Float)=
     else if(s.voice){
      // Compact voice: red six-bar waveform leading; the orange
      // mic dot is the privacy indicator at the lens.
-     VoiceWave(Modifier.width((44f*scaleF).dp)
-      .height((16f*scaleF).dp))}
+     VoiceWave(Modifier.width((46f*scaleF).dp)
+      .height((21f*scaleF).dp))}
     else Box(Modifier.size((13f*scaleF).dp).clip(CircleShape)
      .background(red))}},
   {when{
@@ -2856,7 +2861,8 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
   val stageW=maxWidth.value
   // Wordmark centred in the preview card, under the cycling
   // island -- the logo's home in the preview, not a corner.
-  Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){
+  Box(Modifier.fillMaxSize().padding(top=64.dp),
+   contentAlignment=Alignment.Center){
    Text("isle",color=Color.White.copy(alpha=0.92f),
     fontFamily=IsleScript,fontSize=40.sp,maxLines=1,
     softWrap=false)}

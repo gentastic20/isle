@@ -106,7 +106,7 @@ start_demo 1;            sleep 2; shot 02-tab-app
 start_demo 2;            sleep 2; shot 03-tab-updates
 start_demo 3;            sleep 2; shot 03b-tab-about
 start_demo 0 media;      sleep 5; shot 04-island-media
-start_demo 0 media expanded; sleep 2; shot 05-island-media-expanded
+start_demo 0 media expanded; sleep 4; shot 05-island-media-expanded
 start_demo 0 idle;       sleep 3
 swipe 540 47 540 47 700; sleep 2; key 111; sleep 1
 shot 06-island-idle-wiggle
