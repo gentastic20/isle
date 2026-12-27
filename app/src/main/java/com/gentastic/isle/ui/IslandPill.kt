@@ -2613,4 +2613,4 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
    maxWDp=(stageW-20f).coerceIn(260f,371f),
    calibShape=calibShape,screenWDp=stageW,
    preview=true,previewExpanded=scene.second,
-   previewTorchOn=scene.third)}}
+   previewTorchOn=scene.third)}}}
