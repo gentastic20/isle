@@ -28,6 +28,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.ContentScale
@@ -43,6 +44,8 @@ import com.gentastic.isle.data.TimerDisplay
 import com.gentastic.isle.data.*
 import kotlinx.coroutines.*
 import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.exp
 import kotlin.math.roundToInt
 import kotlin.math.cos
 import kotlin.math.sin
@@ -62,7 +65,9 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
  * springs inside it, centre-anchored on the cutout. */
 @Composable fun IslandPill(state:IslandState,idleMode:String="camera",holeWDp:Float=18f,
  holeHDp:Float=18f,calibScaleX:Float=1f,calibScaleY:Float=1f,maxWDp:Float=0f,calibShape:String="circle",glassBlur:Boolean=true,
- anchorDp:Float=0f,centerYDp:Float=18f,screenWDp:Float=0f){
+ anchorDp:Float=0f,centerYDp:Float=18f,screenWDp:Float=0f,
+ preview:Boolean=false,previewExpanded:Boolean=false,
+ previewTorchOn:Boolean?=null){
  var displayed by remember{mutableStateOf(state)}
  // Previous presentation kept only while a morph runs, so expand /
  // collapse / minimal tier changes blur-morph icon+text exactly like
@@ -71,6 +76,13 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
  var previous by remember{mutableStateOf<Triple<IslandState,Boolean,Boolean>?>(null)}
  var shownExpanded by remember{mutableStateOf(false)}
  var shownMinimal by remember{mutableStateOf(false)}
+ var shownStack by remember{mutableStateOf(false)}
+ var shownStackCount by remember{mutableIntStateOf(0)}
+ var shownPresentation by remember{mutableStateOf("")}
+ var previousWasStack by remember{mutableStateOf(false)}
+ var previousActivities by remember{
+  mutableStateOf<List<IslandState>>(emptyList())}
+ var previousStackCount by remember{mutableIntStateOf(0)}
  val morph=remember{Animatable(1f)}
  // Presence (appear/disappear) envelope weight: 1 while the
  // running morph is an activity arriving/leaving, decaying to
@@ -79,12 +91,29 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
  var presenceMorph by remember{mutableStateOf(false)}
  val presenceWeight=remember{Animatable(0f)}
  val shellBlurCache=remember{MorphBlurCache()}
- val expanded by IslandStore.expanded.collectAsState()
- val minimal by IslandStore.minimal.collectAsState()
- val secondary by IslandStore.secondary.collectAsState()
+ val expandedRaw by IslandStore.expanded.collectAsState()
+ val minimalRaw by IslandStore.minimal.collectAsState()
+ val secondaryRaw by IslandStore.secondary.collectAsState()
  val privacy by IslandStore.privacy.collectAsState()
- val stackShown by IslandStore.stackShown.collectAsState()
- val allActivities by IslandStore.allActivities.collectAsState()
+ val stackShownRaw by IslandStore.stackShown.collectAsState()
+ val allActivitiesRaw by IslandStore.allActivities.collectAsState()
+ // Preview renders the real shell from local scene state only:
+ // live store flags must not expand, split or stack it, and
+ // nothing in preview writes back to the store.
+ val expanded=if(preview)previewExpanded else expandedRaw
+ val minimal=if(preview)false else minimalRaw
+ val secondary=if(preview)null else secondaryRaw
+ val stackShown=if(preview)false else stackShownRaw
+ val allActivities=if(preview)emptyList() else allActivitiesRaw
+ // The stack only exists while at least two activities remain.
+ // A task ending under an open stack therefore targets the
+ // surviving card (or the idle shell) in the same frame,
+ // instead of an empty stack-sized shell.
+ val stackActive=stackShown&&allActivities.size>=2
+ val stackCount=if(stackActive)allActivities.size else 0
+ LaunchedEffect(stackShown,allActivities.size){
+  if(!preview&&stackShown&&allActivities.size<2)
+   IslandStore.stackShown.value=false}
  // Indicator / hairline preferences, read live: a slider drag or
  // toggle in settings moves the pill in the same frame, the same
  // realtime feed the calibration sliders use.
@@ -97,9 +126,9 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
  @Suppress("UNUSED_EXPRESSION") prefTick
  val indSize=prefs.indSize.coerceIn(0.6f,1.4f)
  val hairlineDp=prefs.hairline.coerceIn(0.5f,2.0f)
- val showCamera=privacy.camera&&prefs.indCamera
- val showMic=privacy.mic&&prefs.indMic
- val showLocation=privacy.location&&prefs.indLocation
+ val showCamera=!preview&&privacy.camera&&prefs.indCamera
+ val showMic=!preview&&privacy.mic&&prefs.indMic
+ val showLocation=!preview&&privacy.location&&prefs.indLocation
  val privacyActive=showCamera||showMic||showLocation
  // Transient kinds the user switched off never take the shell:
  // the alert still expires on its own schedule underneath, the
@@ -119,7 +148,8 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
  fun isFlash(s:IslandState)=s is IslandState.Alert&&
   (s.kind.equals("flashlight",true)||
    s.label.contains("flashlight",true))
- fun shownAlert(s:IslandState)=s !is IslandState.Alert||alertAllowed(s)
+ fun shownAlert(s:IslandState)=preview||
+  s !is IslandState.Alert||alertAllowed(s)
  // Appear/disappear classification. Every such event funnels
  // through a state change here: idle<->compact, activity end
  // or dormant retire (-> Idle), foreground suppression
@@ -139,9 +169,25 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
   isAbsent(old)!=isAbsent(new)->true
   old::class!=new::class&&(isTransient(old)||isTransient(new))->true
   else->false}
+ // Same-class presentation changes (assistant phase or answer
+ // arriving, alert kind swapping, banner shape changing) morph
+ // with the same blur crossfade as a state change; plain data
+ // refreshes (position, transcript, percent) do not.
+ fun presentationKey(s:IslandState)=when(s){
+  is IslandState.Assistant->
+   "assistant:${s.phase}:${s.response.isNotBlank()}"
+  is IslandState.Alert->"alert:${s.kind}:${s.label}"
+  is IslandState.Peek->
+   "peek:${s.actions.isNotEmpty()}:${s.text.isBlank()}"
+  is IslandState.Live->
+   "live:${isNavLive(s)}:${s.progress>=0}:${s.text.isBlank()}"
+  is IslandState.Call->"call:${s.incoming}"
+  is IslandState.Recording->"rec:${s.countdown>0}:${s.voice}"
+  else->s.key}
+ val presentation=presentationKey(state)
  LaunchedEffect(presenceMorph){
   presenceWeight.animateTo(if(presenceMorph)1f else 0f,
-   spring(dampingRatio=1f,stiffness=if(presenceMorph)260f else 170f))}
+   spring(dampingRatio=1f,stiffness=if(presenceMorph)200f else 140f))}
  // Shell dissolve alpha as a State for the sibling layers
  // (shadow, neck, bubble, privacy) that must fade with the
  // shell. Gated inside presenceDip: at weight 0 morph is not
@@ -159,8 +205,10 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
  // Data refresh in its own effect: keying the morph effect by the
  // state object would cancel a running blur morph on any same-class
  // update (e.g. media position) and strand the previous layer.
- LaunchedEffect(state){if(displayed::class==state::class){displayed=state
-  if(state is IslandState.Media&&state.playing&&IslandStore.minimal.value)
+ LaunchedEffect(state){if(displayed::class==state::class&&
+  presentationKey(displayed)==presentation){displayed=state
+  if(!preview&&state is IslandState.Media&&state.playing&&
+   IslandStore.minimal.value)
    IslandStore.minimal.value=false}}
  // Key the morph by the TARGET presentation, never the raw
  // expanded/minimal flags: the effect itself normalises those
@@ -178,29 +226,41 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
   state is IslandState.Recording||isFlash(state))
  val targetMinimal=minimal&&!targetExpanded&&
   (state is IslandState.Media||state is IslandState.Timer)
- LaunchedEffect(state::class,state.key,targetExpanded,targetMinimal){
+ LaunchedEffect(state::class,state.key,targetExpanded,targetMinimal,
+  stackActive,stackCount,presentation){
   if(displayed::class==state::class&&displayed.key==state.key&&
    shownExpanded==targetExpanded&&
-   shownMinimal==targetMinimal){
+   shownMinimal==targetMinimal&&shownStack==stackActive&&
+   shownStackCount==stackCount&&
+   (shownPresentation==""||shownPresentation==presentation)){
+   shownPresentation=presentation
    // Same presentation: refresh data only. Never snap morph here --
    // this branch also runs when we force expanded/minimal=false
    // mid-morph, and snapping would kill the running blur crossfade.
    displayed=state
-   if(state is IslandState.Media&&state.playing&&minimal)
+   if(!preview&&state is IslandState.Media&&state.playing&&minimal)
     IslandStore.minimal.value=false
    // Safety net: a previous layer must never strand (see keying
    // note above). If one is somehow still up in the same
    // presentation, finish its morph instead of leaving the
    // incoming layer invisible inside the resized shell.
    if(previous!=null){morph.animateTo(1f,
-    if(presenceMorph)spring(dampingRatio=0.90f,stiffness=340f)
-    else spring(dampingRatio=0.90f,stiffness=340f))
-    previous=null;presenceMorph=false}}
-  else{presenceMorph=isPresenceTransition(displayed,state)
+    if(presenceMorph)spring(dampingRatio=0.92f,stiffness=205f)
+    else spring(dampingRatio=0.88f,stiffness=250f))
+    previous=null;previousWasStack=false;presenceMorph=false}}
+  else{presenceMorph=isPresenceTransition(displayed,state)&&
+    shownStack==stackActive
    previous=Triple(displayed,shownExpanded,shownMinimal)
+   previousWasStack=shownStack
+   previousActivities=allActivities
+   previousStackCount=shownStackCount
    displayed=state;shownExpanded=targetExpanded;shownMinimal=targetMinimal
-   if(expanded&&!targetExpanded)IslandStore.expanded.value=false
-   if(minimal&&!targetMinimal)IslandStore.minimal.value=false
+   shownStack=stackActive;shownStackCount=stackCount
+   shownPresentation=presentation
+   if(!preview&&expanded&&!targetExpanded)
+    IslandStore.expanded.value=false
+   if(!preview&&minimal&&!targetMinimal)
+    IslandStore.minimal.value=false
    // Interruptible, Apple-style: if a morph is mid-flight (expand
    // then instantly collapse, peek dismissed mid-blur), do NOT
    // snapTo(0) -- that popped the outgoing layer from its current
@@ -228,8 +288,8 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
    // Animatable, so a reversal still resumes at 1-p with the
    // envelope exactly continuous (sin(pi*p) is symmetric).
    morph.animateTo(1f,if(presenceMorph)
-    spring(dampingRatio=0.90f,stiffness=340f)
-    else spring(dampingRatio=0.90f,stiffness=340f))
+    spring(dampingRatio=0.92f,stiffness=205f)
+    else spring(dampingRatio=0.88f,stiffness=250f))
    previous=null
    // Settled: drop the flag so the weight decays at rest
    // (envelope is identity at p=1) instead of leaking a
@@ -268,6 +328,7 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
   (secondary as? IslandState.Timer)?.paused,
   (secondary as? IslandState.Live)?.let{it.paused||it.progress>=100},lastTouch){
   when{
+   preview->Unit
    // Expanded active primary collapses first (5s); the dormant
    // secondary then retires on the next pass.
    expanded&&!primaryDormant->{delay(5000);IslandStore.expanded.value=false}
@@ -329,7 +390,7 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
    // (bolt+battery left, green percent right), holds briefly,
    // then collapses back -- never a tall banner.
    is IslandState.Alert->when{
-    !alertAllowed(s)->Pair(idleW,idleH)
+    !preview&&!alertAllowed(s)->Pair(idleW,idleH)
     s.label=="Charging"->Pair(minOf(320.dp,expandedW),pillH)
     isFlash(s)&&exp->Pair(expandedW,156.dp)
     else->Pair(expandedW,76.dp)}
@@ -338,9 +399,10 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
    is IslandState.TimerPicker->Pair(expandedW,140.dp)
    else->Pair(idleW,idleH)}}
  val (tw0,th0)=sizeFor(displayed,shownExpanded,shownMinimal)
- val tw=if(stackShown)expandedW else tw0
- val th=if(stackShown)IslandGeom.stackHeightDp(allActivities.size).dp else th0
- val big=stackShown||shownExpanded||displayed is IslandState.TimerPicker||
+ val tw=if(stackActive)expandedW else tw0
+ val th=if(stackActive)
+  IslandGeom.stackHeightDp(allActivities.size).dp else th0
+ val big=stackActive||shownExpanded||displayed is IslandState.TimerPicker||
   (displayed as? IslandState.Call)?.incoming==true||
   displayed is IslandState.Assistant||displayed is IslandState.Peek||
   (displayed as? IslandState.Alert)?.let{
@@ -350,14 +412,23 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
  // separate springs also let w/h/radius settle out of sync.
  // The window is fixed per tier (service side), so this spring
  // runs entirely inside it -- no per-frame window IPC.
- val prevSize=remember{mutableStateOf(tw to th)}
- val spec=when{
-  !big&&tw<=compactW+1.dp&&prevSize.value.first<=compactW+1.dp->
-   spring<Dp>(dampingRatio=0.78f,stiffness=320f)
-  tw>prevSize.value.first||th>prevSize.value.second->
-   spring<Dp>(dampingRatio=0.84f,stiffness=255f)
-  else->spring<Dp>(dampingRatio=0.92f,stiffness=340f)}
- SideEffect{prevSize.value=tw to th}
+ // The spec is chosen once per target size and then held for
+ // the whole morph. Recomputing it on every recomposition
+ // flipped an in-flight expansion onto the collapse spec the
+ // moment any data tick recomposed the pill, which read as a
+ // mid-morph glitch. Direction is read against the previous
+ // target, held in a plain holder updated only here.
+ val lastTarget=remember{mutableListOf<Dp?>(null,null)}
+ val spec=remember(tw,th){
+  val pw=lastTarget[0];val ph=lastTarget[1]
+  lastTarget[0]=tw;lastTarget[1]=th
+  when{
+   pw!=null&&tw<=compactW+1.dp&&pw<=compactW+1.dp&&
+    th<=pillH+1.dp&&(ph?:th)<=pillH+1.dp->
+    spring<Dp>(dampingRatio=0.82f,stiffness=245f)
+   pw==null||tw>pw||th>(ph?:th)->
+    spring<Dp>(dampingRatio=0.86f,stiffness=205f)
+   else->spring<Dp>(dampingRatio=0.94f,stiffness=270f)}}
  // Deferred reads: keep the animation States undelegated and read
  // .value only inside layout/graphicsLayer/draw lambdas below.
  // Delegated `by` reads here subscribed this whole composable to
@@ -367,11 +438,13 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
  // only -- zero recomposition -- which is where the jank/RAM went.
  val wState=animateDpAsState(tw,spec,label="w")
  val hState=animateDpAsState(th,spec,label="h")
- val targetRadius=if(big)44.dp else th/2
- val radiusState=animateDpAsState(targetRadius,spec,label="r")
+ // Corner radius is derived from the current animated height
+ // every frame, never sprung separately: a separate radius
+ // spring reached its small target while the shell was still
+ // tall and wide, squaring the corners mid-collapse.
  var pressed by remember{mutableStateOf(false)}
  val pressScale by animateFloatAsState(if(pressed&&!big)0.98f else 1f,
-  spring(dampingRatio=0.86f,stiffness=420f),label="press")
+  spring(dampingRatio=0.88f,stiffness=330f),label="press")
  // Central exclusion zone: physical hole (calibrated) + clearance.
  // No glyph/text may render inside it -- the lens hides it (Gen's
  // S24 photos: title/countdown/label ran under the camera).
@@ -418,8 +491,8 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
   displayed is IslandState.Idle->{
    wiggleJob?.cancel()
    wiggleJob=wiggleScope.launch{
-    wiggle.animateTo(2.5f,tween(70))
-    wiggle.animateTo(0f,spring(dampingRatio=0.50f,stiffness=380f))}}
+    wiggle.animateTo(2.5f,tween(90))
+    wiggle.animateTo(0f,spring(dampingRatio=0.55f,stiffness=300f))}}
   else->Unit}})
  val downH by rememberUpdatedState({
   haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove);when{
@@ -471,7 +544,7 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
  // Slightly under-damped: the overshoot past 1 is the droplet
  // snap-off recoil, the undershoot on merge pulls it into the shell.
  val bubbleFrac=animateFloatAsState(if(bubbleState!=null)1f else 0f,
-  spring(dampingRatio=0.72f,stiffness=300f),label="bubble")
+  spring(dampingRatio=0.76f,stiffness=235f),label="bubble")
  val bubbleBlurCache=remember{MorphBlurCache()}
  // Glyph kept through the exit merge (it used to pop out the frame
  // the activity ended, leaving an empty black bubble to shrink),
@@ -497,7 +570,7 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
   if(k!=null&&lastBubbleGlyphKey!=null&&k!=lastBubbleGlyphKey&&
    bubbleState!=null){
    bubbleGlyphMorph.snapTo(0f)
-   bubbleGlyphMorph.animateTo(1f,spring(dampingRatio=0.90f,stiffness=340f))}
+   bubbleGlyphMorph.animateTo(1f,spring(dampingRatio=0.88f,stiffness=245f))}
   if(k!=null)lastBubbleGlyphKey=k}
  val rootCoords=remember{CoordsHolder()}
  // Privacy indicator placement. Idle (and big cards, where an
@@ -521,7 +594,7 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
   else(IslandGeom.TOUCH_TOP_DP+compactHF/2f).dp
  val privacyY=animateDpAsState(privacyYTarget,spec,label="privY")
  val privacyDisc=animateFloatAsState(if(privacyOutside)1f else 0f,
-  spring(dampingRatio=0.84f,stiffness=240f),label="privDisc")
+  spring(dampingRatio=0.86f,stiffness=200f),label="privDisc")
  // Indicator presence fades/scales on toggle only; composed
  // only while visible, so an idle island with no camera/mic/
  // location in use draws nothing extra.
@@ -529,9 +602,9 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
  val privacyAnim=remember{Animatable(0f)}
  LaunchedEffect(privacyActive){
   if(privacyActive){privacyShown=true
-   privacyAnim.animateTo(1f,spring(dampingRatio=0.78f,stiffness=275f))}
+   privacyAnim.animateTo(1f,spring(dampingRatio=0.82f,stiffness=220f))}
   else if(privacyShown){
-   privacyAnim.animateTo(0f,tween(160));privacyShown=false}}
+   privacyAnim.animateTo(0f,tween(220));privacyShown=false}}
  // Root fills the overlay window and carries the gesture loop,
  // so the hit area is the full shell plus the window's
  // transparent pad (IslandGeom: 30dp sides, 22 top, 34 bottom,
@@ -546,7 +619,7 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
  // activity ended.
  Box(Modifier.fillMaxSize()
   .onGloballyPositioned{rootCoords.c=it}
-  .pointerInput(Unit){
+  .pointerInput(Unit){if(preview)return@pointerInput
    // iPhone gesture grammar, classified by WHERE the finger
    // lands relative to the shell centre, not just direction
    // (Gen S24: "Touch target not good, gestures need work. See
@@ -694,7 +767,7 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
      (compactPx-hState.value.toPx())/2f else 0f
    val top=top0+(hState.value.toPx()*ps-sh)/2f
    val left=size.width/2f-sw/2f+wiggle.value.dp.toPx()
-   val r=minOf(radiusState.value.toPx(),sh/2f)
+   val r=minOf(44.dp.toPx(),sh/2f)
    for(i in 12 downTo 1){val grow=i*0.55.dp.toPx()
     val expansion=((sh-compactPx)/(120.dp.toPx()-compactPx)).coerceIn(0f,1f)
     drawRoundRect(Color.Black.copy(alpha=0.006f*expansion/i),
@@ -748,11 +821,11 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
     // Radius never exceeds half the CURRENT height: on collapse
     // the radius spring raced to 18.5dp while height was still
     // ~150dp, squaring the corners mid-morph.
-    shape=RoundedCornerShape(minOf(radiusState.value,hState.value/2));clip=true}
+    shape=RoundedCornerShape(minOf(44.dp,hState.value/2));clip=true}
    .background(Color.Black)
    .drawWithContent{drawContent()
     val swd=maxOf(1f,hairlineDp.dp.toPx())
-    val r=minOf(radiusState.value.toPx(),hState.value.toPx()/2f)
+    val r=minOf(44.dp.toPx(),hState.value.toPx()/2f)
     drawRoundRect(Color.White.copy(alpha=0.08f),
      Offset(swd/2f,swd/2f),Size(size.width-swd,size.height-swd),
      CornerRadius(r,r),style=Stroke(swd))},
@@ -771,19 +844,27 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
    val glyphScale=(kotlin.math.sqrt(calibScaleX*calibScaleY))
     .coerceIn(0.65f,1.35f)
    previous?.let{(old,oldExpanded,oldMinimal)->
-    val (pw,ph)=sizeFor(old,oldExpanded,oldMinimal)
+    val (pw,ph)=if(previousWasStack)
+     Pair(expandedW,IslandGeom.stackHeightDp(
+      maxOf(previousActivities.size,previousStackCount)).dp)
+     else sizeFor(old,oldExpanded,oldMinimal)
     MorphLayer(morph,presenceWeight,false,old,oldExpanded,oldMinimal,
-     minOf(pw,maxWDp.dp),ph){
-     Content(old,oldExpanded,false,oldMinimal,holeGuardDp,
+     minOf(pw,if(maxWDp>0f)maxWDp.dp else pw),ph,
+     stack=previousWasStack){
+     if(previousWasStack)StackContent(previousActivities)
+     else Content(old,oldExpanded,false,oldMinimal,holeGuardDp,
       hideShared=glideFrom!=null,alertAllowed=shownAlert(old),
-      scaleF=if(oldExpanded)1f else glyphScale)}}
+      scaleF=if(oldExpanded)1f else glyphScale,
+      torchOverride=previewTorchOn)}}
    MorphLayer(morph,presenceWeight,true,displayed,shownExpanded,
-    shownMinimal,tw,th){
-    if(stackShown)StackContent(allActivities)
-    else Content(displayed,shownExpanded,true,shownMinimal,holeGuardDp,
+    shownMinimal,tw,th,stack=shownStack){
+    if(shownStack)StackContent(allActivities)
+    else Content(displayed,shownExpanded,!preview,shownMinimal,
+     holeGuardDp,
      hideShared=glideFrom!=null,alertAllowed=shownAlert(displayed),
      minimalPresent=bubbleState!=null&&!shownExpanded,
-     scaleF=if(shownExpanded)1f else glyphScale)}
+     scaleF=if(shownExpanded)1f else glyphScale,
+     torchOverride=previewTorchOn)}
    glideFrom?.let{(_,fromExpanded,_)->
     SharedMediaGlide(morph,displayed as IslandState.Media,
      fromExpanded,compactW,expandedW)}}}}
@@ -846,7 +927,7 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
      // dissolves (activity ending with a bubble up), so bubble
      // and shell melt as one body instead of the bubble
      // staying crisp beside a faded shell.
-     alpha=(f*3f).coerceIn(0f,1f)*presenceAlphaState.value
+     alpha=(f*4f).coerceIn(0f,1f)*presenceAlphaState.value
      translationX=wiggle.value.dp.toPx()
      transformOrigin=TransformOrigin(0.5f,0.5f)}
     .drawBehind{val f=bubbleFrac.value.coerceIn(0f,1f)
@@ -868,9 +949,9 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
     bubbleGlyph?.let{glyph->Box(Modifier.graphicsLayer{
      val f=bubbleFrac.value.coerceIn(0f,1f)
      val g=bubbleGlyphMorph.value.coerceIn(0f,1f)
-     alpha=0.25f+0.75f*g
+     alpha=0.55f+0.45f*g
      val splitBlur=if(f<=0.01f||f>=0.99f)0f else 6f*(1f-f)*(1f-f)
-     val blurDp=maxOf(splitBlur,7f*(1f-g)*(1f-g))
+     val blurDp=maxOf(splitBlur,6f*(1f-g)*(1f-g))
      val step=(blurDp/0.5f).toInt()
      renderEffect=if(step<=0){bubbleBlurCache.step=-1
       bubbleBlurCache.effect=null;null}
@@ -944,7 +1025,7 @@ private class CoordsHolder{var c:LayoutCoordinates?=null}
     val e=p*p*(3f-2f*p);val t=if(fromExpanded)1f-e else e
     val sc=lerp(24f/56f,1f,t);scaleX=sc;scaleY=sc
     transformOrigin=TransformOrigin(0f,0f)
-    setBlur(artBlur,5f*4f*p*(1f-p))}){
+    setBlur(artBlur,6f*4f*p*(1f-p))}){
    TrackArt(s,64.dp)}
   Box(Modifier.layout{measurable,_->
     val p=morph.value.coerceIn(0f,1f);val e=p*p*(3f-2f*p)
@@ -959,7 +1040,7 @@ private class CoordsHolder{var c:LayoutCoordinates?=null}
     val e=p*p*(3f-2f*p);val t=if(fromExpanded)1f-e else e
     val sc=lerp(14f/18f,1f,t);scaleX=sc;scaleY=sc
     transformOrigin=TransformOrigin(0f,0f)
-    setBlur(waveBlur,4f*4f*p*(1f-p))}){
+    setBlur(waveBlur,5f*4f*p*(1f-p))}){
    Wave(s.playing,18.dp)}}}
 private class MorphBlurCache{var step=-1;var effect:BlurEffect?=null}
 /** Presence dissolve envelope: 0 at both morph ends, 1 at the
@@ -995,7 +1076,7 @@ private fun presenceAlpha(dip:Float)=1f
 @Composable private fun MorphLayer(morph:Animatable<Float,AnimationVector1D>,
  presence:Animatable<Float,AnimationVector1D>,
  incoming:Boolean,state:IslandState,expanded:Boolean,minimal:Boolean,
- w:Dp,h:Dp,content:@Composable ()->Unit){
+ w:Dp,h:Dp,stack:Boolean=false,content:@Composable ()->Unit){
  // Plain holder, not snapshot state: written from the layer phase,
  // must never invalidate composition.
  val blurCache=remember{MorphBlurCache()}
@@ -1018,9 +1099,20 @@ private fun presenceAlpha(dip:Float)=1f
   // 0.72 so the two curves always overlap and the shell is
   // never visually empty mid-morph.
   fun smooth(a:Float,b:Float,x:Float):Float{val t=((x-a)/(b-a)).coerceIn(0f,1f);return t*t*(3f-2f*t)}
-  val a=if(incoming)smooth(0.35f,0.85f,p) else 1f-smooth(0f,0.45f,p)
+  // The curves overlap through the middle of the morph: the
+  // outgoing layer is still partly present, blurred, while
+  // the incoming layer resolves through it, so the shell is
+  // never an empty black shape mid-transition. Presence
+  // starts the incoming resolve earlier still, while the
+  // shell is growing into place.
+  val wgt0=presence.value.coerceIn(0f,1f)
+  val inStart=0.20f-0.12f*wgt0
+  val a=if(incoming)smooth(inStart,0.82f,p)
+   else 1f-smooth(0.04f,0.64f,p)
   alpha=a
-  val e=p*p*(3f-2f*p)
+  // Scale keeps a whisper of spring overshoot past 1.
+  val pe=morph.value.coerceIn(0f,1.06f)
+  val e=pe*pe*(3f-2f*pe)
   // Presence deepens the content shrink (0.88 -> 0.81 at the
   // dissolved end) and removes the vertical drift: an
   // arriving/leaving activity melts in place about its
@@ -1047,7 +1139,9 @@ private fun presenceAlpha(dip:Float)=1f
   // from p=0.55 while the spring still settles -- both used to
   // pay a full offscreen BlurEffect pass for zero visible pixels
   // on every morph. Visible frames keep the exact same blur.
-  val blurDp=if(a<=0.01f)0f else if(incoming)8f*Math.pow((1f-smooth(0.35f,0.92f,p)).toDouble(),1.5).toFloat() else 6f*Math.pow(smooth(0f,0.40f,p).toDouble(),1.5).toFloat()
+  val blurDp=if(a<=0.01f)0f else if(incoming)
+   8f*Math.pow((1f-smooth(inStart,0.94f,p)).toDouble(),1.5).toFloat()
+   else 6.5f*Math.pow(smooth(0.02f,0.58f,p).toDouble(),1.5).toFloat()
   val step=(blurDp/0.5f).toInt()
   renderEffect=if(step<=0){blurCache.step=-1;blurCache.effect=null;null}
    else{if(blurCache.step!=step){val r=(step*0.5f).dp.toPx()
@@ -1059,8 +1153,8 @@ private fun presenceAlpha(dip:Float)=1f
   state is IslandState.Assistant||
   (state is IslandState.Alert&&state.label!="Charging")||
   (state as? IslandState.Call)?.incoming==true||(state is IslandState.Call&&expanded)
- val padH=when{minimal->0.dp;bigLayer->18.dp;else->14.dp}
- val padV=when{minimal->0.dp;state is IslandState.Peek->10.dp;bigLayer->16.dp;else->4.dp}
+ val padH=when{minimal->0.dp;stack->14.dp;bigLayer->18.dp;else->14.dp}
+ val padV=when{minimal->0.dp;stack->12.dp;state is IslandState.Peek->10.dp;bigLayer->16.dp;else->4.dp}
  // Content measured ONCE at its final size, top-anchored and
  // clipped by the springing shell (Apple: content resolves,
  // shell reveals it). Measuring at the animated shell size
@@ -1080,7 +1174,8 @@ private fun presenceAlpha(dip:Float)=1f
   Box(Modifier.weight(1f),contentAlignment=Alignment.CenterEnd){trailing()}}}
 @Composable private fun Content(s:IslandState,expanded:Boolean,interactive:Boolean,
  minimal:Boolean=false,holeGuardDp:Float=31f,hideShared:Boolean=false,
- alertAllowed:Boolean=true,minimalPresent:Boolean=false,scaleF:Float=1f){
+ alertAllowed:Boolean=true,minimalPresent:Boolean=false,scaleF:Float=1f,
+ torchOverride:Boolean?=null){
  val ctx=LocalContext.current
  when(s){
   is IslandState.Idle->Unit // pure black, camera alone (Apple idle)
@@ -1125,12 +1220,10 @@ private fun presenceAlpha(dip:Float)=1f
   is IslandState.Alert->if(!alertAllowed)Unit
   else if(s.kind.equals("flashlight",true)||
    s.label.contains("flashlight",true))
-   FlashlightContent(expanded,interactive,holeGuardDp)
+   FlashlightContent(expanded,interactive,holeGuardDp,torchOverride)
   else if(s.label=="Charging")HoleSlots(holeGuardDp,
    {ChargingGlyph(s.value.removeSuffix("%").toIntOrNull()?:0)},
-   {Text(s.value,color=Color(0xFF30D158),fontSize=15.sp,
-     fontWeight=FontWeight.SemiBold,style=Tabular,maxLines=1,
-     softWrap=false,overflow=TextOverflow.Ellipsis)})
+   {RollingDigits(s.value,Color(0xFF30D158),15.sp)})
   else{
    // Banner form: coloured glyph disc, label with the value
    // as its subtitle -- no far-right value across an empty
@@ -1303,7 +1396,7 @@ private fun presenceAlpha(dip:Float)=1f
 @Composable private fun LockedContent(s:IslandState.Locked,
  holeGuardDp:Float,scaleF:Float=1f){
  val openF by animateFloatAsState(if(s.open)1f else 0f,
-  spring(dampingRatio=0.90f,stiffness=340f),label="lockOpen")
+  spring(dampingRatio=0.88f,stiffness=260f),label="lockOpen")
  HoleSlots(holeGuardDp,
   {Canvas(Modifier.width((15f*scaleF).dp)
      .height((17f*scaleF).dp)){
@@ -1329,40 +1422,87 @@ private fun presenceAlpha(dip:Float)=1f
 /** Timer picker: orange ruler, fixed centre marker, edge
  * fade, start capsule. Scrubbing is 1:1 with the finger on
  * a continuous value (no step jumps, no absurd durations:
- * 1 minute to 2 hours), with fling inertia, a soft snap to
- * the nearest minute, and a haptic tick per minute. */
+ * 1 minute to 2 hours). Release keeps the finger's velocity:
+ * the ruler coasts with exponential decay, ticking a haptic
+ * per minute it crosses, then springs onto the nearest
+ * minute -- the same tick while scrubbing, coasting and
+ * snapping, so the three phases feel like one motion. */
 @Composable private fun TimerPickerContent(s:IslandState.TimerPicker){
  val ctx=LocalContext.current;val haptics=LocalHapticFeedback.current
  // Continuous minutes; the displayed value is its rounding.
  val minutes=remember(s.seconds){
   Animatable((s.seconds/60f).coerceIn(1f,120f))}
  val scope=rememberCoroutineScope()
- var lastTick by remember{mutableIntStateOf(minutes.value.toInt())}
+ var lastTick by remember{
+  mutableIntStateOf(minutes.value.roundToInt())}
+ var flingJob by remember{mutableStateOf<Job?>(null)}
+ val tracker=remember{VelocityTracker()}
+ var lastDragMs by remember{mutableLongStateOf(0L)}
  val shownSeconds=(minutes.value.roundToInt()*60)
   .coerceIn(60,7200)
- fun tickCheck(){val m=minutes.value.roundToInt()
+ fun tickCheck(v:Float){
+  val m=v.roundToInt().coerceIn(1,120)
   if(m!=lastTick){lastTick=m
    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)}}
+ // Settle onto the nearest minute on the shell spring,
+ // ticking if the snap itself crosses a minute boundary.
+ suspend fun snap(){
+  minutes.animateTo(
+   minutes.value.roundToInt().toFloat().coerceIn(1f,120f),
+   spring(dampingRatio=0.90f,stiffness=340f)){tickCheck(value)}}
+ fun fling(velocityMinPerSec:Float){
+  flingJob?.cancel()
+  flingJob=scope.launch{
+   var v=velocityMinPerSec.coerceIn(-90f,90f)
+   // Coast only while the decay still carries real speed;
+   // below that the snap spring owns the settle. A slow
+   // release therefore snaps at once, a hard flick travels
+   // v/2.4 minutes before the spring takes over.
+   if(abs(v)>3f){
+    var lastFrame=withFrameMillis{it}
+    while(abs(v)>2.5f){
+     val frame=withFrameMillis{it}
+     val dt=((frame-lastFrame)/1000f).coerceIn(0f,0.05f)
+     lastFrame=frame
+     if(dt<=0f)continue
+     val next=(minutes.value+v*dt).coerceIn(1f,120f)
+     minutes.snapTo(next);tickCheck(next)
+     // Hard stop at either end of the ruler: no overshoot
+     // past 1 minute / 2 hours, the snap is already home.
+     if(next<=1f||next>=120f)break
+     v*=exp(-2.4f*dt)}}
+   snap()}}
  Column(Modifier.fillMaxWidth()){
   Box(Modifier.fillMaxWidth().height(54.dp)
    .pointerInput(Unit){detectHorizontalDragGestures(
-     onDragStart={scope.launch{minutes.stop()}},
+     onDragStart={off->
+       // Grabbing the ruler kills any coast/snap mid-flight.
+       flingJob?.cancel()
+       scope.launch{minutes.stop()}
+       tracker.resetTracking()
+       lastDragMs=android.os.SystemClock.uptimeMillis()
+       tracker.addPosition(lastDragMs,off)},
      onHorizontalDrag={change,drag->
        change.consume()
-       scope.launch{minutes.snapTo(
-        (minutes.value-drag/12.dp.toPx()).coerceIn(1f,120f))}
-       tickCheck()},
+       tracker.addPosition(change.uptimeMillis,change.position)
+       lastDragMs=change.uptimeMillis
+       val next=(minutes.value-drag/12.dp.toPx())
+        .coerceIn(1f,120f)
+       tickCheck(next)
+       scope.launch{minutes.snapTo(next)}},
      onDragEnd={
-       // Snap to the nearest minute on the shell spring.
-       scope.launch{minutes.animateTo(
-        minutes.value.roundToInt().toFloat()
-         .coerceIn(1f,120f),
-        spring(dampingRatio=0.90f,stiffness=340f))}},
+       // A finger that paused before lifting has no fling,
+       // however fast it was moving before the pause.
+       val stale=android.os.SystemClock.uptimeMillis()-
+        lastDragMs>80L
+       val pxPerSec=if(stale)0f
+        else tracker.calculateVelocity().x
+       // Dragging left raises the value, so the sign flips
+       // into minutes per second at 12dp per minute.
+       fling(-pxPerSec/12.dp.toPx())},
      onDragCancel={
-       scope.launch{minutes.animateTo(
-        minutes.value.roundToInt().toFloat()
-         .coerceIn(1f,120f),
-        spring(dampingRatio=0.90f,stiffness=340f))}})}){
+       flingJob?.cancel()
+       flingJob=scope.launch{snap()}})}){
    Canvas(Modifier.fillMaxSize()){
     val cx=size.width/2f;val spacing=12.dp.toPx()
     val value=minutes.value
@@ -1441,7 +1581,8 @@ private fun presenceAlpha(dip:Float)=1f
  Column(Modifier.fillMaxWidth(),
   verticalArrangement=Arrangement.spacedBy(8.dp)){
   activities.take(4).forEach{a->key(a.key){
-   var offsetX by remember{mutableFloatStateOf(0f)}
+   val offsetAnim=remember{Animatable(0f)}
+   val cardScope=rememberCoroutineScope()
    var armed by remember{mutableStateOf(false)}
    Box(Modifier.fillMaxWidth().height(76.dp)){
     // End zone revealed behind the sliding card.
@@ -1452,19 +1593,25 @@ private fun presenceAlpha(dip:Float)=1f
       fontWeight=FontWeight.SemiBold,
       modifier=Modifier.padding(end=20.dp))}
     Row(Modifier.fillMaxSize()
-     .offset{IntOffset(offsetX.roundToInt(),0)}
+     .offset{IntOffset(offsetAnim.value.roundToInt(),0)}
      .clip(RoundedCornerShape(24.dp))
      .background(Color(0xFF161618))
      .pointerInput(a.key){detectHorizontalDragGestures(
        onHorizontalDrag={change,drag->
         change.consume()
-        offsetX=(offsetX+drag).coerceIn(-220.dp.toPx(),0f)},
+        val next=(offsetAnim.value+drag)
+         .coerceIn(-220.dp.toPx(),0f)
+        cardScope.launch{offsetAnim.snapTo(next)}},
        onDragEnd={
-        if(offsetX<-96.dp.toPx()){
-         if(destructive(a)){armed=true;offsetX=0f}
+        if(offsetAnim.value<-96.dp.toPx()){
+         if(destructive(a)){armed=true
+          cardScope.launch{offsetAnim.animateTo(0f,
+           spring(dampingRatio=0.85f,stiffness=240f))}}
          else endTask(a)}
-        else offsetX=0f},
-       onDragCancel={offsetX=0f})}
+        else cardScope.launch{offsetAnim.animateTo(0f,
+         spring(dampingRatio=0.85f,stiffness=240f))}},
+       onDragCancel={cardScope.launch{offsetAnim.animateTo(0f,
+        spring(dampingRatio=0.85f,stiffness=240f))}})}
      .clickable(interactionSource=remember{MutableInteractionSource()},
       indication=null){
        if(!armed){IslandStore.stackShown.value=false
@@ -1526,7 +1673,7 @@ private fun presenceAlpha(dip:Float)=1f
 /** Mic-level wave: bars track the live RMS from the recognizer. */
 @Composable private fun LevelWave(level:Float){
  val anim by animateFloatAsState(level.coerceIn(0.05f,1f),
-  spring(dampingRatio=0.68f,stiffness=450f),label="level")
+  spring(dampingRatio=0.75f,stiffness=320f),label="level")
  // Fixed-height row: bar heights animate inside it, so the
  // column above/below never shifts with the mic level.
  Row(Modifier.height(24.dp),
@@ -1540,6 +1687,8 @@ private fun presenceAlpha(dip:Float)=1f
  * no font glyph. Static -- zero redraws while it peeks. */
 @Composable private fun ChargingGlyph(pct:Int){
  val green=Color(0xFF30D158)
+ val fillFrac=animateFloatAsState(pct.coerceIn(0,100)/100f,
+  spring(dampingRatio=0.92f,stiffness=170f),label="chargeFill")
  Canvas(Modifier.width(58.dp).height(18.dp)){
   val w=size.width;val h=size.height
   // Bolt (SF bolt.fill silhouette).
@@ -1558,7 +1707,7 @@ private fun presenceAlpha(dip:Float)=1f
    Offset(bx+bw+w*0.015f,h*0.38f),
    androidx.compose.ui.geometry.Size(w*0.035f,h*0.24f),
    androidx.compose.ui.geometry.CornerRadius(h*0.06f,h*0.06f))
-  val fill=(pct.coerceIn(0,100)/100f)*(bw-h*0.22f)
+  val fill=fillFrac.value.coerceIn(0f,1f)*(bw-h*0.22f)
   if(fill>0f)drawRoundRect(green,Offset(bx+h*0.11f,by+h*0.11f),
    androidx.compose.ui.geometry.Size(fill,bh-h*0.22f),
    androidx.compose.ui.geometry.CornerRadius(bh*0.22f,bh*0.22f))}}
@@ -1848,7 +1997,7 @@ private fun fmtMs(ms:Long):String{val sec=ms/1000
  val interaction=remember{MutableInteractionSource()}
  val pressed by interaction.collectIsPressedAsState()
  val scale by animateFloatAsState(if(pressed)0.88f else 1f,
-  spring(dampingRatio=0.68f,stiffness=450f),label="press")
+  spring(dampingRatio=0.80f,stiffness=330f),label="press")
  Box(Modifier.size(touch).clip(CircleShape)
   .clickable(interactionSource=interaction,indication=null,
    enabled=interactive){haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove);onClick()},
@@ -1927,7 +2076,7 @@ private fun fmtRem(rem:Long):String=
   // from the mirrored progress instead of snapping the old
   // digit back to fully opaque for one frame.
   p.snapTo(if(p.value>=0.99f)0f else (1f-p.value).coerceIn(0f,0.6f))
-  p.animateTo(1f,spring(dampingRatio=0.90f,stiffness=340f))
+  p.animateTo(1f,spring(dampingRatio=0.88f,stiffness=260f))
   outgoing=null}}
  val cellH=(size.value*1.34f).dp
  Box(Modifier.width((size.value*0.62f).dp).height(cellH)
@@ -1938,7 +2087,7 @@ private fun fmtRem(rem:Long):String=
     val v=p.value.coerceIn(0f,1f);val e=v*v*(3f-2f*v)
     alpha=1f-e;translationY=e*size.value*0.42f.dp.toPx()
     val sc=1f-0.12f*e;scaleX=sc;scaleY=sc
-    setBlur(outBlur,2.6f*v*v)})}
+    setBlur(outBlur,3.2f*v*v)})}
   Text(shown.toString(),color=color,fontSize=size,
    fontWeight=FontWeight.SemiBold,style=Tabular,lineHeight=size,
    maxLines=1,softWrap=false,modifier=Modifier.graphicsLayer{
@@ -1946,7 +2095,7 @@ private fun fmtRem(rem:Long):String=
     alpha=e
     translationY=-(1f-e)*size.value*0.42f.dp.toPx()
     val sc=0.88f+0.12f*e;scaleX=sc;scaleY=sc
-    setBlur(inBlur,2.6f*(1f-v)*(1f-v))})}}
+    setBlur(inBlur,3.2f*(1f-v)*(1f-v))})}}
 /** Shared timer-ring total. The state carries no total, so the
  * total is the largest remaining seen for this timer, kept in
  * one place so the compact slot, the detached bubble and any
@@ -2048,7 +2197,7 @@ private object TimerRingTotal{
  val interaction=remember{MutableInteractionSource()}
  val pressed by interaction.collectIsPressedAsState()
  val scale by animateFloatAsState(if(pressed)0.9f else 1f,
-  spring(dampingRatio=0.68f,stiffness=450f),label="circlePress")
+  spring(dampingRatio=0.80f,stiffness=330f),label="circlePress")
  Box(Modifier.size(54.dp).graphicsLayer{scaleX=scale;scaleY=scale}
   .clip(CircleShape).background(bg)
   .clickable(interactionSource=interaction,indication=null,
@@ -2096,12 +2245,12 @@ private fun GraphicsLayerScope.setBlur(cache:MorphBlurCache,blurDp:Float){
   if(trackKey!=shownKey){prevArt=shownArt;hasPrev=true
    shownKey=trackKey;shownArt=s.art
    p.snapTo(if(p.value>=0.99f)0f else (1f-p.value).coerceIn(0f,1f))
-   p.animateTo(1f,spring(dampingRatio=0.90f,stiffness=340f))
+   p.animateTo(1f,spring(dampingRatio=0.88f,stiffness=250f))
    hasPrev=false;prevArt=null}
   else if(s.art!==shownArt){
    if(shownArt==null&&s.art!=null){prevArt=null;hasPrev=true
     shownArt=s.art;p.snapTo(0f)
-    p.animateTo(1f,spring(dampingRatio=0.90f,stiffness=340f))
+    p.animateTo(1f,spring(dampingRatio=0.88f,stiffness=250f))
     hasPrev=false}
    else shownArt=s.art}}
  Box(Modifier.size(size)){
@@ -2128,7 +2277,7 @@ private fun GraphicsLayerScope.setBlur(cache:MorphBlurCache,blurDp:Float){
  LaunchedEffect(trackKey){if(trackKey!=shownKey){prev=shown
   shownKey=trackKey;shown=title to artist
   p.snapTo(if(p.value>=0.99f)0f else (1f-p.value).coerceIn(0f,1f))
-  p.animateTo(1f,spring(dampingRatio=0.90f,stiffness=340f))
+  p.animateTo(1f,spring(dampingRatio=0.88f,stiffness=250f))
   prev=null}}
  Box(Modifier.fillMaxWidth().height(46.dp)){
   prev?.let{old->Column(Modifier.fillMaxWidth().graphicsLayer{
@@ -2220,15 +2369,20 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
    drawPath(arrow,Color.White)}}}
 
 /** Drawn torch glyph: head, handle, and rays while lit. */
-@Composable private fun TorchGlyph(on:Boolean,modifier:Modifier){
- val color=if(on)Color(0xFFFFD60A) else Color.White
+@Composable private fun TorchGlyph(on:Boolean,modifier:Modifier,
+ lit:Float=if(on)1f else 0f){
+ val f=lit.coerceIn(0f,1f)
+ val color=Color(
+  1f,1f-(1f-0xD6/255f)*f,1f-(1f-0x0A/255f)*f)
  Canvas(modifier){
   val w=size.width;val h=size.height
-  if(on){val ray=Stroke(width=w*0.07f,cap=StrokeCap.Round)
+  if(f>0.01f){val ray=Stroke(width=w*0.07f,cap=StrokeCap.Round)
+   val reach=0.34f+0.14f*f
    listOf(-0.62f to -0.30f,0f to -0.42f,0.62f to -0.30f,
     -0.78f to 0.05f,0.78f to 0.05f).forEach{(dx,dy)->
-    drawLine(color,Offset(w*(0.5f+dx*0.34f),h*(0.30f+dy*0.34f)),
-     Offset(w*(0.5f+dx*0.48f),h*(0.30f+dy*0.48f)),
+    drawLine(color.copy(alpha=f),
+     Offset(w*(0.5f+dx*0.34f),h*(0.30f+dy*0.34f)),
+     Offset(w*(0.5f+dx*reach),h*(0.30f+dy*reach)),
      ray.width,StrokeCap.Round)}}
   val head=Path().apply{
    moveTo(w*0.30f,h*0.16f);lineTo(w*0.70f,h*0.16f)
@@ -2238,43 +2392,88 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
    Size(w*0.18f,h*0.48f),CornerRadius(w*0.06f,w*0.06f))
   drawCircle(Color.Black,w*0.035f,Offset(w*0.5f,h*0.62f))}}
 /** Flashlight presentation. Compact: glyph and label either
- * side of the lens with the live state trailing. Expanded
- * (touch-and-hold or tap): the same header with an on/off
- * pill, plus a five-segment brightness control -- tap or drag
- * across the segments to set the level, which also lights
- * the torch at that level. Segments map onto the hardware
- * strength range; a plain on/off torch (max level 1) still
- * lights, with every segment reading as on. State comes from
- * the shared torch flow, so external toggles stay honest. */
+ * side of the lens with the live brightness percent trailing
+ * (the reference pill: translucent yellow fill proportion,
+ * percent at the trailing edge). Expanded (touch-and-hold
+ * or tap): the same header with an on/off pill, plus that
+ * fill as a continuous drag surface -- the fill and percent
+ * sit exactly where the finger leaves them, never snapped
+ * to stepped levels. Only the hardware write is quantised:
+ * the continuous fraction maps onto the torch strength
+ * range (ceil(fraction * maxLevel), 0 = off) and is sent
+ * only when that hardware level actually changes, so a drag
+ * crosses each level once instead of spamming the camera
+ * API per frame. A plain on/off torch (max level 1) still
+ * drags continuously in the UI and simply lights for any
+ * fraction above zero. State comes from the shared torch
+ * flow, so external toggles stay honest; preview
+ * (torchOverride set, non-interactive) never writes. */
 @Composable private fun FlashlightContent(expanded:Boolean,
- interactive:Boolean,holeGuardDp:Float){
+ interactive:Boolean,holeGuardDp:Float,
+ torchOverride:Boolean?=null){
  val ctx=LocalContext.current
  val haptics=LocalHapticFeedback.current
  val torch by IslandStore.torch.collectAsState()
- val on=torch.on
+ val on=torchOverride?:torch.on
+ // Lighting and dousing resolve through the same soft
+ // transition as every other content change: rays grow and
+ // fade in, the glyph warms, nothing cuts.
+ val litState=animateFloatAsState(if(on)1f else 0f,
+  spring(dampingRatio=0.88f,stiffness=220f),label="torchLit")
  val maxLevel=maxOf(1,torch.maxLevel)
- // Segment 1..5 shown for the current hardware level; a
- // remembered segment while off so reopening keeps its place.
- var segment by remember{mutableStateOf(3)}
- LaunchedEffect(torch.level,torch.maxLevel){
-  if(torch.level>0)segment=if(maxLevel<=1)5 else
-   (1+((torch.level-1)*4f/(maxLevel-1)).roundToInt())
-    .coerceIn(1,5)}
- fun applySegment(seg:Int){
-  haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-  segment=seg.coerceIn(1,5)
-  // Rounded both ways so segment -> hardware level -> segment
-  // is stable and a drag never snaps back a segment.
-  val target=if(maxLevel<=1)1 else
-   1+((segment-1)*(maxLevel-1)/4f).roundToInt()
-  DeviceActions.torchLevel(ctx,target)}
+ // Continuous brightness 0..1, remembered while off so
+ // reopening / relighting keeps its place.
+ var brightness by remember{mutableFloatStateOf(0.6f)}
+ var lastOnBrightness by remember{mutableFloatStateOf(0.6f)}
+ var dragging by remember{mutableStateOf(false)}
+ // Last hardware level sent (-1 = unknown, forces a write).
+ var appliedLevel by remember{mutableIntStateOf(-1)}
+ // The drag/tap lambdas below are captured once by
+ // pointerInput, so anything they read must be snapshot
+ // state, never a plain composition value that goes stale.
+ val onNow by rememberUpdatedState(on)
+ val maxLevelNow by rememberUpdatedState(maxLevel)
+ // External changes (quick-settings tile, another app, the
+ // settings row) re-seat the fill from the real level --
+ // but never fight the finger mid-drag, and a level-1 torch
+ // reports no fraction, so its remembered fill stands.
+ LaunchedEffect(torch.on,torch.level,torch.maxLevel){
+  if(torchOverride==null&&!dragging){
+   appliedLevel=if(torch.on)torch.level else 0
+   if(torch.on&&torch.level>0&&maxLevel>1){
+    brightness=(torch.level.toFloat()/maxLevel)
+     .coerceIn(0f,1f)
+    lastOnBrightness=brightness}}}
+ fun hardwareLevel(f:Float)=if(f<=0f)0 else
+  ceil(f*maxLevelNow).toInt().coerceIn(1,maxLevelNow)
+ fun applyBrightness(f:Float){
+  val v=f.coerceIn(0f,1f)
+  // Endpoint tick only: a tick per hardware step would
+  // reintroduce the stepped feel the drag removes.
+  if((v==0f||v==1f)&&brightness!=v)
+   haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+  brightness=v
+  if(v>0f)lastOnBrightness=v
+  if(torchOverride!=null)return
+  val target=hardwareLevel(v)
+  if(target!=appliedLevel||(target>0&&!onNow)||
+   (target==0&&onNow)){
+   appliedLevel=target
+   DeviceActions.torchLevel(ctx,target)}}
+ val percent=if(on)maxOf(1,(brightness*100).roundToInt())
+  else (brightness*100).roundToInt()
+ // Glyph warmth follows the fraction, as in the reference:
+ // dim fill, dimmer glyph; full fill, full rays.
+ val glyphLit=litState.value*(0.35f+0.65f*brightness)
  if(!expanded){HoleSlots(holeGuardDp,
   {Row(verticalAlignment=Alignment.CenterVertically){
-    TorchGlyph(on,Modifier.size(20.dp));Spacer(Modifier.width(8.dp))
+    TorchGlyph(on,Modifier.size(20.dp).graphicsLayer{
+     val sc=0.92f+0.08f*litState.value;scaleX=sc;scaleY=sc},
+     glyphLit);Spacer(Modifier.width(8.dp))
     Text("Flashlight",color=Color.White,fontSize=15.sp,
      fontWeight=FontWeight.SemiBold,maxLines=1,softWrap=false,
      overflow=TextOverflow.Ellipsis)}},
-  {Text(if(on)"On \u00b7 $segment/5" else "Off",
+  {Text(if(on)"$percent%" else "Off",
     color=if(on)Color(0xFFFFD60A) else Color.White.copy(alpha=0.6f),
     fontSize=15.sp,fontWeight=FontWeight.SemiBold,style=Tabular,
     maxLines=1,softWrap=false,overflow=TextOverflow.Ellipsis)})
@@ -2283,16 +2482,17 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
   Spacer(Modifier.height(2.dp))
   Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
    Box(Modifier.size(48.dp).clip(CircleShape)
-    .background(if(on)Color(0xFFFFD60A).copy(alpha=0.22f)
+    .background(if(on)Color(0xFFFFD60A)
+     .copy(alpha=0.10f+0.18f*brightness)
      else Color.White.copy(alpha=0.16f)),
     contentAlignment=Alignment.Center){
-    TorchGlyph(on,Modifier.size(24.dp))}
+    TorchGlyph(on,Modifier.size(24.dp),glyphLit)}
    Spacer(Modifier.width(12.dp))
    Column(Modifier.weight(1f)){
     Text("Flashlight",color=Color.White,fontSize=16.sp,
      fontWeight=FontWeight.SemiBold,maxLines=1,softWrap=false,
      overflow=TextOverflow.Ellipsis)
-    Text(if(on)"On \u00b7 level $segment of 5" else "Off",
+    Text(if(on)"On \u00b7 $percent%" else "Off",
      color=Color.White.copy(alpha=0.6f),fontSize=13.sp,
      maxLines=1,softWrap=false,overflow=TextOverflow.Ellipsis)}
    Box(Modifier.clip(RoundedCornerShape(50))
@@ -2301,34 +2501,116 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
     .clickable(interactionSource=remember{MutableInteractionSource()},
      indication=null,enabled=interactive){
      haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-     if(on)DeviceActions.torch(ctx) else applySegment(segment)}
+     if(on){appliedLevel=0;DeviceActions.torch(ctx)}
+     else applyBrightness(lastOnBrightness)}
     .padding(horizontal=18.dp,vertical=8.dp)){
     Text(if(on)"On" else "Off",color=Color.White,fontSize=14.sp,
      fontWeight=FontWeight.SemiBold,maxLines=1,softWrap=false)}}
   Spacer(Modifier.height(8.dp))
   var barW by remember{mutableFloatStateOf(1f)}
-  fun levelAt(x:Float)=
-   (1+(x/barW).coerceIn(0f,0.999f)*5).toInt().coerceIn(1,5)
-  Box(Modifier.fillMaxWidth().height(36.dp)
+  Box(Modifier.fillMaxWidth().height(44.dp)
+   .clip(RoundedCornerShape(50))
+   .background(Color.White.copy(alpha=0.12f))
    .onSizeChanged{barW=it.width.toFloat().coerceAtLeast(1f)}
    .pointerInput(interactive){if(interactive)
-    detectTapGestures{off:Offset->applySegment(levelAt(off.x))}}
+    detectTapGestures{off:Offset->
+     applyBrightness(off.x/barW)}}
    .pointerInput(interactive){if(interactive)
     detectHorizontalDragGestures(
-     onDragStart={off->applySegment(levelAt(off.x))},
+     onDragStart={off->dragging=true
+      applyBrightness(off.x/barW)},
      onHorizontalDrag={change,_->
-      val l=levelAt(change.position.x)
-      if(l!=segment)applySegment(l)})}){
-   Row(Modifier.fillMaxSize(),
-    horizontalArrangement=Arrangement.spacedBy(6.dp)){
-    for(i in 1..5)Box(Modifier.weight(1f).fillMaxHeight()
-     .clip(RoundedCornerShape(10.dp))
-     .background(when{
-      i<=segment&&on->Color(0xFFFFD60A)
-      i<=segment->Color.White.copy(alpha=0.35f)
-      else->Color.White.copy(alpha=0.12f)}))}}
-  Spacer(Modifier.height(6.dp))
-  Row(Modifier.fillMaxWidth(),
-   horizontalArrangement=Arrangement.SpaceBetween){
-   Text("Dim",color=Color.White.copy(alpha=0.5f),fontSize=11.sp)
-   Text("Bright",color=Color.White.copy(alpha=0.5f),fontSize=11.sp)}}}
+      change.consume()
+      applyBrightness(change.position.x/barW)},
+     onDragEnd={dragging=false},
+     onDragCancel={dragging=false})}){
+   // The reference fill itself: translucent yellow swept
+   // continuously to the finger, flat leading edge, the
+   // pill clip rounding only the outer ends. Dim white
+   // while off, showing where a relight will land.
+   Box(Modifier.fillMaxWidth(brightness.coerceIn(0f,1f))
+    .fillMaxHeight()
+    .background(if(on)Color(0xFFFFD60A).copy(alpha=0.30f)
+     else Color.White.copy(alpha=0.18f)))
+   Row(Modifier.fillMaxSize().padding(horizontal=16.dp),
+    horizontalArrangement=Arrangement.SpaceBetween,
+    verticalAlignment=Alignment.CenterVertically){
+    Text("Dim",color=Color.White.copy(alpha=0.55f),
+     fontSize=12.sp,fontWeight=FontWeight.SemiBold,
+     maxLines=1,softWrap=false)
+    Text("$percent%",
+     color=if(on)Color(0xFFFFD60A)
+      else Color.White.copy(alpha=0.6f),
+     fontSize=15.sp,fontWeight=FontWeight.SemiBold,
+     style=Tabular,maxLines=1,softWrap=false)
+    Text("Bright",color=Color.White.copy(alpha=0.55f),
+     fontSize=12.sp,fontWeight=FontWeight.SemiBold,
+     maxLines=1,softWrap=false)}}}
+
+/**
+ * Animated preview built from the real shell, not a mockup:
+ * the same [IslandPill] cycles through live scenes, so the
+ * morph, blur resolve, rolling digits and torch lighting the
+ * user sees here are the ones the overlay performs. The stage
+ * is maximised to the available width with no border; scenes
+ * are local state only and never touch the live store.
+ *
+ * Scene order: timer compact (digits rolling), timer expanded,
+ * media compact, media expanded, charging (percent rolling up),
+ * flashlight off, flashlight lighting in the pill, flashlight
+ * expanded, assistant listening, assistant answering, idle,
+ * then back to the timer appearing.
+ */
+@Composable fun IslandPreview(modifier:Modifier=Modifier,
+ active:Boolean=true,holeWDp:Float=18f,holeHDp:Float=18f,
+ calibScaleX:Float=1f,calibScaleY:Float=1f,
+ calibShape:String="circle",idleMode:String="camera"){
+ var step by remember{mutableIntStateOf(0)}
+ var chargePct by remember{mutableIntStateOf(78)}
+ val timerEnd=remember{
+  System.currentTimeMillis()+(14*60+59)*1000L}
+ val durations=listOf(3400L,3200L,3000L,3400L,3400L,
+  1500L,2600L,3200L,2600L,3400L,1800L)
+ LaunchedEffect(active){
+  if(!active)return@LaunchedEffect
+  while(true){
+   delay(durations[step%durations.size])
+   step=(step+1)%durations.size}}
+ LaunchedEffect(active){
+  if(!active)return@LaunchedEffect
+  while(true){delay(750)
+   chargePct=if(chargePct>=97)78 else chargePct+1}}
+ val timer=IslandState.Timer(timerEnd,"Timer",pkg="preview")
+ val media=IslandState.Media("Midnight City","M83",true,
+  durationMs=243000L,positionMs=76000L)
+ val scene:Triple<IslandState,Boolean,Boolean?> =when(step){
+  0->Triple(timer,false,null)
+  1->Triple(timer,true,null)
+  2->Triple(media,false,null)
+  3->Triple(media,true,null)
+  4->Triple(IslandState.Alert("Charging","$chargePct%"),
+   false,null)
+  5->Triple(IslandState.Alert("Flashlight","","","flashlight"),
+   false,false)
+  6->Triple(IslandState.Alert("Flashlight","","","flashlight"),
+   false,true)
+  7->Triple(IslandState.Alert("Flashlight","","","flashlight"),
+   true,true)
+  8->Triple(IslandState.Assistant("listening",
+   "What is the weather like today?"),false,null)
+  9->Triple(IslandState.Assistant("speaking",
+   "What is the weather like today?",
+   "Clear and warm, around twenty eight degrees."),false,null)
+  else->Triple(IslandState.Idle,false,null)}
+ BoxWithConstraints(modifier.fillMaxWidth().height(252.dp)
+  .clip(RoundedCornerShape(28.dp))
+  .background(Brush.linearGradient(listOf(
+   Color(0xFF1B2A4A),Color(0xFF3A1C4D),Color(0xFF5A2A1A)))),
+  contentAlignment=Alignment.TopCenter){
+  val stageW=maxWidth.value
+  IslandPill(scene.first,idleMode,holeWDp,holeHDp,
+   calibScaleX,calibScaleY,
+   maxWDp=(stageW-20f).coerceIn(260f,371f),
+   calibShape=calibShape,screenWDp=stageW,
+   preview=true,previewExpanded=scene.second,
+   previewTorchOn=scene.third)}}

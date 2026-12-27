@@ -435,10 +435,13 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
   else if(prev==true&&!plugged&&cur is IslandState.Alert&&
    cur.label.contains("Charging"))
    IslandStore.dismissTransient(cur)}}
- /** "3/5" when the torch has strength levels, else blank. */
+ /** Brightness percent when the torch has strength levels,
+  * else blank -- continuous presentation, matching the
+  * drag fill in the island (no stepped level readout). */
  private fun torchLevelText():String{
   val t=IslandStore.torch.value
-  return if(t.maxLevel>1&&t.level>0)"${t.level}/${t.maxLevel}"
+  return if(t.maxLevel>1&&t.level>0)
+   "${t.level*100/t.maxLevel}%"
   else ""}
  override fun onCreate(){super.onCreate();running=true
   savedStateController.performRestore(null)
@@ -1062,7 +1065,12 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     // IslandPill's shownExpanded/shownMinimal exactly, so a stale
     // expanded flag on a non-expandable state can't inflate the
     // window. Secondary bubble room only beside a compact primary.
-    val effExpanded=stackShown||(expanded&&
+    // The stack exists only while two or more activities
+    // remain; a task ending under it hands the window back
+    // to the surviving presentation in the same frame, so
+    // the shell is never clipped into a stack-sized box.
+    val stackActive=stackShown&&allActs.size>=2
+    val effExpanded=stackActive||(expanded&&
      (shownState is IslandState.Media||
      shownState is IslandState.Peek||shownState is IslandState.Timer||
      shownState is IslandState.Live||shownState is IslandState.Call||
@@ -1078,7 +1086,8 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
      (shownState as? IslandState.Call)?.incoming==true
     val (presetW,presetH0)=presetDp(shownState,effExpanded,
      effMinimal,prefs,holeW,holeH,scaleX,scaleY,maxW,privacyActive)
-    val presetH=if(stackShown)IslandGeom.stackHeightDp(allActs.size) else presetH0
+    val presetH=if(stackActive)
+     IslandGeom.stackHeightDp(allActs.size) else presetH0
     // Right-side extras beside the shell: detached bubble
     // (secondary activity, or the primary itself shrunk to
     // minimal), then the privacy circle outside a compact
@@ -1148,7 +1157,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
      pillHpx,bubbleWpx,privacyOutside,densityNow){
      if(IslandWindowGeometry.needsShrink(
        immediateFrame,targetFrame)){
-      delay(550)
+      delay(720)
       applyWindowFrame(targetFrame,frameFlags,
        shellWpx,shellHpx,pillHpx,bubbleWpx,privacyOutside,
        densityNow)}}

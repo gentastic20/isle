@@ -70,7 +70,7 @@ fun WaterDrop(
                 else (1f - morph.value).coerceIn(0f, 1f))
             // Under-damped on purpose: the overshoot past 1f is what
             // flips the stretch into a gel bulge before settling.
-            morph.animateTo(1f, spring(dampingRatio = 0.52f, stiffness = 240f))
+            morph.animateTo(1f, spring(dampingRatio = 0.68f, stiffness = 190f))
         }
     }
 
@@ -85,7 +85,7 @@ fun WaterDrop(
     }
     val targetX = if (hug) anchorOffsetDp else 0f
     val x by animateFloatAsState(
-        targetX, spring(dampingRatio = 0.66f, stiffness = 330f), label = "anchorX",
+        targetX, spring(dampingRatio = 0.78f, stiffness = 240f), label = "anchorX",
     )
 
     val m: Modifier = Modifier
@@ -96,7 +96,7 @@ fun WaterDrop(
             val p = morph.value
             // drive > 0 while reaching out, < 0 on spring overshoot.
             val drive = (1f - p).coerceIn(-0.35f, 1f)
-            val stretch = 0.22f * drive
+            val stretch = 0.16f * drive
             val pop = 0.96f + 0.04f * p.coerceIn(0f, 1f)
             // Pivot on the trailing edge so growth extends toward the
             // opening; a small translation sells the reach.
@@ -105,7 +105,9 @@ fun WaterDrop(
             // Gel squish: pinch vertically as it stretches, bulge on overshoot.
             scaleY = (1f - 0.55f * stretch) * pop
             translationX = dir * drive * 10.dp.toPx()
-            alpha = (0.45f + 0.55f * p).coerceIn(0f, 1f)
+            // The shell stays opaque through the whole morph;
+            // only its shape and the content inside it move.
+            alpha = 1f
         }
     Box(m) { content() }
 }
