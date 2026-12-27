@@ -740,7 +740,7 @@ class MainActivity:ComponentActivity(){
    IosRow(IosIconKind.Clock,Ios.Orange,"Timer Picker",
     "Scrub the ruler in the island to start a timer",chevron=true){
     IslandService.start(this@MainActivity)
-    IslandStore.showTransient(IslandState.TimerPicker(900))}}
+    IslandStore.showTransient(IslandState.TimerPicker(900))}
   if(showAppearance)IosGroup(header="Appearance",
    footer="Fit Camera hugs your camera hole; Dynamic Island is the full-size pill."){
    Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
@@ -800,7 +800,7 @@ class MainActivity:ComponentActivity(){
     chevron=true){
     try{startActivity(Intent(
      Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-     Uri.fromParts("package",packageName,null)))}catch(e:Exception){}}}
+     Uri.fromParts("package",packageName,null)))}catch(e:Exception){}}
    IosDivider(inset=16.dp)
    // Real restart: ACTION_RESTART makes the service tear down and
    // rebuild the overlay (plain startService on the
@@ -844,7 +844,7 @@ class MainActivity:ComponentActivity(){
     "Opens App Info for the three-dot menu",chevron=true){
     try{startActivity(Intent(
      Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-     Uri.fromParts("package",packageName,null)))}catch(e:Exception){}}}
+     Uri.fromParts("package",packageName,null)))}catch(e:Exception){}}
   IosGroup(header="About This App"){
    IosRow(IosIconKind.Info,Ios.Blue,"Version",
     value=Updater.currentVersion(this@MainActivity))}}
