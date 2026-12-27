@@ -623,7 +623,7 @@ class MainActivity:ComponentActivity(){
        color=Ios.Secondary,fontSize=13.sp)}
      Text("●",color=Ios.Green,fontSize=12.sp)}}}
   if(showIsland)IosGroup(header="Island",
-   footer="The island is flat opaque black — no rim, no boundary. Glass lives only on the tab bar and Search, no screen capture, ever."){
+   footer="The island is flat opaque black with a hairline edge. Glass lives only on the tab bar and Search, no screen capture, ever."){
    IosToggleRow(IosIconKind.Island,Color(0xFF000000),"Island",null,prefs.enabled){prefs.enabled=it
     if(it&&Settings.canDrawOverlays(this@MainActivity))
      IslandService.start(this@MainActivity)

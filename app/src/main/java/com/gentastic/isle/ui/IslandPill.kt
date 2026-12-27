@@ -1427,8 +1427,8 @@ private fun fmtRem(rem:Long):String=
     IslandStore.removeActivity("timer")} else openClock()}
   Spacer(Modifier.weight(1f))
   Column(horizontalAlignment=Alignment.End){
-   Text(label,color=Color.White.copy(alpha=0.6f),fontSize=13.sp,
-    maxLines=1,overflow=TextOverflow.Ellipsis,
+   if(label!="Timer")Text(label,color=Color.White.copy(alpha=0.6f),
+    fontSize=13.sp,maxLines=1,overflow=TextOverflow.Ellipsis,
     modifier=Modifier.widthIn(max=180.dp))
    TimerText(s,44.sp,forceOrange=true)}}}
 /** Filled circle control with a press shrink. */
