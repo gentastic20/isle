@@ -1490,11 +1490,11 @@ private fun presenceAlpha(dip:Float)=
    Box(Modifier.size(54.dp).clip(CircleShape).background(red)
     .clickable(interactionSource=remember{MutableInteractionSource()},
      indication=null,enabled=interactive){
-     try{pi.send()}catch(e:Exception){}}
+     try{pi.send()}catch(e:Exception){}
      IslandStore.endActivity(s.key)},
     contentAlignment=Alignment.Center){
     Box(Modifier.size(18.dp).clip(RoundedCornerShape(4.dp))
-     .background(Color.White))}}}};return}
+     .background(Color.White))}}};return}
  HoleSlots(holeGuardDp,
   {Row(verticalAlignment=Alignment.CenterVertically){
     if(s.countdown>0)Canvas(Modifier.size((24f*scaleF).dp)){
