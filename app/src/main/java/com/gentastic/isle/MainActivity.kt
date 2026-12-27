@@ -149,9 +149,17 @@ class MainActivity:ComponentActivity(){
    else->return}
   IslandService.start(this)
   clearDemo() // each demo starts compact, nothing left over
+  // Expanded/minimal are set directly, not by screenshot gestures:
+  // touches starting in the status-bar strip belong to the system
+  // shade on the emulator, so gesture-driven expanded shots stayed
+  // compact or caught the shade. Applied inside showDemo because
+  // showTransient resets expanded, and the delayed re-assert below
+  // must not collapse an expanded demo either.
   fun showDemo(){when(state){is IslandState.Peek,is IslandState.Assistant,is IslandState.Alert->
     IslandStore.showTransient(state);is IslandState.Idle->IslandStore.dismissTransient()
-   else->IslandStore.setActivity(state)}}
+   else->IslandStore.setActivity(state)}
+   if(i.getBooleanExtra("expanded",false))IslandStore.expanded.value=true
+   if(i.getBooleanExtra("minimal",false))IslandStore.minimal.value=true}
   // Privacy demo dots must not leak into later demo shots.
   if(i.getStringExtra("demo")=="privacy")IslandStore.setPrivacy(camera=true,mic=false,location=true)
   else IslandStore.setPrivacy(PrivacyState())
