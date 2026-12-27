@@ -193,8 +193,8 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
    // presentation, finish its morph instead of leaving the
    // incoming layer invisible inside the resized shell.
    if(previous!=null){morph.animateTo(1f,
-    if(presenceMorph)spring(dampingRatio=0.84f,stiffness=290f)
-    else spring(dampingRatio=0.84f,stiffness=290f))
+    if(presenceMorph)spring(dampingRatio=0.84f,stiffness=235f)
+    else spring(dampingRatio=0.84f,stiffness=235f))
     previous=null;presenceMorph=false}}
   else{presenceMorph=isPresenceTransition(displayed,state)
    previous=Triple(displayed,shownExpanded,shownMinimal)
@@ -229,8 +229,8 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
    // Animatable, so a reversal still resumes at 1-p with the
    // envelope exactly continuous (sin(pi*p) is symmetric).
    morph.animateTo(1f,if(presenceMorph)
-    spring(dampingRatio=0.84f,stiffness=290f)
-    else spring(dampingRatio=0.84f,stiffness=290f))
+    spring(dampingRatio=0.84f,stiffness=235f)
+    else spring(dampingRatio=0.84f,stiffness=235f))
    previous=null
    // Settled: drop the flag so the weight decays at rest
    // (envelope is identity at p=1) instead of leaking a
@@ -351,7 +351,7 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
  // separate springs also let w/h/radius settle out of sync.
  // The window is fixed per tier (service side), so this spring
  // runs entirely inside it -- no per-frame window IPC.
- val spec=remember{spring<Dp>(dampingRatio=0.84f,stiffness=290f)}
+ val spec=remember{spring<Dp>(dampingRatio=0.84f,stiffness=235f)}
  // Deferred reads: keep the animation States undelegated and read
  // .value only inside layout/graphicsLayer/draw lambdas below.
  // Delegated `by` reads here subscribed this whole composable to
@@ -365,7 +365,7 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
  val radiusState=animateDpAsState(targetRadius,spec,label="r")
  var pressed by remember{mutableStateOf(false)}
  val pressScale by animateFloatAsState(if(pressed&&!big)0.98f else 1f,
-  spring(dampingRatio=0.84f,stiffness=290f),label="press")
+  spring(dampingRatio=0.84f,stiffness=235f),label="press")
  // Central exclusion zone: physical hole (calibrated) + clearance.
  // No glyph/text may render inside it -- the lens hides it (Gen's
  // S24 photos: title/countdown/label ran under the camera).
@@ -465,7 +465,7 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
  // Slightly under-damped: the overshoot past 1 is the droplet
  // snap-off recoil, the undershoot on merge pulls it into the shell.
  val bubbleFrac=animateFloatAsState(if(bubbleState!=null)1f else 0f,
-  spring(dampingRatio=0.72f,stiffness=240f),label="bubble")
+  spring(dampingRatio=0.78f,stiffness=270f),label="bubble")
  val bubbleBlurCache=remember{MorphBlurCache()}
  // Glyph kept through the exit merge (it used to pop out the frame
  // the activity ended, leaving an empty black bubble to shrink),
@@ -491,7 +491,7 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
   if(k!=null&&lastBubbleGlyphKey!=null&&k!=lastBubbleGlyphKey&&
    bubbleState!=null){
    bubbleGlyphMorph.snapTo(0f)
-   bubbleGlyphMorph.animateTo(1f,spring(dampingRatio=0.84f,stiffness=290f))}
+   bubbleGlyphMorph.animateTo(1f,spring(dampingRatio=0.84f,stiffness=235f))}
   if(k!=null)lastBubbleGlyphKey=k}
  val rootCoords=remember{CoordsHolder()}
  // Privacy indicator placement. Idle (and big cards, where an
@@ -689,8 +689,8 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
    val top=top0+(hState.value.toPx()*ps-sh)/2f
    val left=size.width/2f-sw/2f+wiggle.value.dp.toPx()
    val r=minOf(radiusState.value.toPx(),sh/2f)
-   for(i in 18 downTo 1){val grow=i*0.72.dp.toPx()
-    drawRoundRect(Color.Black.copy(alpha=0.0042f),
+   for(i in 12 downTo 1){val grow=i*0.55.dp.toPx()
+    drawRoundRect(Color.Black.copy(alpha=0.0022f),
      Offset(left-grow,top-grow*0.30f+i*0.17.dp.toPx()),
      Size(sw+grow*2f,sh+grow*0.85f),CornerRadius(r+grow,r+grow))}}
   // Flat opaque black shell in every presentation, with a very
@@ -746,7 +746,7 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
    .drawWithContent{drawContent()
     val swd=maxOf(1f,hairlineDp.dp.toPx())
     val r=minOf(radiusState.value.toPx(),hState.value.toPx()/2f)
-    drawRoundRect(Color.White.copy(alpha=0.15f),
+    drawRoundRect(Color.White.copy(alpha=0.08f),
      Offset(swd/2f,swd/2f),Size(size.width-swd,size.height-swd),
      CornerRadius(r,r),style=Stroke(swd))},
    contentAlignment=Alignment.Center){
@@ -823,13 +823,13 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
       IslandGeom.SIDE_GAP_DP.dp.toPx(),bubbleFrac.value)
      layout(rw,rh){placeable.place((x-pad).toInt(),
       IslandGeom.TOUCH_TOP_DP.dp.roundToPx()-pad)}}
+    contentAlignment=Alignment.Center){
+   Box(Modifier.size((bubbleDiameterDp+12f).dp)
     .clickable(interactionSource=remember{MutableInteractionSource()},
      indication=null,enabled=sec!=null&&!big){
      haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
      if(shownMinimal)IslandStore.minimal.value=false
-     else if(sec!=null)IslandStore.focusActivity(sec.key)},
-    contentAlignment=Alignment.Center){
-   Box(Modifier.size(bubbleDiameterDp.dp)
+     else if(sec!=null)IslandStore.focusActivity(sec.key)}
     .graphicsLayer{
      val f=bubbleFrac.value
      scaleX=dropletScaleX(f);scaleY=dropletScaleY(f)
@@ -843,15 +843,15 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
      translationX=wiggle.value.dp.toPx()
      transformOrigin=TransformOrigin(0.5f,0.5f)}
     .drawBehind{val f=bubbleFrac.value.coerceIn(0f,1f)
-     if(f>0.01f)for(i in 16 downTo 1){val grow=i*0.8.dp.toPx()
-      drawCircle(Color.Black.copy(alpha=0.005f*f),
+     if(f>0.01f)for(i in 10 downTo 1){val grow=i*0.6.dp.toPx()
+      drawCircle(Color.Black.copy(alpha=0.0025f*f),
        size.minDimension/2f+grow,
        Offset(size.width/2f,size.height/2f+i*1.0.dp.toPx()))}}
-    .clip(CircleShape).background(Color.Black)
+    .padding(6.dp).clip(CircleShape).background(Color.Black)
     .drawWithContent{drawContent()
      val f=bubbleFrac.value.coerceIn(0f,1f)
      if(f>0.01f){val swd=maxOf(1f,hairlineDp.dp.toPx())
-      drawCircle(Color.White.copy(alpha=0.15f*f),
+      drawCircle(Color.White.copy(alpha=0.08f*f),
        size.minDimension/2f-swd/2f,center,style=Stroke(swd))}},
     contentAlignment=Alignment.Center){
     // Glyph blur morph as the bubble splits off / merges back /
@@ -895,8 +895,8 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
     scaleX=0.7f+0.3f*a;scaleY=0.7f+0.3f*a
     translationX=wiggle.value.dp.toPx()}
    .drawBehind{val d=privacyDisc.value.coerceIn(0f,1f)
-    if(d>0.01f){for(i in 16 downTo 1){val grow=i*0.75.dp.toPx()
-      drawCircle(Color.Black.copy(alpha=0.005f*d),
+    if(d>0.01f){for(i in 10 downTo 1){val grow=i*0.55.dp.toPx()
+      drawCircle(Color.Black.copy(alpha=0.0025f*d),
        size.minDimension/2f+grow,
        Offset(size.width/2f,size.height/2f+i*0.9.dp.toPx()))}
      // Disc fill in the draw phase: reading the disc fraction
@@ -907,7 +907,7 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
    .drawWithContent{drawContent()
     val d=privacyDisc.value.coerceIn(0f,1f)
     if(d>0.01f){val swd=maxOf(1f,hairlineDp.dp.toPx())
-     drawCircle(Color.White.copy(alpha=0.15f*d),
+     drawCircle(Color.White.copy(alpha=0.08f*d),
       size.minDimension/2f-swd/2f,center,style=Stroke(swd))}},
    contentAlignment=Alignment.Center){
    PrivacyGlyphs(showCamera,showMic,showLocation,indSize)}}}}
@@ -1296,7 +1296,7 @@ private fun presenceAlpha(dip:Float)=1f
 @Composable private fun LockedContent(s:IslandState.Locked,
  holeGuardDp:Float,scaleF:Float=1f){
  val openF by animateFloatAsState(if(s.open)1f else 0f,
-  spring(dampingRatio=0.84f,stiffness=290f),label="lockOpen")
+  spring(dampingRatio=0.84f,stiffness=235f),label="lockOpen")
  HoleSlots(holeGuardDp,
   {Canvas(Modifier.width((15f*scaleF).dp)
      .height((17f*scaleF).dp)){
@@ -1350,12 +1350,12 @@ private fun presenceAlpha(dip:Float)=1f
        scope.launch{minutes.animateTo(
         minutes.value.roundToInt().toFloat()
          .coerceIn(1f,120f),
-        spring(dampingRatio=0.84f,stiffness=290f))}},
+        spring(dampingRatio=0.84f,stiffness=235f))}},
      onDragCancel={
        scope.launch{minutes.animateTo(
         minutes.value.roundToInt().toFloat()
          .coerceIn(1f,120f),
-        spring(dampingRatio=0.84f,stiffness=290f))}})}){
+        spring(dampingRatio=0.84f,stiffness=235f))}})}){
    Canvas(Modifier.fillMaxSize()){
     val cx=size.width/2f;val spacing=12.dp.toPx()
     val value=minutes.value
@@ -1920,7 +1920,7 @@ private fun fmtRem(rem:Long):String=
   // from the mirrored progress instead of snapping the old
   // digit back to fully opaque for one frame.
   p.snapTo(if(p.value>=0.99f)0f else (1f-p.value).coerceIn(0f,0.6f))
-  p.animateTo(1f,spring(dampingRatio=0.84f,stiffness=290f))
+  p.animateTo(1f,spring(dampingRatio=0.84f,stiffness=235f))
   outgoing=null}}
  val cellH=(size.value*1.34f).dp
  Box(Modifier.width((size.value*0.62f).dp).height(cellH)
@@ -2089,12 +2089,12 @@ private fun GraphicsLayerScope.setBlur(cache:MorphBlurCache,blurDp:Float){
   if(trackKey!=shownKey){prevArt=shownArt;hasPrev=true
    shownKey=trackKey;shownArt=s.art
    p.snapTo(if(p.value>=0.99f)0f else (1f-p.value).coerceIn(0f,1f))
-   p.animateTo(1f,spring(dampingRatio=0.84f,stiffness=290f))
+   p.animateTo(1f,spring(dampingRatio=0.84f,stiffness=235f))
    hasPrev=false;prevArt=null}
   else if(s.art!==shownArt){
    if(shownArt==null&&s.art!=null){prevArt=null;hasPrev=true
     shownArt=s.art;p.snapTo(0f)
-    p.animateTo(1f,spring(dampingRatio=0.84f,stiffness=290f))
+    p.animateTo(1f,spring(dampingRatio=0.84f,stiffness=235f))
     hasPrev=false}
    else shownArt=s.art}}
  Box(Modifier.size(size)){
@@ -2121,7 +2121,7 @@ private fun GraphicsLayerScope.setBlur(cache:MorphBlurCache,blurDp:Float){
  LaunchedEffect(trackKey){if(trackKey!=shownKey){prev=shown
   shownKey=trackKey;shown=title to artist
   p.snapTo(if(p.value>=0.99f)0f else (1f-p.value).coerceIn(0f,1f))
-  p.animateTo(1f,spring(dampingRatio=0.84f,stiffness=290f))
+  p.animateTo(1f,spring(dampingRatio=0.84f,stiffness=235f))
   prev=null}}
  Box(Modifier.fillMaxWidth().height(46.dp)){
   prev?.let{old->Column(Modifier.fillMaxWidth().graphicsLayer{

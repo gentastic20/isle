@@ -81,7 +81,7 @@ object IslandGeom{
   if(privacy)w=maxOf(w,holeWDp+48f)
   return Pair(w,pillHeightDp(holeHDp,scaleY))}
  fun compactWidthDp(holeWDp:Float,scaleX:Float):Float=
-  maxOf(164f*scaleX,(holeWDp+72f)*scaleX)
+  maxOf(178f,maxOf(164f*scaleX,(holeWDp+72f)*scaleX))
  // Detached bubble is a CIRCLE: width always equals the shell
  // height it sits beside (pillHeightDp), never a 62dp oval for
  // timers or a 37dp-wide/49dp-tall oval for media.

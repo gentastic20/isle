@@ -113,7 +113,8 @@ class MainActivity:ComponentActivity(){
   .isIgnoringBatteryOptimizations(packageName)}catch(e:Exception){false}
  private fun runtimeMissing():List<String>{
   val want=mutableListOf(android.Manifest.permission.RECORD_AUDIO,
-   android.Manifest.permission.ANSWER_PHONE_CALLS)
+   android.Manifest.permission.ANSWER_PHONE_CALLS,
+   android.Manifest.permission.ACCESS_FINE_LOCATION)
   if(android.os.Build.VERSION.SDK_INT>=33)
    want.add(android.Manifest.permission.POST_NOTIFICATIONS)
   return want.filter{!hasPerm(it)}}
@@ -294,7 +295,7 @@ class MainActivity:ComponentActivity(){
     else{
      HorizontalPager(state=pagerState,
       modifier=Modifier.fillMaxSize().layerBackdrop(backdrop),
-      beyondViewportPageCount=2,key={it}){page->
+      beyondViewportPageCount=0,key={it}){page->
       when(page){
        0->PageColumn(pageScrolls[0]){
         IosLargeTitle("Island")
@@ -819,7 +820,7 @@ class MainActivity:ComponentActivity(){
   LaunchedEffect(Unit){while(true){kotlinx.coroutines.delay(2800)
    previous=index;index=(index+1)%6
    morph.snapTo(0f)
-   morph.animateTo(1f,spring(dampingRatio=0.84f,stiffness=290f))}}
+   morph.animateTo(1f,spring(dampingRatio=0.84f,stiffness=235f))}}
   IosGroup(header="Preview",
    footer="Island states cycle with the same blur transition as the real island. Calibration and indicator settings apply to the real island instantly."){
    Box(Modifier.padding(horizontal=20.dp,vertical=16.dp)
@@ -839,7 +840,7 @@ class MainActivity:ComponentActivity(){
   * pill with leading/trailing slots around an empty centre,
   * expanded card for media. No text-label imitation. */
  @Composable private fun PreviewScene(i:Int){
-  val pill=Modifier.width(232.dp).height(42.dp)
+  val pill=Modifier.width(178.dp).height(37.dp)
    .clip(RoundedCornerShape(50)).background(Color.Black)
    .border(0.5.dp,Color.White.copy(alpha=0.16f),RoundedCornerShape(50))
    .padding(horizontal=14.dp)
@@ -857,10 +858,10 @@ class MainActivity:ComponentActivity(){
        Box(Modifier.width(3.dp).height((13f*f).dp)
         .clip(RoundedCornerShape(2.dp))
         .background(Color(0xFFFF9F0A)))}}}}
-   1->Box(Modifier.width(272.dp).height(104.dp)
-     .clip(RoundedCornerShape(32.dp)).background(Color.Black)
+   1->Box(Modifier.width(300.dp).height(120.dp)
+     .clip(RoundedCornerShape(44.dp)).background(Color.Black)
      .border(0.5.dp,Color.White.copy(alpha=0.16f),
-      RoundedCornerShape(32.dp)).padding(16.dp)){
+      RoundedCornerShape(44.dp)).padding(16.dp)){
     Column{
      Row(verticalAlignment=Alignment.CenterVertically){
       Box(Modifier.size(44.dp).clip(RoundedCornerShape(10.dp))

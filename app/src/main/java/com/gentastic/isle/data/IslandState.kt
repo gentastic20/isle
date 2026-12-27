@@ -665,6 +665,7 @@ object IslandStore{
   * the tap passes through to the app below (service window
   * flags), it must not dismiss or switch anything. */
  @Synchronized fun collapseExpanded():Boolean{
+  if(transient is IslandState.TimerPicker){dismissTransient();return true}
   if(stackShown.value){stackShown.value=false;return true}
   if(!expanded.value)return false
   expanded.value=false;return true}
