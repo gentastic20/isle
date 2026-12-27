@@ -27,6 +27,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -150,7 +153,7 @@ class MainActivity:ComponentActivity(){
   fun clearDemo(){IslandStore.dismissTransient();IslandStore.clearFocus()
    IslandStore.removeActivity("media");IslandStore.removeActivity("timer")
    IslandStore.removeActivity("live")
-   IslandStore.removeActivity("call:$packageName");IslandStore.removeActivity("recording");IslandStore.removeActivity("Alert");IslandStore.stackShown.value=false
+   IslandStore.removeActivity("call:$packageName");IslandStore.removeActivity("recording");IslandStore.removeActivity("voice-recording");IslandStore.removeActivity("Alert");IslandStore.stackShown.value=false
    IslandStore.expanded.value=false;IslandStore.minimal.value=false}
   if(i.getStringExtra("demo")=="onboarding"){clearDemo();showOnboarding=true;return}
   val state:IslandState=when(i.getStringExtra("demo")?.lowercase()){
@@ -164,7 +167,9 @@ class MainActivity:ComponentActivity(){
    "idle"->IslandState.Idle
    "call"->IslandState.Call("Santhi",packageName,true)
    "live"->IslandState.Live("12 min","MG Road · 3.2 km",packageName,42)
-   "recording"->IslandState.Recording(0)
+   "recording"->IslandState.Recording(0,startedAtMs=System.currentTimeMillis()-42_000L)
+   "voice"->IslandState.Recording(0,startedAtMs=System.currentTimeMillis()-65_000L,voice=true)
+   "dnd"->IslandState.Alert("Do Not Disturb","On","",kind="dnd")
    "flashlight"->IslandState.Alert("Flashlight on","3/5","",kind="flashlight")
    "locked"->IslandState.Locked(false)
    "picker"->IslandState.TimerPicker(900)
@@ -434,7 +439,7 @@ class MainActivity:ComponentActivity(){
   scroll:ScrollState,content:@Composable ColumnScope.()->Unit){
   Column(Modifier.fillMaxSize().verticalScroll(scroll)
    .statusBarsPadding().padding(horizontal=16.dp)
-   .padding(top=6.dp,bottom=122.dp),
+   .padding(top=18.dp,bottom=122.dp),
    verticalArrangement=Arrangement.spacedBy(26.dp),content=content)}
 
  @Composable private fun UpdateBanner(r:ReleaseInfo,onFail:()->Unit){
@@ -621,7 +626,8 @@ class MainActivity:ComponentActivity(){
    "flashlight","torch")
   val showPreview=show("preview","customisation","customization","calibration",
    "appearance","indicator","hairline","glass","status bar","size","camera")
-  val showCustomisation=show("customisation","customization","indicator",
+  val showCustomisation=show("customisation","customization","priority",
+   "order","indicator",
    "microphone","camera","location","bluetooth","wi-fi","wifi","airplane",
    "do not disturb","battery","silent","hairline","status bar","size")
   val showAssistant=show("assistant","gemini","api key","default assistant")
@@ -790,22 +796,24 @@ class MainActivity:ComponentActivity(){
  // detached bubble and indicator chips; it deliberately does
  // not reuse the overlay's internals.
  @Composable private fun PreviewIsland(prefs:Prefs,torch:Boolean){
-  // Cycling preview images (drawn scenes), cross-blurring with the
-  // same content-only progressive blur as the island morph. The
-  // old hand-built live imitation drifted from real geometry.
+  // Cycling preview scenes matching the real island states,
+  // cross-blurring with the same content-only progressive
+  // blur as the island morph -- the transition everywhere.
   var index by remember{mutableIntStateOf(0)}
   var previous by remember{mutableIntStateOf(-1)}
   val morph=remember{androidx.compose.animation.core.Animatable(1f)}
   LaunchedEffect(Unit){while(true){kotlinx.coroutines.delay(2800)
-   previous=index;index=(index+1)%5
+   previous=index;index=(index+1)%6
    morph.snapTo(0f)
-   morph.animateTo(1f,spring(dampingRatio=0.86f,stiffness=300f))}}
+   morph.animateTo(1f,spring(dampingRatio=0.84f,stiffness=290f))}}
   IosGroup(header="Preview",
-   footer="Island states cycle with the same blur transition. Calibration and indicator settings apply to the real island instantly."){
-   Box(Modifier.padding(16.dp).fillMaxWidth().height(190.dp)
+   footer="Island states cycle with the same blur transition as the real island. Calibration and indicator settings apply to the real island instantly."){
+   Box(Modifier.padding(horizontal=20.dp,vertical=16.dp)
+    .fillMaxWidth().height(156.dp)
     .clip(RoundedCornerShape(20.dp))
     .background(Brush.linearGradient(listOf(
-     Color(0xFF1B2A4A),Color(0xFF3A1C4D),Color(0xFF5A2A1A)))),
+     Color(0xFF1B2A4A),Color(0xFF3A1C4D),Color(0xFF5A2A1A))))
+    .padding(horizontal=30.dp,vertical=24.dp),
     contentAlignment=Alignment.Center){
     if(previous>=0)Box(Modifier.graphicsLayer{
       val p=morph.value;alpha=1f-p;scaleX=1f-0.04f*p;scaleY=scaleX}
@@ -813,24 +821,151 @@ class MainActivity:ComponentActivity(){
     Box(Modifier.graphicsLayer{
       val p=morph.value;alpha=p;scaleX=0.96f+0.04f*p;scaleY=scaleX}
      .blur((14f*(1f-morph.value)).dp)){PreviewScene(index)}}}}
+ /** One preview scene in the real island's geometry: compact
+  * pill with leading/trailing slots around an empty centre,
+  * expanded card for media. No text-label imitation. */
  @Composable private fun PreviewScene(i:Int){
-  val titles=listOf("Now Playing","Timer","Screen Recording","Flashlight","Locked")
-  val subs=listOf("Midnight City","14:59","Recording","Level 3 of 5","")
-  val accents=listOf(Color(0xFFFF375F),Color(0xFFFF9F0A),Color(0xFFFF453A),Color(0xFFFFD60A),Color.White)
-  Box(Modifier.width(300.dp).height(if(i==0)120.dp else 64.dp)
-   .clip(RoundedCornerShape(if(i==0)36.dp else 32.dp)).background(Color.Black)
-   .padding(horizontal=20.dp),contentAlignment=Alignment.CenterStart){
-   Row(verticalAlignment=Alignment.CenterVertically){
-    Box(Modifier.size(40.dp).clip(CircleShape)
-     .background(accents[i].copy(alpha=0.25f)),contentAlignment=Alignment.Center){
-     if(i==2)Box(Modifier.size(13.dp).clip(CircleShape).background(Color(0xFFFF453A)))
-     else Text(listOf("♪","◷","●","☀","◉")[i],color=accents[i],fontSize=18.sp)}
-    Spacer(Modifier.width(14.dp))
-    Column{Text(titles[i],color=Color.White,fontSize=16.sp,fontWeight=FontWeight.SemiBold)
-     if(subs[i].isNotBlank())Text(subs[i],color=Color.White.copy(alpha=0.65f),fontSize=14.sp)}}}}
+  val pill=Modifier.width(232.dp).height(42.dp)
+   .clip(RoundedCornerShape(50)).background(Color.Black)
+   .border(0.5.dp,Color.White.copy(alpha=0.16f),RoundedCornerShape(50))
+   .padding(horizontal=14.dp)
+  when(i){
+   0->Box(pill,contentAlignment=Alignment.Center){
+    Row(Modifier.fillMaxWidth(),
+     horizontalArrangement=Arrangement.SpaceBetween,
+     verticalAlignment=Alignment.CenterVertically){
+     Box(Modifier.size(24.dp).clip(RoundedCornerShape(6.dp))
+      .background(Brush.linearGradient(listOf(
+       Color(0xFF1B2A6B),Color(0xFFFF7E47)))))
+     Row(horizontalArrangement=Arrangement.spacedBy(2.dp),
+      verticalAlignment=Alignment.CenterVertically){
+      listOf(0.45f,0.85f,0.6f,1f).forEach{f->
+       Box(Modifier.width(3.dp).height((13f*f).dp)
+        .clip(RoundedCornerShape(2.dp))
+        .background(Color(0xFFFF9F0A)))}}}}
+   1->Box(Modifier.width(272.dp).height(104.dp)
+     .clip(RoundedCornerShape(32.dp)).background(Color.Black)
+     .border(0.5.dp,Color.White.copy(alpha=0.16f),
+      RoundedCornerShape(32.dp)).padding(16.dp)){
+    Column{
+     Row(verticalAlignment=Alignment.CenterVertically){
+      Box(Modifier.size(44.dp).clip(RoundedCornerShape(10.dp))
+       .background(Brush.linearGradient(listOf(
+        Color(0xFF1B2A6B),Color(0xFFFF7E47)))))
+      Spacer(Modifier.width(12.dp))
+      Column{Text("Midnight City",color=Color.White,
+        fontSize=15.sp,fontWeight=FontWeight.SemiBold)
+       Text("M83",color=Color.White.copy(alpha=0.6f),
+        fontSize=13.sp)}}
+     Spacer(Modifier.height(14.dp))
+     Box(Modifier.fillMaxWidth().height(5.dp)
+      .clip(RoundedCornerShape(3.dp))
+      .background(Color.White.copy(alpha=0.30f))){
+      Box(Modifier.fillMaxWidth(0.32f).fillMaxHeight()
+       .clip(RoundedCornerShape(3.dp)).background(Color.White))}}}
+   2->Box(pill,contentAlignment=Alignment.Center){
+    Row(Modifier.fillMaxWidth(),
+     horizontalArrangement=Arrangement.SpaceBetween,
+     verticalAlignment=Alignment.CenterVertically){
+     IosGlyph(IosIconKind.Clock,Color(0xFFFF9F0A),
+      Modifier.size(20.dp))
+     Text("14:59",color=Color(0xFFFF9F0A),fontSize=14.sp,
+      fontWeight=FontWeight.SemiBold)}}}
+   3->Box(pill,contentAlignment=Alignment.Center){
+    Row(Modifier.fillMaxWidth(),
+     horizontalArrangement=Arrangement.SpaceBetween,
+     verticalAlignment=Alignment.CenterVertically){
+     Box(Modifier.size(13.dp).clip(CircleShape)
+      .background(Color(0xFFFF453A)))
+     Text("0:42",color=Color.White,fontSize=14.sp,
+      fontWeight=FontWeight.SemiBold)}}}
+   4->Box(pill,contentAlignment=Alignment.Center){
+    Row(Modifier.fillMaxWidth(),
+     horizontalArrangement=Arrangement.SpaceBetween,
+     verticalAlignment=Alignment.CenterVertically){
+     Row(verticalAlignment=Alignment.CenterVertically){
+      IosGlyph(IosIconKind.Flashlight,Color(0xFFFFD60A),
+       Modifier.size(19.dp))
+      Spacer(Modifier.width(8.dp))
+      Text("Flashlight",color=Color.White,fontSize=14.sp,
+       fontWeight=FontWeight.SemiBold)}
+     Text("On",color=Color(0xFFFFD60A),fontSize=14.sp,
+      fontWeight=FontWeight.SemiBold)}}}
+   else->Box(pill,contentAlignment=Alignment.CenterStart){
+    Canvas(Modifier.width(15.dp).height(17.dp)){
+     val w=size.width;val h=size.height;val stroke=w*0.10f
+     drawArc(Color.White,180f,180f,false,
+      Offset(w*0.24f,h*0.06f),Size(w*0.52f,h*0.52f),
+      style=androidx.compose.ui.graphics.drawscope.Stroke(
+       stroke,cap=androidx.compose.ui.graphics.StrokeCap.Round))
+     drawLine(Color.White,Offset(w*0.24f,h*0.32f),
+      Offset(w*0.24f,h*0.52f),stroke,
+      androidx.compose.ui.graphics.StrokeCap.Round)
+     drawLine(Color.White,Offset(w*0.76f,h*0.32f),
+      Offset(w*0.76f,h*0.52f),stroke,
+      androidx.compose.ui.graphics.StrokeCap.Round)
+     drawRoundRect(Color.White,Offset(w*0.08f,h*0.48f),
+      Size(w*0.84f,h*0.46f),
+      androidx.compose.ui.geometry.CornerRadius(w*0.16f,w*0.16f))}}}}
+ /** Activity priority: which type owns the compact island
+  * when several are active, and the order a swipe cycles
+  * through them. Default is the reference order; reorder
+  * with the arrows, reset any time. Applies live. */
+ @Composable private fun PriorityOrderCard(prefs:Prefs){
+  var order by remember{mutableStateOf(prefs.priorityOrder)}
+  fun apply(next:List<String>){
+   order=PriorityOrder.parse(next.joinToString(","))
+   prefs.priorityOrder=order
+   IslandStore.setPriorityOrder(order)}
+  val icons=mapOf("call" to (IosIconKind.Phone to Ios.Green),
+   "recording" to (IosIconKind.Camera to Ios.Red),
+   "timer" to (IosIconKind.Clock to Ios.Orange),
+   "flashlight" to (IosIconKind.Flashlight to Ios.Yellow),
+   "media" to (IosIconKind.Music to Ios.Pink),
+   "live" to (IosIconKind.Waveform to Ios.Blue))
+  IosGroup(header="Activity Priority",
+   footer=if(PriorityOrder.isDefault(order))
+    "Default order. The topmost active type owns the island; swipe across the island to cycle through the rest."
+    else "Custom order. The topmost active type owns the island; swipe across the island to cycle through the rest."){
+   order.forEachIndexed{i,k->
+    if(i>0)IosDivider()
+    val (kind,tile)=icons[k]!!
+    Row(Modifier.fillMaxWidth().padding(
+     horizontal=16.dp,vertical=10.dp),
+     verticalAlignment=Alignment.CenterVertically){
+     Box(Modifier.size(30.dp).clip(RoundedCornerShape(8.dp))
+      .background(tile),contentAlignment=Alignment.Center){
+      IosGlyph(kind,Color.White,Modifier.size(18.dp))}
+     Spacer(Modifier.width(12.dp))
+     Text(PriorityOrder.LABELS[k]?:"",color=Ios.Label,
+      fontSize=17.sp,modifier=Modifier.weight(1f))
+     Text("${i+1}",color=Ios.Secondary,fontSize=15.sp)
+     Spacer(Modifier.width(10.dp))
+     Text("↑",color=if(i==0)Ios.Secondary.copy(alpha=0.35f)
+      else Ios.Blue,fontSize=19.sp,
+      modifier=Modifier.clip(RoundedCornerShape(8.dp))
+       .clickable(enabled=i>0){
+        val next=order.toMutableList()
+        val t=next[i-1];next[i-1]=next[i];next[i]=t
+        apply(next)}
+       .padding(horizontal=8.dp,vertical=4.dp))
+     Text("↓",color=if(i==order.lastIndex)
+      Ios.Secondary.copy(alpha=0.35f) else Ios.Blue,
+      fontSize=19.sp,
+      modifier=Modifier.clip(RoundedCornerShape(8.dp))
+       .clickable(enabled=i<order.lastIndex){
+        val next=order.toMutableList()
+        val t=next[i+1];next[i+1]=next[i];next[i]=t
+        apply(next)}
+       .padding(horizontal=8.dp,vertical=4.dp))}}
+   if(!PriorityOrder.isDefault(order)){
+    IosDivider(inset=16.dp)
+    IosPlainButton("Reset to Default"){
+     apply(PriorityOrder.DEFAULT)}}}}
  @Composable private fun CustomisationCard(prefs:Prefs){
   var indSize by remember{mutableStateOf(prefs.indSize)}
   var hairline by remember{mutableStateOf(prefs.hairline)}
+  PriorityOrderCard(prefs)
   IosGroup(header="Customisation",
    footer="Indicators only appear while that thing is active. "+
     "Off hides it everywhere in the island, preview included."){
@@ -910,7 +1045,7 @@ class MainActivity:ComponentActivity(){
   IosGroup(header="Assistant",
    footer="Isle answers from the island: timers, alarms, flashlight, apps, music, navigation and volume run on-device. Questions go to Gemini with your own free API key (aistudio.google.com/apikey) — Isle can't borrow the Gemini app's account. Trade-off of being default assistant: no Hey Google hotword.") {
    IosRow(IosIconKind.Sparkle,Ios.Indigo,"Default Assistant",
-    value=if(isDefault)"Isle" else "Not Isle")
+    value=if(isDefault)"Isle" else "Choose Isle below")
    IosDivider(inset=16.dp)
    IosPlainButton(if(isDefault)"Assistant Settings" else "Make Isle the Assistant"){
     var opened=false
@@ -1084,7 +1219,8 @@ class MainActivity:ComponentActivity(){
      IosSecondaryButton("Allow Isle to Install Updates"){
       Updater.requestInstallPermission(this@MainActivity)}
     IosButton("Install Update"){Updater.install(this@MainActivity,f)}}
-   Updater.installStatus.collectAsState().value?.let{msg->
+   Updater.installStatus.collectAsState().value
+    ?.takeIf{newer||downloaded!=null}?.let{msg->
     Text(msg,color=Ios.Secondary,fontSize=15.sp,textAlign=TextAlign.Center,
      modifier=Modifier.fillMaxWidth())}
    IosSecondaryButton(if(checking)"Checking…" else "Check for Updates",

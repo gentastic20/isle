@@ -37,6 +37,14 @@ object MediaControls {
         try { controller?.transportControls?.skipToPrevious() } catch (e: Exception) { }
     }
 
+    fun stop() {
+        try { controller?.transportControls?.stop() } catch (e: Exception) { }
+    }
+
+    fun pause() {
+        try { controller?.transportControls?.pause() } catch (e: Exception) { }
+    }
+
     fun seekTo(ms: Long) {
         try { controller?.transportControls?.seekTo(ms.coerceAtLeast(0)) }
         catch (e: Exception) { }
@@ -151,7 +159,9 @@ class MediaRepo(private val ctx: Context) {
         // playing, then any with metadata, then the most recent.
         // BUFFERING counts as playing: it is a transient playback
         // state, and treating it as paused flickered the pill dormant.
+        val prevPkg = controller?.packageName
         val c = sessions.firstOrNull { isPlaying(it) && titleOf(it).isNotBlank() }
+            ?: sessions.firstOrNull { isPlaying(it) && it.packageName == prevPkg }
             ?: sessions.firstOrNull { isPlaying(it) }
             ?: sessions.firstOrNull { titleOf(it).isNotBlank() }
             ?: sessions.firstOrNull()

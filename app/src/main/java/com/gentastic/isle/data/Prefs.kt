@@ -71,6 +71,13 @@ class Prefs(c:Context){private val p=c.getSharedPreferences("isle",0)
   set(v)=p.edit().putFloat("indSize",v.coerceIn(0.6f,1.4f)).apply()
  var hairline get()=p.getFloat("hairline",0.75f).coerceIn(0.5f,2.0f)
   set(v)=p.edit().putFloat("hairline",v.coerceIn(0.5f,2.0f)).apply()
+ // Activity priority order (csv of category keys). Default
+ // is the reference order; settings reorders it and the
+ // store ranks/swipe-cycles by it live.
+ var priorityOrder get()=PriorityOrder.parse(
+  p.getString("priorityOrder",null))
+  set(v)=p.edit().putString("priorityOrder",
+   PriorityOrder.serialize(v)).apply()
  var onboarded get()=p.getBoolean("onboarded",false); set(v)=p.edit().putBoolean("onboarded",v).apply()
  var geminiKey get()=p.getString("geminiKey","")?:""; set(v)=p.edit().putString("geminiKey",v).apply()
  var autoUpdate get()=p.getBoolean("autoUpdate",true); set(v)=p.edit().putBoolean("autoUpdate",v).apply()

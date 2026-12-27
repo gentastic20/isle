@@ -18,13 +18,17 @@ typealias PeekAction = Pair<String, PendingIntent>
 sealed interface IslandState{
  val key:String
  val priority:Int
+ /** User-orderable activity type for the priority list.
+  * Transients/idle report their own name and never rank. */
+ val category:String get()=key
  data object Idle:IslandState{
   override val key:String="Idle"
   override val priority:Int=0}
  data class Media(val title:String,val artist:String,val playing:Boolean,val art:Bitmap?=null,
   val pkg:String="",val positionMs:Long=0,val durationMs:Long=0):IslandState{
   override val key:String="media"
-  override val priority:Int=60}
+  override val priority:Int=60
+  override val category:String="media"}
  data class Peek(val title:String,val text:String,val pkg:String="",
   val openIntent:PendingIntent?=null,
   val actions:List<PeekAction> = emptyList(),
@@ -66,7 +70,14 @@ sealed interface IslandState{
    * only -- never a compact-slot value. */
   val routeProgress:Int=-1,
   /** Raw EXTRA_SUB_TEXT, kept for expanded/detail rendering. */
-  val subText:String=""):IslandState
+  val subText:String="",
+  /** Notification actions (stop/pause/...) for stack swipe-end
+   * and expanded controls; empty when the app offers none. */
+  val actions:List<PeekAction> = emptyList(),
+  /** Ongoing-activity start (epoch ms, 0 unknown) for elapsed. */
+  val startedAtMs:Long=0):IslandState{
+  override val category:String get()=
+   if(priority>=80)"timer" else "live"}
  /** Transient system indicator (charging, silent, bluetooth,
   * wifi, airplane, do-not-disturb, battery, flashlight...).
   * [kind] is the stable machine name the renderer and the
@@ -76,12 +87,15 @@ sealed interface IslandState{
  data class Alert(val label:String,val value:String="",val icon:String="",
   val kind:String=""):IslandState{
   override val key:String="Alert"
-  override val priority:Int get()=if(kind=="flashlight")70 else 0}
+  override val priority:Int get()=if(kind=="flashlight")70 else 0
+  override val category:String get()=
+   if(kind=="flashlight")"flashlight" else "alert"}
  data class Call(val name:String,val pkg:String="",val incoming:Boolean=true,
   val answer:PendingIntent?=null,val decline:PendingIntent?=null,
   val startedAtMs:Long=0):IslandState{
   override val key:String="call:$pkg"
-  override val priority:Int=100}
+  override val priority:Int=100
+  override val category:String="call"}
  // endsAtMs=0: end unknowable (Samsung RemoteViews timer, bare
  // extras) -- still a Timer with label+controls, never a generic
  // Live card. A later post revealing the end upgrades in place.
@@ -90,14 +104,28 @@ sealed interface IslandState{
   val openIntent:PendingIntent?=null,val paused:Boolean=false,
   val remainingMs:Long=0):IslandState{
   override val key:String="timer"
-  override val priority:Int=80}
+  override val priority:Int=80
+  override val category:String="timer"}
  /** Assistant session: phase listening|thinking|speaking|error,
   * live transcript, spoken answer, mic level 0..1 for the wave. */
  /** Screen recording indicator only: countdown 3..1, then 0 = recording.
   * Isle never captures the screen; detection is notification based. */
- data class Recording(val countdown:Int=0):IslandState{
-  override val key:String="recording"
-  override val priority:Int=85}
+ data class Recording(val countdown:Int=0,
+  /** Epoch ms the recording started; 0 = unknown (elapsed
+   * then counts from first sight, preserved across re-posts
+   * by the store merge). */
+  val startedAtMs:Long=0,
+  /** Voice recorder (mic) vs screen recording. Same category,
+   * different key so both can stack. */
+  val voice:Boolean=false,
+  val pkg:String="",
+  val stopAction:PendingIntent?=null,
+  val pauseAction:PendingIntent?=null,
+  val openIntent:PendingIntent?=null):IslandState{
+  override val key:String get()=
+   if(voice)"voice-recording" else "recording"
+  override val priority:Int=85
+  override val category:String="recording"}
  /** Lockscreen padlock state: closed on lock, open during unlock. */
  data class Locked(val open:Boolean=false):IslandState{
   override val key:String="locked"
@@ -371,6 +399,37 @@ object TimerTapPolicy{
   packageLaunchable:Boolean):Boolean=
   compact&&!hasOpenIntent&&!packageLaunchable}
 
+/** User priority order over activity types. Default is the
+ * reference order: a call first, then recording, timer,
+ * flashlight, media, other live activities. The settings list
+ * reorders these; the store ranks by position, with the
+ * built-in priority only breaking ties inside one type (so a
+ * timer-fallback live activity still ranks as a timer). */
+object PriorityOrder{
+ val DEFAULT=listOf("call","recording","timer","flashlight",
+  "media","live")
+ val LABELS=mapOf("call" to "Calls","recording" to "Recording",
+  "timer" to "Timers","flashlight" to "Flashlight",
+  "media" to "Media","live" to "Live Activities")
+ /** Parse a stored order, dropping unknowns/duplicates and
+  * appending anything missing in default position, so a
+  * corrupt or older stored value can never lose a type. */
+ fun parse(stored:String?):List<String>{
+  val seen=mutableListOf<String>()
+  stored?.split(",")?.forEach{val k=it.trim().lowercase()
+   if(k in DEFAULT&&k !in seen)seen.add(k)}
+  DEFAULT.forEach{if(it !in seen)seen.add(it)}
+  return seen}
+ fun serialize(order:List<String>)=parse(order.joinToString(","))
+  .joinToString(",")
+ fun isDefault(order:List<String>)=parse(order.joinToString(","))==DEFAULT
+ /** Higher wins. Position dominates; built-in priority is a
+  * small tiebreak inside the type. */
+ fun score(order:List<String>,s:IslandState):Int{
+  val idx=order.indexOf(s.category)
+  val rank=if(idx<0)order.size else idx
+  return (order.size-rank)*1000+s.priority}}
+
 object IslandStore{
  /** Package currently in the foreground (usage-stats poll in
   * IslandService; null = unknown/no access). An activity whose
@@ -415,6 +474,26 @@ object IslandStore{
  val allActivities=MutableStateFlow<List<IslandState>>(emptyList())
  private val activities=mutableListOf<IslandState>()
  private var transient:IslandState?=null
+ /** Peeks waiting behind a banner/expanded card, oldest first.
+  * A peek must never render across an expanded card or fight
+  * the banner already showing; it queues and promotes when
+  * the current transient dismisses. Capped, stale ones drop. */
+ private val transientQueue=mutableListOf<IslandState>()
+ /** Activities the user ended from the stack. Their ongoing
+  * notifications re-post on every rescan, so ending must
+  * suppress re-posts until the source notification actually
+  * goes away (removeActivity from the listener clears it) or
+  * a genuinely new instance arrives with different content. */
+ private val dismissed=mutableMapOf<String,String>()
+ /** Current user priority order; loaded from prefs by the
+  * service/activity and applied live on change. */
+ @Volatile var priorityOrder:List<String>=PriorityOrder.DEFAULT
+  private set
+ @Synchronized fun setPriorityOrder(order:List<String>){
+  val parsed=PriorityOrder.parse(order.joinToString(","))
+  if(parsed==priorityOrder)return
+  priorityOrder=parsed;recompute()}
+ private fun score(s:IslandState)=PriorityOrder.score(priorityOrder,s)
  private var focusKey:String?=null
  private var focusUntilMs=0L
  /** Bubble-tap focus is pinned: an explicit tap on the detached
@@ -454,14 +533,14 @@ object IslandStore{
   // activity always wins over focus.
   if(System.currentTimeMillis()>focusUntilMs){focusKey=null;focusPinned=false}
   val vis=visible()
-  val topPriority=vis.maxOfOrNull{it.priority}?:0
-  // A call (priority 100) always preempts even a pinned bubble
-  // focus; the pinned activity returns as secondary meanwhile.
-  val callPreempts=vis.any{it.key!=focusKey&&it.priority>=100}
+  val topScore=vis.maxOfOrNull{score(it)}?:0
+  // A newly arrived higher-ranked activity clears a pinned
+  // focus in setActivity, so here focus simply wins while it
+  // lasts; ranking itself is the user priority order.
   val sorted=vis.sortedWith(compareByDescending<IslandState>{
-   if(it.key==focusKey&&!callPreempts&&
-    (focusPinned||it.priority>=topPriority))1000 else it.priority})
-  primary.value=vis.maxByOrNull{it.priority}
+   if(it.key==focusKey&&(focusPinned||score(it)>=topScore))
+    Int.MAX_VALUE else score(it)})
+  primary.value=vis.maxByOrNull{score(it)}
   allActivities.value=sorted
   val shownTransient=transient?.takeIf{!suppressed(it)}
   state.value=shownTransient?:sorted.firstOrNull()?:IslandState.Idle
@@ -479,6 +558,43 @@ object IslandStore{
   * remaining, is UNKNOWN (endsAtMs=0), not a red "0:00" frozen
   * on the island (Gen S24 Samsung extras). A real end is always
   * in the future at post time; anything else was misparsed. */
+ /** Merge a re-post with what is already known: a transient
+  * blank/generic media post (session race, foreground switch)
+  * must never overwrite a good title/artist/artwork/duration
+  * for the same package, and a recording re-post keeps the
+  * original start so elapsed never resets. */
+ private fun merged(prev:IslandState?,s:IslandState):IslandState{
+  if(s is IslandState.Media&&prev is IslandState.Media&&
+   (s.pkg.isBlank()||prev.pkg.isBlank()||s.pkg==prev.pkg)){
+   fun generic(t:String)=t.isBlank()||
+    t.equals("Now Playing",true)||t.equals("Unknown",true)||
+    t.equals("Unknown title",true)
+   val sameTrack=!generic(s.title)&&
+    (s.title==prev.title||generic(prev.title))
+   return s.copy(
+    title=if(generic(s.title)&&!generic(prev.title))prev.title else s.title,
+    artist=if(s.artist.isBlank()&&(sameTrack||generic(s.title)))
+     prev.artist else s.artist,
+    art=s.art?:if(sameTrack||generic(s.title))prev.art else null,
+    pkg=s.pkg.ifBlank{prev.pkg},
+    durationMs=if(s.durationMs>0)s.durationMs
+     else if(sameTrack||generic(s.title))prev.durationMs else 0L)}
+  if(s is IslandState.Recording&&prev is IslandState.Recording&&
+   s.voice==prev.voice){
+   val started=when{
+    prev.startedAtMs>0&&s.startedAtMs>0->
+     minOf(prev.startedAtMs,s.startedAtMs)
+    prev.startedAtMs>0->prev.startedAtMs
+    s.startedAtMs>0->s.startedAtMs
+    else->System.currentTimeMillis()}
+   return s.copy(startedAtMs=started,
+    stopAction=s.stopAction?:prev.stopAction,
+    pauseAction=s.pauseAction?:prev.pauseAction,
+    openIntent=s.openIntent?:prev.openIntent,
+    pkg=s.pkg.ifBlank{prev.pkg})}
+  if(s is IslandState.Recording&&s.startedAtMs<=0&&s.countdown<=0)
+   return s.copy(startedAtMs=System.currentTimeMillis())
+  return s}
  private fun normalized(s:IslandState):IslandState{
   if(s !is IslandState.Timer)return s
   val now=System.currentTimeMillis()
@@ -487,9 +603,30 @@ object IslandStore{
     if(s.endsAtMs==0L)s else s.copy(endsAtMs=0L,remainingMs=0L)
    !s.paused&&s.endsAtMs in 1..now->s.copy(endsAtMs=0L)
    else->s}}
+ private fun signature(s:IslandState):String=when(s){
+  is IslandState.Media->"media|${s.pkg}|${s.title}|${s.artist}"
+  is IslandState.Live->"live|${s.pkg}|${s.title}"
+  is IslandState.Timer->"timer|${s.pkg}|${s.label}"
+  is IslandState.Recording->"rec|${s.voice}|${s.pkg}"
+  is IslandState.Call->"call|${s.pkg}|${s.name}"
+  else->s.key}
  @Synchronized fun setActivity(raw:IslandState){
-  val s=normalized(raw)
-  val prev=activities.firstOrNull{it.key==s.key}
+  val prev0=activities.firstOrNull{it.key==raw.key}
+  val s=normalized(merged(prev0,raw))
+  // Ended from the stack: identical re-posts stay ended. A
+  // different signature is a new instance and shows again.
+  val dismissedSig=dismissed[s.key]
+  if(dismissedSig!=null){
+   if(dismissedSig==signature(s))return
+   dismissed.remove(s.key)}
+  val prev=prev0
+  // A genuinely new activity ranked above the focused one
+  // takes the island (timer starting over swiped-to media);
+  // updates to known activities never steal a swipe focus.
+  if(prev==null&&focusKey!=null){
+   val focused=activities.firstOrNull{it.key==focusKey}
+   if(focused!=null&&score(s)>score(focused)){
+    focusKey=null;focusPinned=false}}
   // Identical re-post (nav/live updates fire ~1/s): no recompose churn.
   if(prev==s)return
   // Wake a retired activity when something actually happens:
@@ -500,13 +637,25 @@ object IslandStore{
    (s.title!=prev.title||s.artist!=prev.artist)))retired.remove(s.key)
   activities.removeAll{it.key==s.key};activities.add(s);recompute()}
  @Synchronized fun removeActivity(key:String){
-  retired.remove(key)
+  retired.remove(key);dismissed.remove(key)
   if(activities.removeAll{it.key==key}){if(focusKey==key){focusKey=null;focusPinned=false};recompute()}}
  @Synchronized fun removeActivityClass(cls:Class<*>){
   val gone=activities.filter{cls.isInstance(it)}
   gone.forEach{retired.remove(it.key)}
   if(focusKey!=null&&gone.any{it.key==focusKey}){focusKey=null;focusPinned=false}
   if(activities.removeAll{cls.isInstance(it)})recompute()}
+ /** End/dismiss an activity from the stack swipe. The caller
+  * fires any platform stop/cancel intent first; here the
+  * activity leaves and identical re-posts are suppressed
+  * until its source notification goes away. */
+ @Synchronized fun endActivity(key:String){
+  val a=activities.firstOrNull{it.key==key}?:return
+  dismissed[key]=signature(a);retired.remove(key)
+  activities.removeAll{it.key==key}
+  if(focusKey==key){focusKey=null;focusPinned=false}
+  if(allActivities.value.size<=1)stackShown.value=false
+  recompute()}
+ @Synchronized fun isDismissed(key:String)=key in dismissed
  /** Outside tap: collapse an EXPANDED island only. Collapsed /
   * compact / peek / banner outside taps change nothing here --
   * the tap passes through to the app below (service window
@@ -528,10 +677,34 @@ object IslandStore{
   recompute()
   if(state.value.key!=before){expanded.value=false;minimal.value=false}}
  @Synchronized fun hasActivity(key:String)=activities.any{it.key==key}
- /** Peek/alert/Search/Assistant: preempts, previous activity returns after. */
- @Synchronized fun showTransient(s:IslandState){transient=s;expanded.value=false;recompute()}
+ /** Peek/alert/Assistant. A peek queues behind an expanded
+  * card, the stack, or a banner already showing instead of
+  * rendering across it; alerts and the assistant preempt a
+  * peek (which re-queues at the front). Previous activity
+  * returns after the queue drains. */
+ @Synchronized fun showTransient(s:IslandState){
+  val cur=transient
+  if(s is IslandState.Peek&&cur?.key!=s.key&&
+   (cur!=null||expanded.value||stackShown.value)){
+   if(transientQueue.none{it.key==s.key}){
+    transientQueue.add(s)
+    while(transientQueue.size>3)transientQueue.removeAt(0)}
+   return}
+  if(cur is IslandState.Peek&&s !is IslandState.Peek&&
+   cur.key!=s.key&&transientQueue.none{it.key==cur.key})
+   transientQueue.add(0,cur)
+  transient=s;expanded.value=false;recompute()}
+ @Synchronized fun isQueuedTransient(key:String)=
+  transientQueue.any{it.key==key}
+ @Synchronized fun dropQueuedTransient(key:String){
+  transientQueue.removeAll{it.key==key}}
  @Synchronized fun dismissTransient(ifState:IslandState?=null){
-  if(ifState==null||transient==ifState){transient=null;expanded.value=false;recompute()}}
+  if(ifState!=null&&transient!=ifState){
+   // Dismissing a queued peek just drops it from the queue.
+   transientQueue.removeAll{it.key==ifState.key};return}
+  transient=if(transientQueue.isEmpty())null
+   else transientQueue.removeAt(0)
+  expanded.value=false;recompute()}
  @Synchronized fun currentTransient()=transient
  /** Swipe across / tap minimal bubble: bring THE BUBBLE activity
   * forward -- i.e. the current secondary, exactly what the user
@@ -541,10 +714,18 @@ object IslandStore{
   * 30s expiry flipped the island back on its own (a pop). A
   * strictly higher-priority activity still wins over focus in
   * recompute(), so a timer arriving over focused media shows. */
- @Synchronized fun focusNext(){
-  val target=secondary.value?:return
-  if(target.key==state.value.key)return
-  focusKey=target.key;focusUntilMs=Long.MAX_VALUE;focusPinned=false
+ /** Swipe across the compact island: cycle to the next (or
+  * previous) activity in the user priority order, wrapping.
+  * Pinned, so a lower-ranked target really comes forward;
+  * a new higher-ranked arrival still preempts (setActivity). */
+ @Synchronized fun focusNext(direction:Int=1){
+  val ordered=visible().sortedByDescending{score(it)}
+  if(ordered.size<2)return
+  val curKey=state.value.key
+  val idx=ordered.indexOfFirst{it.key==curKey}
+  val target=ordered[(idx+direction).mod(ordered.size)]
+  if(target.key==curKey)return
+  focusKey=target.key;focusUntilMs=Long.MAX_VALUE;focusPinned=true
   expanded.value=false;minimal.value=false;stackShown.value=false;recompute()}
  /** Bring a named activity forward (bubble tap with a known key). */
  @Synchronized fun focusActivity(key:String){

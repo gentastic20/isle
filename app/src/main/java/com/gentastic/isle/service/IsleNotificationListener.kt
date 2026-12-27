@@ -216,7 +216,39 @@ class IsleNotificationListener:NotificationListenerService(){
   if(recPkg&&sbn.isOngoing&&recSignal){
    if(Prefs(applicationContext).indRecording){
     sources["recording"]=sbn.key
-    IslandStore.setActivity(IslandState.Recording(0))}
+    IslandStore.setActivity(IslandState.Recording(0,
+     startedAtMs=if(sbn.postTime>0)sbn.postTime
+      else System.currentTimeMillis(),
+     pkg=sbn.packageName,
+     stopAction=act(-1,"stop"),
+     pauseAction=act(-1,"pause"),
+     openIntent=n.contentIntent))}
+   return}
+  // Voice recorder: ongoing mic recording from a recorder app
+  // is a Recording activity (elapsed + stop), not a generic
+  // Live card with a truncated label.
+  val voicePkg=sbn.packageName.contains("voicenote",true)||
+   sbn.packageName.contains("voice.recorder",true)||
+   sbn.packageName.contains("soundrecorder",true)||
+   sbn.packageName.contains("audio.recorder",true)
+  val voiceSignal=voicePkg||(blob.contains("voice recording",true)||
+   (blob.contains("recording",true)&&
+    act(-1,"stop","pause")!=null&&
+    sbn.packageName.contains("record",true)))
+  if(sbn.isOngoing&&voiceSignal&&!isTimer){
+   sources["voice-recording"]=sbn.key
+   val elapsedMatch=Regex("(\\d{1,2}):(\\d{2})(?::(\\d{2}))?")
+    .find("$title $text $shortCrit")
+   val elapsedMs=elapsedMatch?.let{m->
+    val a=m.groupValues[1].toLong();val b=m.groupValues[2].toLong()
+    val c=m.groupValues[3].toLongOrNull()
+    (if(c!=null)a*3600+b*60+c else a*60+b)*1000L}?:0L
+   IslandStore.setActivity(IslandState.Recording(0,
+    startedAtMs=System.currentTimeMillis()-elapsedMs,
+    voice=true,pkg=sbn.packageName,
+    stopAction=act(-1,"stop","save","finish"),
+    pauseAction=act(-1,"pause"),
+    openIntent=n.contentIntent))
    return}
   // Samsung Clock's timer notification is custom-RemoteViews/Now-Bar:
   // chronometer extras, category, ongoing flag and actions are NOT
@@ -443,7 +475,10 @@ class IsleNotificationListener:NotificationListenerService(){
       text=text,pkg=sbn.packageName,
       progress=if(pct>0)pct else -1,
       openIntent=n.contentIntent,key="live:${sbn.packageName}",
-      subText=sub))}}
+      subText=sub,
+      actions=acts.filter{!it.needsInput&&it.label.isNotBlank()}
+       .take(3).map{it.label to it.pi},
+      startedAtMs=if(sbn.postTime>0)sbn.postTime else 0L))}}
    else->{
     if(initial||!Prefs(this).peeks)return
     if(title.isBlank()&&text.isBlank())return
@@ -476,7 +511,12 @@ class IsleNotificationListener:NotificationListenerService(){
     if(showing==null){ // fresh peek gets a deadline; updates keep it
      dismiss?.let{handler.removeCallbacks(it)}
      lateinit var r:Runnable
+     val queuedAt=System.currentTimeMillis()
      r=Runnable{when{
+      IslandStore.isQueuedTransient(peek.key)->
+       if(System.currentTimeMillis()-queuedAt>20_000)
+        IslandStore.dropQueuedTransient(peek.key)
+       else handler.postDelayed(r,1500)
       (IslandStore.currentTransient() as? IslandState.Peek)?.key!=peek.key->Unit
       IslandStore.expanded.value->handler.postDelayed(r,4000)
       else->IslandStore.dismissTransient(
@@ -725,7 +765,7 @@ class IsleNotificationListener:NotificationListenerService(){
   // vanish and pop back. If the same source re-posts within
   // the grace window, sources[key] is set again and the
   // pending removal no-ops.
-  for(key in listOf("call:${sbn.packageName}","live:${sbn.packageName}","timer","recording")){
+  for(key in listOf("call:${sbn.packageName}","live:${sbn.packageName}","timer","recording","voice-recording")){
    if(sources[key]==sbn.key){
     sources.remove(key)
     android.os.Handler(android.os.Looper.getMainLooper())

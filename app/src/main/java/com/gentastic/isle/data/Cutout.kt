@@ -100,7 +100,16 @@ object IslandGeom{
  fun windowWidthDp(presetWDp:Float,rightExtraDp:Float):Float=
   presetWDp+2f*maxOf(TOUCH_PAD_X_DP,rightExtraDp+TOUCH_PAD_X_DP)
  fun windowHeightDp(presetHDp:Float):Float=
-  presetHDp+TOUCH_TOP_DP+TOUCH_BOTTOM_DP}
+  presetHDp+TOUCH_TOP_DP+TOUCH_BOTTOM_DP
+ /** Stack (all-cards) shell height: up to four 76dp cards
+  * with 8dp gaps inside 12dp vertical padding, plus a slim
+  * "+n more" row when more activities are waiting. Shared
+  * by renderer and window tier so the shell never clips
+  * the first or last card. */
+ fun stackHeightDp(count:Int):Float{
+  val shown=count.coerceIn(1,4)
+  return shown*76f+(shown-1)*8f+24f+
+   if(count>4)30f else 0f}}
 object CutoutProbe{
  fun probe(ctx:Context,cutout:DisplayCutout?=null):CutoutInfo{
   val wm=ctx.getSystemService(WindowManager::class.java)

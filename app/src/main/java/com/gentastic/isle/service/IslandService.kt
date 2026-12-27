@@ -185,7 +185,12 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
   // Outside-tap swallow toggle: on = expanded window modal, tap
   // collapses and never reaches app below. Off = not-touch-modal,
   // ACTION_OUTSIDE collapses and the tap registers underneath.
-  if(!expanded||!Prefs(this).swallowOutsideTap)
+  // The stack is never modal: a shade pull starting outside
+  // the cards must reach the shade, not die as an outside
+  // tap (Gen: shade blocked while the island had more
+  // stuff). Single expanded card keeps the swallow toggle.
+  if(!expanded||IslandStore.stackShown.value||
+   !Prefs(this).swallowOutsideTap)
    f=f or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
   return f}
  private fun applyTouchFlags(){
@@ -237,7 +242,9 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     prevRects.bubble?.let{shift(it)},
     prevRects.privacy?.let{shift(it)}).union(rects)
    touchUnionUntilMs=System.currentTimeMillis()+700L}
+  val rectsChanged=touchRects!=rects
   touchRects=rects
+  if(rectsChanged)v.requestLayout()
   if(frame==lastAppliedFrame&&flags==lastAppliedFlags&&
    p.x==frame.x&&p.y==frame.y&&p.width==frame.width&&
    p.height==frame.height&&p.flags==flags)return
@@ -490,9 +497,12 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
    catch(e2:Exception){}}
   // Status strip follows its preference live, and indicator
   // toggles repaint it without waiting for its poll tick.
+  IslandStore.setPriorityOrder(Prefs(this).priorityOrder)
   prefsListener=Prefs(this).listen{k->
    if(k==null||k=="statusBar"||k.startsWith("ind"))
-    Handler(Looper.getMainLooper()).post{applyStatusBar()}}
+    Handler(Looper.getMainLooper()).post{applyStatusBar()}
+   if(k==null||k=="priorityOrder")
+    IslandStore.setPriorityOrder(Prefs(this).priorityOrder)}
   val cam=getSystemService(CameraManager::class.java)
   TorchState.probeMaxLevel(this)
   torchCb=object:CameraManager.TorchCallback(){
@@ -528,7 +538,8 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
    wm2.addScreenRecordingCallback(mainExecutor){state->
     if(state==WindowManager.SCREEN_RECORDING_STATE_VISIBLE){
      if(Prefs(this).indRecording)
-      IslandStore.setActivity(IslandState.Recording(0))}
+      IslandStore.setActivity(IslandState.Recording(0,
+       startedAtMs=System.currentTimeMillis()))}
     else if(IslandStore.activity("recording")!=null)
      IslandStore.removeActivity("recording")}}
   catch(e:Exception){}
@@ -856,7 +867,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     minimal->Pair(idleW,idleH)
     else->Pair(compactW,compactH)}
    is IslandState.Timer->when{
-    expanded->Pair(maxW,112f)
+    expanded->Pair(maxW,100f)
     minimal->Pair(idleW,idleH)
     else->Pair(compactW,compactH)}
    is IslandState.Live->when{
@@ -867,9 +878,10 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     s.headingText.isNotBlank()||s.etaText.isNotBlank()||
      s.routeProgress>=0->Pair(maxW,128f)
     s.progress>=0->Pair(maxW,140f)
-    else->Pair(maxW,128f)}
+    s.text.isBlank()->Pair(maxW,96f)
+    else->Pair(maxW,124f)}
    is IslandState.Call->
-    if(s.incoming||expanded)Pair(maxW,128f)
+    if(s.incoming||expanded)Pair(maxW,108f)
     else Pair(compactW,compactH)
    is IslandState.Assistant->Pair(maxW,
     if(s.response.isNotBlank())200f else 150f)
@@ -887,11 +899,11 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
    is IslandState.Alert->when{
     !alertAllowed(s,prefs)->Pair(idleW,idleH)
     s.label=="Charging"->Pair(320f,compactH)
-    s.kind=="flashlight"&&expanded->Pair(maxW,148f)
-    else->Pair(maxW,84f)}
-   is IslandState.Recording->if(expanded)Pair(maxW,112f) else Pair(compactW,compactH)
+    s.kind=="flashlight"&&expanded->Pair(maxW,156f)
+    else->Pair(maxW,76f)}
+   is IslandState.Recording->if(expanded)Pair(maxW,100f) else Pair(compactW,compactH)
    is IslandState.Locked->Pair(compactW,compactH)
-   is IslandState.TimerPicker->Pair(maxW,150f)
+   is IslandState.TimerPicker->Pair(maxW,140f)
    else->Pair(idleW,idleH)}
   return minOf(w,maxW) to h}
  private fun showOverlay(){
@@ -941,6 +953,49 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
      WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS}
   overlayParams=params
   view=ComposeView(hostContext()).apply{
+   // Touchable region = the visual shell/bubble/privacy
+   // rects only, via internal insets. Touches on the
+   // transparent window pad then never reach this window at
+   // all: they fall to the app below, and a shade pull
+   // starting beside the pill reaches the shade even while
+   // several activities are up (the pad used to eat it).
+   // The shell rect's top strip is excluded too, so a pull
+   // from the very top edge opens the shade even over the
+   // pill; taps land on the pill body below it. If a device
+   // ignores internal insets for overlay windows, the gate
+   // listener below still keeps pad taps from acting.
+   val insetsListener=
+    android.view.ViewTreeObserver.OnComputeInternalInsetsListener{info->
+     val rects=if(System.currentTimeMillis()<=touchUnionUntilMs)
+      touchUnion?:touchRects else touchRects
+     if(rects==null){
+      info.setTouchableInsets(
+       android.view.ViewTreeObserver.InternalInsetsInfo
+        .TOUCHABLE_INSETS_FRAME)
+     }else{
+      val region=android.graphics.Region()
+      val topInset=(8f*resources.displayMetrics.density)
+       .roundToInt()
+      fun add(r:TouchGate.RectPx,insetTop:Int){
+       region.op(android.graphics.Rect(r.left,
+        r.top+insetTop,r.right,r.bottom),
+        android.graphics.Region.Op.UNION)}
+      add(rects.shell,topInset)
+      rects.bubble?.let{add(it,0)}
+      rects.privacy?.let{add(it,0)}
+      info.setTouchableInsets(
+       android.view.ViewTreeObserver.InternalInsetsInfo
+        .TOUCHABLE_INSETS_REGION)
+      info.touchableRegion.set(region)}}
+   addOnAttachStateChangeListener(
+    object:android.view.View.OnAttachStateChangeListener{
+     override fun onViewAttachedToWindow(v:android.view.View){
+      v.viewTreeObserver.removeOnComputeInternalInsetsListener(
+       insetsListener)
+      v.viewTreeObserver.addOnComputeInternalInsetsListener(
+       insetsListener)}
+     override fun onViewDetachedFromWindow(
+      v:android.view.View){}})
    // Island taps only: gate every gesture by where it LANDS.
    // On shell/bubble -> Compose gesture grammar as before.
    // On transparent pad -> consumed here, never reaches the
@@ -1074,7 +1129,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
      (shownState as? IslandState.Call)?.incoming==true
     val (presetW,presetH0)=presetDp(shownState,effExpanded,
      effMinimal,prefs,holeW,holeH,scaleX,scaleY,maxW,privacyActive)
-    val presetH=if(stackShown)(allActs.size.coerceIn(1,4)*84+24).toFloat() else presetH0
+    val presetH=if(stackShown)IslandGeom.stackHeightDp(allActs.size) else presetH0
     // Right-side extras beside the shell: detached bubble
     // (secondary activity, or the primary itself shrunk to
     // minimal), then the privacy circle outside a compact
