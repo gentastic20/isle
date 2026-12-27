@@ -82,6 +82,7 @@ class Prefs(c:Context){private val p=c.getSharedPreferences("isle",0)
  var geminiKey get()=p.getString("geminiKey","")?:""; set(v)=p.edit().putString("geminiKey",v).apply()
  var autoUpdate get()=p.getBoolean("autoUpdate",true); set(v)=p.edit().putBoolean("autoUpdate",v).apply()
  var lastUpdateCheck get()=p.getLong("lastUpdateCheck",0L); set(v)=p.edit().putLong("lastUpdateCheck",v).apply()
+ var touchDiagnostic get()=p.getString("touchDiagnostic","No island touch recorded yet")?:"No island touch recorded yet"; set(v)=p.edit().putString("touchDiagnostic",v).apply()
  // Realtime change feed: apply() updates memory synchronously and
  // fires listeners immediately, so the overlay can react to slider
  // drags frame-by-frame instead of polling (old 1s poll compared

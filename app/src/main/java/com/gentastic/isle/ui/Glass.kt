@@ -471,8 +471,7 @@ fun ScrollEdgeBlur(
         )
     }
     Box(modifier) {
-        Pass(weakPx, 1f)      // weak blur, whole band
-        Pass(strongPx, 0.55f) // strong blur, edge half
+        Pass(strongPx, 0.85f)
         // Tint rides the full ramp for chrome legibility.
         Box(Modifier.matchParentSize().drawWithContent {
             val i = intensity().coerceIn(0f, 1f)

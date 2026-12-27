@@ -114,6 +114,12 @@
 
 Requires Android 12 (API 31) or newer.
 
+> **Play Protect note:** because Isle needs notification access and an
+> accessibility service, Android may block a browser-downloaded APK with
+> "App blocked to protect your device". If there is no Install anyway
+> option, temporarily turn off Play Store → Play Protect → Scan apps,
+> install Isle, then turn scanning back on.
+
 ## Privacy
 
 - **No screen capture, ever.** Isle never records or reads your screen.

@@ -113,7 +113,7 @@ fun WaterDrop(
 /** Fraction at which the neck has pinched to a point and the bubble
  * is fully detached. Before it the neck is drawn; after it the
  * bubble just settles the last few dp into its gap. */
-internal const val DROPLET_DETACH = 0.86f
+internal const val DROPLET_DETACH = 0.72f
 
 /** Bubble travel along the split: slow while it is still a bud on
  * the shell cap, fastest mid-stretch, easing into the detached
@@ -121,9 +121,7 @@ internal const val DROPLET_DETACH = 0.86f
  * before it recoils — the snap-off recoil — and undershoot on a
  * merge pulls it back into the shell the same way. */
 internal fun dropletTravel(f: Float): Float {
-    val c = f.coerceIn(0f, 1f)
-    val smooth = c * c * (3f - 2f * c)
-    return smooth + (f - c) * 0.35f
+return f
 }
 
 /** Bubble scale while splitting/merging: buds small on the cap and
@@ -131,13 +129,11 @@ internal fun dropletTravel(f: Float): Float {
  * vertically mid-flight (volume-preserving gel), relaxing to a
  * plain circle once detached. Overshoot squashes it slightly. */
 internal fun dropletScaleX(f: Float): Float {
-    val base = 0.62f + 0.38f * f.coerceIn(0f, 1.08f)
-    return base * (1f + 0.12f * sin(PI.toFloat() * f.coerceIn(0f, 1f)))
+return 1f + 0.13f * sin(PI.toFloat() * f.coerceIn(0f, 1f))
 }
 
 internal fun dropletScaleY(f: Float): Float {
-    val base = 0.62f + 0.38f * f.coerceIn(0f, 1.08f)
-    return base * (1f - 0.07f * sin(PI.toFloat() * f.coerceIn(0f, 1f)))
+    return 1f - 0.5f * (dropletScaleX(f) - 1f)
 }
 
 /** Unscaled left edge of the bubble for split fraction [f]: starts
@@ -243,7 +239,7 @@ internal fun DropletNeck(
         // mid-split without a seam across either body.
         val shadowDy = 2.5f * density
         withTransform({ translate(0f, shadowDy) }) {
-            drawPath(path, Color.Black.copy(alpha = 0.16f * pAlpha))
+            drawPath(path, Color.Black.copy(alpha = 0.05f * pAlpha))
         }
         drawPath(path, Color.Black.copy(alpha = pAlpha))
         val hairline = Path().apply {
@@ -253,7 +249,7 @@ internal fun DropletNeck(
             quadraticBezierTo(midX, cy + neckHalf * waist, xA, cy + neckHalf)
         }
         drawPath(
-            hairline, Color.White.copy(alpha = 0.15f * pAlpha),
+            hairline, Color.White.copy(alpha = 0.08f * pAlpha),
             style = Stroke(width = max(1f, hairlineDp * density)),
         )
         // Round the roots into both bodies so no corner shows

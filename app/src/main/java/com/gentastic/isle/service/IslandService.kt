@@ -608,8 +608,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     // it draws over the keyguard as the compact pill. Either
     // way there is no attach or app-open needed.
     if(view?.parent==null)ensureOverlay()
-    if(Prefs(this@IslandService).statusBar&&
-     statusView?.parent==null)applyStatusBar()
+    if((Prefs(this@IslandService).statusBar&&statusView?.parent==null)||(locked&&statusView?.parent!=null))applyStatusBar()
     val kg=getSystemService(KeyguardManager::class.java).isKeyguardLocked
     if(!kg&&locked)handback()}}
   media=MediaRepo(this).also{it.start()}
@@ -906,6 +905,41 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
    is IslandState.TimerPicker->Pair(maxW,140f)
    else->Pair(idleW,idleH)}
   return minOf(w,maxW) to h}
+ /** Gate before child dispatch. The reflective internal-insets
+  * region used previously is unreachable at targetSdk 35: the
+  * mode setter succeeds, the region field is hidden-API blocked,
+  * and the window was left with an empty touchable region. */
+ private inner class GatedComposeView(ctx:Context):ComposeView(ctx){
+  private var downAtMs=0L;private var downX=0f;private var downY=0f
+  override fun dispatchTouchEvent(ev:MotionEvent):Boolean{
+   when(ev.actionMasked){
+    MotionEvent.ACTION_OUTSIDE->{IslandStore.collapseExpanded();return true}
+    MotionEvent.ACTION_DOWN->{
+     val x=ev.x.toInt();val y=ev.y.toInt()
+     gestureOnIsland=touchOnIsland(x,y);gestureTracked=true
+     downAtMs=ev.eventTime;downX=ev.x;downY=ev.y
+     val host=if(IsleAccessibilityService.connected)"accessibility" else "overlay"
+     Prefs(this@IslandService).touchDiagnostic=
+      "down x=$x y=$y onIsland=$gestureOnIsland host=$host locked=$locked expanded=${IslandStore.expanded.value} state=${IslandStore.state.value.key}"
+     if(!gestureOnIsland){IslandStore.collapseExpanded();return true}}
+    MotionEvent.ACTION_MOVE->if(gestureTracked&&!gestureOnIsland)return true}
+   val handled=super.dispatchTouchEvent(ev)
+   if(ev.actionMasked==MotionEvent.ACTION_UP||
+    ev.actionMasked==MotionEvent.ACTION_CANCEL){
+    if(ev.actionMasked==MotionEvent.ACTION_UP&&gestureOnIsland&&
+     !locked&&ev.eventTime-downAtMs<300){
+     val driftPx=16*resources.displayMetrics.density
+     val timer=IslandStore.state.value as? IslandState.Timer
+     if(timer!=null&&kotlin.math.abs(ev.x-downX)<driftPx&&
+      kotlin.math.abs(ev.y-downY)<driftPx&&
+      TimerTapPolicy.shouldOpenClockFallback(
+       compact=!IslandStore.expanded.value&&!IslandStore.minimal.value,
+       hasOpenIntent=timer.openIntent!=null,
+       packageLaunchable=timer.pkg.isNotBlank()&&
+        packageManager.getLaunchIntentForPackage(timer.pkg)!=null))
+      DeviceActions.openClock(this@IslandService)}
+    gestureTracked=false;gestureOnIsland=false}
+   return handled||gestureOnIsland}}
  private fun showOverlay(){
   val wm=hostWm()
   // Re-attach path (permission granted late / detached under
@@ -952,116 +986,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     if(Build.VERSION.SDK_INT>=30)layoutInDisplayCutoutMode=
      WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS}
   overlayParams=params
-  view=ComposeView(hostContext()).apply{
-   // Touchable region = the visual shell/bubble/privacy
-   // rects only, via internal insets. Touches on the
-   // transparent window pad then never reach this window at
-   // all: they fall to the app below, and a shade pull
-   // starting beside the pill reaches the shade even while
-   // several activities are up (the pad used to eat it).
-   // The shell rect's top strip is excluded too, so a pull
-   // from the very top edge opens the shade even over the
-   // pill; taps land on the pill body below it. If a device
-   // ignores internal insets for overlay windows, the gate
-   // listener below still keeps pad taps from acting.
-   // Registered reflectively: the internal-insets types are
-   // not in the SDK stubs this project compiles against.
-   // Any failure leaves the gate listener below in charge.
-   val insetsListener:Any?=try{
-    val listenerClass=Class.forName(
-     "android.view.ViewTreeObserver\$OnComputeInternalInsetsListener")
-    java.lang.reflect.Proxy.newProxyInstance(
-     listenerClass.classLoader,arrayOf(listenerClass))
-    {_,method,args->
-     if(method.name=="onComputeInternalInsets"&&
-      !args.isNullOrEmpty()){
-      val info=args[0]
-      val rects=if(System.currentTimeMillis()<=touchUnionUntilMs)
-       touchUnion?:touchRects else touchRects
-      try{
-       val setInsets=info.javaClass.getMethod(
-        "setTouchableInsets",Int::class.javaPrimitiveType)
-       if(rects==null)setInsets.invoke(info,0)
-       else{
-        val region=android.graphics.Region()
-        val topInset=(8f*resources.displayMetrics.density)
-         .roundToInt()
-        fun add(r:TouchGate.RectPx,insetTop:Int){
-         region.op(android.graphics.Rect(r.left,
-          r.top+insetTop,r.right,r.bottom),
-          android.graphics.Region.Op.UNION)}
-        add(rects.shell,topInset)
-        rects.bubble?.let{add(it,0)}
-        rects.privacy?.let{add(it,0)}
-        // TOUCHABLE_INSETS_REGION = 3.
-        setInsets.invoke(info,3)
-        val field=info.javaClass.getField("touchableRegion")
-        (field.get(info) as android.graphics.Region).set(region)}
-      }catch(e:Exception){}}
-     null}
-   }catch(e:Exception){null}
-   if(insetsListener!=null)addOnAttachStateChangeListener(
-    object:android.view.View.OnAttachStateChangeListener{
-     override fun onViewAttachedToWindow(v:android.view.View){
-      try{
-       val cls=Class.forName(
-        "android.view.ViewTreeObserver\$OnComputeInternalInsetsListener")
-       val observer=v.viewTreeObserver
-       observer.javaClass.getMethod(
-        "removeOnComputeInternalInsetsListener",cls)
-        .invoke(observer,insetsListener)
-       observer.javaClass.getMethod(
-        "addOnComputeInternalInsetsListener",cls)
-        .invoke(observer,insetsListener)
-      }catch(e:Exception){}}
-     override fun onViewDetachedFromWindow(
-      v:android.view.View){}})
-   // Island taps only: gate every gesture by where it LANDS.
-   // On shell/bubble -> Compose gesture grammar as before.
-   // On transparent pad -> consumed here, never reaches the
-   // pill (collapsed: ignored; expanded: outside-tap collapse
-   // only). ACTION_OUTSIDE (touch beyond the window) collapses
-   // expanded only; collapsed it has already passed through
-   // to the app below via FLAG_NOT_TOUCH_MODAL.
-   var downAtMs=0L;var downX=0f;var downY=0f
-   setOnTouchListener{_,ev->
-    when(ev.actionMasked){
-     MotionEvent.ACTION_OUTSIDE->{
-      IslandStore.collapseExpanded();true}
-     MotionEvent.ACTION_DOWN->{
-      val x=ev.x.toInt();val y=ev.y.toInt()
-      // No empty-rect fallback: before the first frame
-      // computes gate rects, nothing is island.
-      val onIsland=touchOnIsland(x,y)
-      gestureOnIsland=onIsland;gestureTracked=true
-      downAtMs=ev.eventTime;downX=ev.x;downY=ev.y
-      if(onIsland)false
-      else{IslandStore.collapseExpanded();true}}
-     MotionEvent.ACTION_MOVE->gestureTracked&&!gestureOnIsland
-     MotionEvent.ACTION_UP,MotionEvent.ACTION_CANCEL->{
-      val consume=gestureTracked&&!gestureOnIsland
-      // Compact timer tap opens the clock app, once. The pill
-      // gesture opens the timer intent or package when it has
-      // one; this fallback covers a timer with neither, whose
-      // tap used to do nothing. Hold still expands (the pill
-      // long-press), minimal tap still restores compact, and a
-      // swipe is neither: duration and drift gate it to a tap.
-      if(ev.actionMasked==MotionEvent.ACTION_UP&&gestureOnIsland&&
-       !locked&&ev.eventTime-downAtMs<300){
-       val driftPx=16*resources.displayMetrics.density
-       val timer=IslandStore.state.value as? IslandState.Timer
-       if(timer!=null&&
-        kotlin.math.abs(ev.x-downX)<driftPx&&
-        kotlin.math.abs(ev.y-downY)<driftPx&&
-        TimerTapPolicy.shouldOpenClockFallback(
-         compact=!IslandStore.expanded.value&&
-          !IslandStore.minimal.value,
-         hasOpenIntent=timer.openIntent!=null,
-         packageLaunchable=timer.pkg.isNotBlank()&&
-          packageManager.getLaunchIntentForPackage(timer.pkg)!=null))
-        DeviceActions.openClock(this@IslandService)}
-      gestureTracked=false;gestureOnIsland=false;consume}
-     else->false}}
+  view=GatedComposeView(hostContext()).apply{
    setViewTreeLifecycleOwner(this@IslandService)
    setViewTreeViewModelStoreOwner(this@IslandService)
    setViewTreeSavedStateRegistryOwner(this@IslandService)
@@ -1084,7 +1009,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     val displayWidthPxNow=getSystemService(WindowManager::class.java)
      .maximumWindowMetrics.bounds.width()
     val screenWDp=displayWidthPxNow/densityNow
-    val maxW=(screenWDp-32f).coerceAtLeast(240f)
+    val maxW=minOf(371f,(screenWDp-45f).coerceAtLeast(240f))
     val s by IslandStore.state.collectAsState()
     val expanded by IslandStore.expanded.collectAsState()
     val minimal by IslandStore.minimal.collectAsState()
@@ -1263,10 +1188,10 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
    else (24f*density).roundToInt()
   val cutout=CutoutStore.info.value
   val lens=(cutout?.let{it.centerYDp*2f}?:0f)*density
-  return maxOf(platform,lens.roundToInt())}
+  return platform}
  private fun applyStatusBar(){
   val prefs=Prefs(this)
-  if(!prefs.statusBar||!canHost()){
+  if(!prefs.statusBar||!canHost()||locked){
    statusView?.let{v->
     if(v.parent!=null)try{hostWm().removeView(v)}
      catch(e:Exception){}
@@ -1348,9 +1273,10 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
   var signal=-1
   try{val cm=getSystemService(
     android.net.ConnectivityManager::class.java)
-   val caps=cm?.getNetworkCapabilities(cm.activeNetwork)
-   if(caps!=null&&caps.hasTransport(
-     android.net.NetworkCapabilities.TRANSPORT_CELLULAR)){
+   val caps=cm?.allNetworks?.firstNotNullOfOrNull{net->
+    cm.getNetworkCapabilities(net)?.takeIf{it.hasTransport(
+     android.net.NetworkCapabilities.TRANSPORT_CELLULAR)}}
+   if(caps!=null){
     val dbm=caps.signalStrength
     if(dbm!=Int.MIN_VALUE)signal=when{
      dbm>=-85->4;dbm>=-95->3;dbm>=-105->2;dbm>=-115->1
@@ -1379,7 +1305,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
  @Composable private fun StatusStrip(){
   var strip by remember{mutableStateOf(readStripState())}
   LaunchedEffect(Unit){while(true){
-   delay(5000);strip=readStripState()}}
+   delay(1000);strip=readStripState()}}
   Row(Modifier.fillMaxSize().background(Color.Black)
    .padding(horizontal=18.dp),
    verticalAlignment=Alignment.CenterVertically){
@@ -1414,7 +1340,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
    for(i in 0 until 3){
     val r=size.height*(0.35f+0.3f*i)
     drawArc(
-     if(level<0||i<=level)Color.White
+     if(level<0||i<((level+1)*3+3)/4)Color.White
      else Color.White.copy(alpha=0.3f),
      startAngle=-140f,sweepAngle=100f,useCenter=false,
      topLeft=Offset(cx-r,cy-r),size=Size(r*2,r*2),

@@ -108,6 +108,7 @@ class IsleNotificationListener:NotificationListenerService(){
   // Activities only -- peeking the whole backlog is wrong.
   scanActive()
   handler.removeCallbacks(rescan);handler.postDelayed(rescan,20_000)
+  privacy.ensureGnss()
   val p=Prefs(this)
   if(p.enabled&&(android.provider.Settings.canDrawOverlays(this)||
    IsleAccessibilityService.connected))
@@ -772,7 +773,7 @@ class IsleNotificationListener:NotificationListenerService(){
      .postDelayed({
       if(sources[key]==null){
        if(key=="timer"){timerIdentity=null;lastFreshSnapshot=null}
-       IslandStore.removeActivity(key)}},1800)}}
+       IslandStore.removeActivity(key)}},if(key=="timer"||key=="recording"||key=="voice-recording")300L else 600L)}}
   val t=IslandStore.currentTransient()
   if(t is IslandState.Peek&&t.key=="peek:${sbn.key}"){
    dismiss?.let{handler.removeCallbacks(it)}
@@ -843,7 +844,7 @@ private class PrivacyMonitor(private val ctx:android.content.Context){
     micRecording),
    location=prefs.indLocation&&
     (op(android.app.AppOpsManager.OPSTR_FINE_LOCATION)||
-    op(android.app.AppOpsManager.OPSTR_COARSE_LOCATION)||gnssActive))
+    op(android.app.AppOpsManager.OPSTR_COARSE_LOCATION)||gnssActive||(IslandStore.primary.value as? IslandState.Live)?.let{it.headingText.isNotBlank()||it.etaLabel.isNotBlank()}==true))
   scheduleRecheck()}
  private val recheck=object:Runnable{override fun run(){
   if(!started)return
@@ -870,7 +871,7 @@ private class PrivacyMonitor(private val ctx:android.content.Context){
     it.startsWith(android.app.AppOpsManager.OPSTR_FINE_LOCATION)||
     it.startsWith(android.app.AppOpsManager.OPSTR_COARSE_LOCATION)}
    locOps.forEach{key->
-    if(now-(appOpsActive[key]?:now)>180_000L)appOpsActive.remove(key)}}
+    if(now-(appOpsActive[key]?:now)>900_000L)appOpsActive.remove(key)}}
   // GNSS heartbeat silence means it stopped without telling us.
   if(gnssActive&&now-gnssHeartbeatMs>20_000L)gnssActive=false
   // Camera availability replay: re-registering replays the
@@ -972,14 +973,12 @@ private class PrivacyMonitor(private val ctx:android.content.Context){
   try{ctx.getSystemService(android.media.AudioManager::class.java)
    ?.registerAudioRecordingCallback(recordingCallback,handler)}
   catch(e:Exception){}
-  refreshMic()
-  if(ctx.checkSelfPermission(
-   "android.permission.ACCESS_FINE_LOCATION")==
-   android.content.pm.PackageManager.PERMISSION_GRANTED)
-   try{ctx.getSystemService(android.location.LocationManager::class.java)
-    ?.registerGnssStatusCallback(ctx.mainExecutor,gnssCallback)}
-   catch(e:Exception){}
-  publish()}
+  refreshMic();ensureGnss();publish()}
+ private var gnssRegistered=false
+ fun ensureGnss(){
+  if(gnssRegistered)return
+  if(ctx.checkSelfPermission("android.permission.ACCESS_FINE_LOCATION")==android.content.pm.PackageManager.PERMISSION_GRANTED||ctx.checkSelfPermission("android.permission.ACCESS_COARSE_LOCATION")==android.content.pm.PackageManager.PERMISSION_GRANTED)
+   try{ctx.getSystemService(android.location.LocationManager::class.java)?.registerGnssStatusCallback(ctx.mainExecutor,gnssCallback);gnssRegistered=true}catch(e:Exception){}}
  fun stop(){
   if(!started)return;started=false
   handler.removeCallbacks(recheck)

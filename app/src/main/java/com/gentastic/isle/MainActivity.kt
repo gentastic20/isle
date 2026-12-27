@@ -114,7 +114,7 @@ class MainActivity:ComponentActivity(){
  private fun runtimeMissing():List<String>{
   val want=mutableListOf(android.Manifest.permission.RECORD_AUDIO,
    android.Manifest.permission.ANSWER_PHONE_CALLS,
-   android.Manifest.permission.ACCESS_FINE_LOCATION)
+   android.Manifest.permission.ACCESS_FINE_LOCATION,android.Manifest.permission.ACCESS_COARSE_LOCATION)
   if(android.os.Build.VERSION.SDK_INT>=33)
    want.add(android.Manifest.permission.POST_NOTIFICATIONS)
   return want.filter{!hasPerm(it)}}
@@ -294,7 +294,7 @@ class MainActivity:ComponentActivity(){
     else if(showOnboarding){Onboarding(prefs){showOnboarding=false}}
     else{
      HorizontalPager(state=pagerState,
-      modifier=Modifier.fillMaxSize().layerBackdrop(backdrop),
+      modifier=Modifier.fillMaxSize().then(if(liquidGlass)Modifier.layerBackdrop(backdrop) else Modifier),
       beyondViewportPageCount=0,key={it}){page->
       when(page){
        0->PageColumn(pageScrolls[0]){
@@ -322,10 +322,10 @@ class MainActivity:ComponentActivity(){
        else if(sc.maxValue==Int.MAX_VALUE)0f
        else ((sc.maxValue-sc.value)/edgePx).coerceIn(0f,1f)
       return one(pageScrolls[i])*(1f-f)+one(pageScrolls[i+1])*f}
-     ScrollEdgeBlur(backdrop,top=true,
+     ScrollEdgeBlur(if(liquidGlass)backdrop else null,top=true,
       Modifier.align(Alignment.TopCenter).fillMaxWidth().height(84.dp))
       {edgeIntensity(true)}
-     ScrollEdgeBlur(backdrop,top=false,
+     ScrollEdgeBlur(if(liquidGlass)backdrop else null,top=false,
       Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(108.dp))
       {edgeIntensity(false)}
      // Floating liquid-glass tab bar: vibrancy + blur 8dp +
@@ -672,7 +672,7 @@ class MainActivity:ComponentActivity(){
   // re-runs this and rechecks once via the first tick.
   LaunchedEffect(active,allPerms){if(active&&!allPerms)while(true){
    permTick++;kotlinx.coroutines.delay(2000)}}
-  if(showPreview)PreviewIsland(prefs,torch)
+  if(showPreview)PreviewIsland(prefs,torch,active)
   IosSearchField(query,{query=it})
   if(query.isBlank()){
    // Profile-style hero card, like the top of Settings.
@@ -810,17 +810,17 @@ class MainActivity:ComponentActivity(){
  // between finger and preview. Self-contained mini pill,
  // detached bubble and indicator chips; it deliberately does
  // not reuse the overlay's internals.
- @Composable private fun PreviewIsland(prefs:Prefs,torch:Boolean){
+ @Composable private fun PreviewIsland(prefs:Prefs,torch:Boolean,active:Boolean=true){
   // Cycling preview scenes matching the real island states,
   // cross-blurring with the same content-only progressive
   // blur as the island morph -- the transition everywhere.
   var index by remember{mutableIntStateOf(0)}
   var previous by remember{mutableIntStateOf(-1)}
   val morph=remember{androidx.compose.animation.core.Animatable(1f)}
-  LaunchedEffect(Unit){while(true){kotlinx.coroutines.delay(2800)
+  LaunchedEffect(active){if(!active)return@LaunchedEffect;while(true){kotlinx.coroutines.delay(2800)
    previous=index;index=(index+1)%6
    morph.snapTo(0f)
-   morph.animateTo(1f,spring(dampingRatio=0.84f,stiffness=235f))}}
+   morph.animateTo(1f,spring(dampingRatio=0.90f,stiffness=340f));previous=-1}}
   IosGroup(header="Preview",
    footer="Island states cycle with the same blur transition as the real island. Calibration and indicator settings apply to the real island instantly."){
    Box(Modifier.padding(horizontal=20.dp,vertical=16.dp)
@@ -832,10 +832,10 @@ class MainActivity:ComponentActivity(){
     contentAlignment=Alignment.Center){
     if(previous>=0)Box(Modifier.graphicsLayer{
       val p=morph.value;alpha=1f-p;scaleX=1f-0.04f*p;scaleY=scaleX}
-     .blur((14f*morph.value).dp)){PreviewScene(previous)}
+     .blur((6f*morph.value*morph.value).dp)){PreviewScene(previous)}
     Box(Modifier.graphicsLayer{
       val p=morph.value;alpha=p;scaleX=0.96f+0.04f*p;scaleY=scaleX}
-     .blur((14f*(1f-morph.value)).dp)){PreviewScene(index)}}}}
+     .blur((8f*(1f-morph.value)*(1f-morph.value)).dp)){PreviewScene(index)}}}}
  /** One preview scene in the real island's geometry: compact
   * pill with leading/trailing slots around an empty centre,
   * expanded card for media. No text-label imitation. */
@@ -1261,6 +1261,8 @@ class MainActivity:ComponentActivity(){
     textAlign=TextAlign.Center,modifier=Modifier.padding(horizontal=8.dp))}
   IosGroup{
    IosRow(IosIconKind.Info,Ios.Blue,"Developer",value="Gen")
+   IosDivider()
+   IosRow(IosIconKind.Info,Ios.Gray,"Last island touch",value=Prefs(this@MainActivity).touchDiagnostic)
    IosDivider()
    IosRow(IosIconKind.Globe,Ios.Gray,"GitHub",value="gentastic20",chevron=true){
     startActivity(Intent(Intent.ACTION_VIEW,

@@ -135,6 +135,7 @@ class MediaRepo(private val ctx: Context) {
         catch (e: Exception) { }
         controller?.unregisterCallback(controllerCallback)
         controller = null
+        IslandStore.removeActivity("media")
         MediaControls.clear()
     }
 
@@ -142,7 +143,7 @@ class MediaRepo(private val ctx: Context) {
         if (!Prefs(ctx).media) { IslandStore.removeActivity("media"); return }
         ensureSessionsListener()
         val mgr = ctx.getSystemService(MediaSessionManager::class.java)
-        if (mgr == null) { MediaControls.clear(); return }
+        if (mgr == null) { IslandStore.removeActivity("media"); MediaControls.clear(); return }
         // No-access is not "no sessions": a transient
         // SecurityException (listener rebind) must keep the
         // current media activity, not vanish it.
@@ -222,6 +223,10 @@ class MediaRepo(private val ctx: Context) {
         // over real states (locked/picker demos, Gen's generic
         // Now Playing card). Playing blank still publishes;
         // the store merge keeps the last good metadata.
+        val pbState=c.playbackState?.state
+        if (pbState==PlaybackState.STATE_STOPPED||pbState==PlaybackState.STATE_ERROR||pbState==PlaybackState.STATE_NONE) {
+            IslandStore.removeActivity("media"); return
+        }
         if (title.isBlank() && artCache == null && !isPlaying(c)) {
             IslandStore.removeActivity("media")
             return

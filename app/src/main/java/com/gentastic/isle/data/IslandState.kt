@@ -449,7 +449,7 @@ object IslandStore{
  private fun pkgOf(s:IslandState):String=when(s){
   is IslandState.Media->s.pkg;is IslandState.Live->s.pkg
   is IslandState.Timer->s.pkg;is IslandState.Call->s.pkg
-  is IslandState.Peek->s.pkg;else->""}
+  is IslandState.Recording->s.pkg;is IslandState.Peek->s.pkg;else->""}
  private fun suppressed(s:IslandState):Boolean{
   val fg=foregroundPkg.value?:return false
   if(fg.isBlank()||pkgOf(s)!=fg)return false
@@ -624,6 +624,11 @@ object IslandStore{
    if(dismissedSig==signature(s))return
    dismissed.remove(s.key)}
   val prev=prev0
+  if(prev==null&&(s is IslandState.Timer||s is IslandState.Recording||
+   s is IslandState.Call)&&transient is IslandState.Peek){
+   val peek=transient as IslandState.Peek
+   if(transientQueue.none{it.key==peek.key})transientQueue.add(0,peek)
+   transient=null}
   // A genuinely new activity ranked above the focused one
   // takes the island (timer starting over swiped-to media);
   // updates to known activities never steal a swipe focus.
