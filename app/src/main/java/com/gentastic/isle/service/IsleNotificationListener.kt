@@ -762,7 +762,7 @@ class IsleNotificationListener:NotificationListenerService(){
  * its dot immediately via the preference listener. */
 private class PrivacyMonitor(private val ctx:android.content.Context){
  private val handler=Handler(Looper.getMainLooper())
- private val prefs=Prefs(ctx)
+ private val prefs by lazy{Prefs(ctx)}
  private var prefListener:
   android.content.SharedPreferences.OnSharedPreferenceChangeListener?=null
  private var started=false
