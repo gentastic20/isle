@@ -620,6 +620,9 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
   if(k!=null)lastBubbleGlyphKey=k}
  val rootCoords=remember{CoordsHolder()}
  val shellFracX=remember{floatArrayOf(0f)}
+ val shellFracY=remember{floatArrayOf(0f)}
+ val bubbleFracX=remember{floatArrayOf(0f)}
+ val privacyFracX=remember{floatArrayOf(0f)}
  // Privacy indicator placement. Idle (and big cards, where an
  // outside circle would leave the screen): inside the shell's
  // right edge. Compact activity: just outside the right edge
@@ -845,8 +848,10 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
     // top-pinning put its centre above the camera. Big
     // cards keep the top pin.
     val compactPx=compactHF.dp.roundToPx()
-    val topPx=IslandGeom.TOUCH_TOP_DP.dp.roundToPx()+
-     if(sh<=compactPx+4)(compactPx-sh)/2 else 0
+    val exactTop=IslandGeom.TOUCH_TOP_DP.dp.toPx()+
+     maxOf(0f,(compactPx-hState.value.toPx())/2f)
+    val topPx=exactTop.toInt()
+    shellFracY[0]=exactTop-topPx
     val exactLeft=(rw-wState.value.toPx())/2f+
      centreOffsetDp.dp.toPx()-padPx
     shellFracX[0]=exactLeft-exactLeft.toInt()
@@ -867,7 +872,7 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
     // 0.5px. Compensate fractionally in layer phase so centre
     // is exact every frame. Root width is fixed (service), so
     // size.width here is stable across tiers.
-    translationX=shellFracX[0]
+    translationX=shellFracX[0];translationY=shellFracY[0]
     // Presence envelope: appear/disappear melts through a
     // slight shrink + fade + blur at the morph midpoint and
     // resolves crisp at both ends, so no presentation ever
@@ -982,6 +987,7 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
       wState.value.roundToPx()/2f
      val x=dropletBubbleLeftPx(shellRight,bw.toFloat(),
       IslandGeom.SIDE_GAP_DP.dp.toPx(),bubbleFrac.value)
+     bubbleFracX[0]=(x-pad)-(x-pad).toInt()
      layout(rw,rh){placeable.place((x-pad).toInt(),
       IslandGeom.TOUCH_TOP_DP.dp.roundToPx()-pad)}},
     contentAlignment=Alignment.Center){
@@ -1001,7 +1007,7 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
      // and shell melt as one body instead of the bubble
      // staying crisp beside a faded shell.
      alpha=(f*4f).coerceIn(0f,1f)*presenceAlphaState.value
-     translationX=wiggle.value.dp.toPx()
+     translationX=wiggle.value.dp.toPx()+bubbleFracX[0]
      transformOrigin=TransformOrigin(0.5f,0.5f)}
     .drawBehind{val f=bubbleFrac.value.coerceIn(0f,1f)
      if(f>0.01f)for(i in 3 downTo 1){val grow=i*2.0.dp.toPx()
@@ -1044,9 +1050,10 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
      else constraints.maxWidth
     val rh=if(constraints.maxHeight==Constraints.Infinity)d
      else constraints.maxHeight
-    val cx=rw/2+centreOffsetDp.dp.roundToPx()+
-     wState.value.roundToPx()/2+privacyOffset.value.roundToPx()
-    layout(rw,rh){placeable.place(cx-d/2,
+    val cx=rw/2f+centreOffsetDp.dp.toPx()+
+     wState.value.toPx()/2f+privacyOffset.value.toPx()
+    val exactPx=cx-d/2f;privacyFracX[0]=exactPx-exactPx.toInt()
+    layout(rw,rh){placeable.place(exactPx.toInt(),
      privacyY.value.roundToPx()-d/2)}}){
   Box(Modifier.fillMaxSize()
    .graphicsLayer{
@@ -1055,7 +1062,7 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
     // crisp inside a melted capsule.
     alpha=a*presenceAlphaState.value
     scaleX=0.7f+0.3f*a;scaleY=0.7f+0.3f*a
-    translationX=wiggle.value.dp.toPx()}
+    translationX=wiggle.value.dp.toPx()+privacyFracX[0]}
    .drawBehind{val d=privacyDisc.value.coerceIn(0f,1f)
     if(d>0.01f){for(i in 3 downTo 1){val grow=i*1.8.dp.toPx()
       drawCircle(Color.Black.copy(alpha=0.0025f*d),

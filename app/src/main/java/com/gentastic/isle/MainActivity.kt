@@ -167,7 +167,7 @@ class MainActivity:ComponentActivity(){
    IslandStore.expanded.value=false;IslandStore.minimal.value=false}
   if(i.getStringExtra("demo")=="onboarding"){clearDemo();showOnboarding=true;return}
   val state:IslandState=when(i.getStringExtra("demo")?.lowercase()){
-   "media"->IslandState.Media("Midnight City","M83",playing=!i.getBooleanExtra("minimal",false),art=demoArt(),pkg="",positionMs=65_000L,durationMs=245_000L)
+   "media"->IslandState.Media("Midnight City","M83",playing=!i.getBooleanExtra("minimal",false),art=demoArt(),pkg="com.spotify.music",positionMs=65_000L,durationMs=245_000L)
    "privacy"->IslandState.Idle
    "peek"->IslandState.Peek("Isle","Island demo peek — tap to expand",packageName,actions=emptyList())
    "timer"->IslandState.Timer(System.currentTimeMillis()+15*60_000L)
@@ -205,7 +205,7 @@ class MainActivity:ComponentActivity(){
    if(i.getStringExtra("demo")=="stack"||
     i.getStringExtra("demo")=="multi"){
     IslandStore.setActivity(IslandState.Media("Midnight City","M83",
-     playing=true,art=demoArt(),positionMs=65_000L,durationMs=245_000L))
+     playing=true,art=demoArt(),pkg="com.spotify.music",positionMs=65_000L,durationMs=245_000L))
     IslandStore.setActivity(IslandState.Timer(
      System.currentTimeMillis()+15*60_000L))
     IslandStore.setActivity(IslandState.Recording(0,

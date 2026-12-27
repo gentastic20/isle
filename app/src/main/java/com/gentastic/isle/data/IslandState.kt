@@ -298,7 +298,7 @@ object TouchGate{
   privacyCirclePx:Int,privacyOffsetPx:Int,
   padPx:Int,centreOffsetPx:Int=0):Rects{
   val centreX=frameWidthPx/2+centreOffsetPx
-  val shellLeft=centreX-shellWPx/2
+  val shellLeft=centreX-(shellWPx+1)/2
   val shellTop=topPx+if(shellHPx<=pillHPx+4)
    (pillHPx-shellHPx)/2 else 0
   val shell=RectPx(shellLeft,shellTop,
