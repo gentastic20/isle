@@ -43,6 +43,19 @@ class IsleNotificationListener:NotificationListenerService(){
  /** activity key -> sbn.key that created it (source-matched removal). */
  private val pruneMisses=mutableMapOf<String,Int>()
  private val sources=mutableMapOf<String,String>()
+ /** Identity (package + normalised label) of the timer
+  * currently in the store, for TimerEndPolicy: alternate
+  * posts of one timer share an identity even though their
+  * notification keys differ. */
+ private var timerIdentity:String?=null
+ /** Last fresh-post snapshot remaining for paused detection:
+  * (identity, remainingMs, atMs). A running timer's fresh
+  * posts count down; identical remaining across fresh posts
+  * well apart means the countdown is frozen, i.e. paused,
+  * even when no Resume action is offered. Rescans never
+  * feed this -- their text is frozen at the original post
+  * by construction and would false-positive every timer. */
+ private var lastFreshSnapshot:Triple<String,Long,Long>?=null
  /** sbn.key -> (content signature, last peek ms), capped. */
  private val peekSeen=LinkedHashMap<String,Pair<String,Long>>()
 
@@ -59,8 +72,9 @@ class IsleNotificationListener:NotificationListenerService(){
   // the island within 20s. startIfNeeded no-ops while running,
   // and a user-disabled island is never revived.
   val p=Prefs(this@IsleNotificationListener)
-  if(p.enabled&&android.provider.Settings.canDrawOverlays(
-   this@IsleNotificationListener))
+  if(p.enabled&&(android.provider.Settings.canDrawOverlays(
+    this@IsleNotificationListener)||
+   IsleAccessibilityService.connected))
    IslandService.startIfNeeded(this@IsleNotificationListener)
   // Same missed-event class for media: session callback raced, or
   // notification access was granted after MediaRepo started.
@@ -79,6 +93,7 @@ class IsleNotificationListener:NotificationListenerService(){
    if(sources[key] !in keys){
     val misses=(pruneMisses[key]?:0)+1
     if(misses>=2){pruneMisses.remove(key);sources.remove(key)
+     if(key=="timer"){timerIdentity=null;lastFreshSnapshot=null}
      IslandStore.removeActivity(key)}
     else pruneMisses[key]=misses}
    else pruneMisses.remove(key)}}
@@ -91,7 +106,8 @@ class IsleNotificationListener:NotificationListenerService(){
   scanActive()
   handler.removeCallbacks(rescan);handler.postDelayed(rescan,20_000)
   val p=Prefs(this)
-  if(p.enabled&&android.provider.Settings.canDrawOverlays(this))
+  if(p.enabled&&(android.provider.Settings.canDrawOverlays(this)||
+   IsleAccessibilityService.connected))
    IslandService.start(this)}
  override fun onListenerDisconnected(){
   privacy.stop()
@@ -232,7 +248,20 @@ class IsleNotificationListener:NotificationListenerService(){
      sbn.packageName,incoming,answer,decline,started))}
    isTimer->{
     val resume=act(-1,"resume")
-    val paused=resume!=null
+    val pauseAct=act(-1,"pause")
+    val label=timerLabel(title,text,
+     primaryInfo.ifBlank{secondaryInfo},timeLike)
+    val identity=TimerEndPolicy.identity(sbn.packageName,label)
+    // Paused detection, strongest signal first: a Resume
+    // action; explicit paused wording with no Pause action
+    // offered (a running timer offers Pause, a paused one
+    // does not); a frozen snapshot across fresh posts. The
+    // wording check requires the absence of Pause so a label
+    // like "Paused workout timer" on a running timer cannot
+    // freeze the island.
+    val pausedWording=pauseAct==null&&resume==null&&
+     listOf(title,text,sub,primaryInfo,secondaryInfo)
+      .any{Regex("(?i)\\bpaused\\b").containsMatchIn(it)}
     // shortCrit first: Samsung's chip countdown is authoritative,
     // title/text may hold a wall-clock "ends at 1:22" instead.
     // Chip/primaryInfo first: when the status chip shows a time,
@@ -251,54 +280,58 @@ class IsleNotificationListener:NotificationListenerService(){
      sources.remove("live:${sbn.packageName}")
      IslandStore.removeActivity("live:${sbn.packageName}")}
     val prev=IslandStore.activity("timer") as? IslandState.Timer
-    val sameSource=sources["timer"]==sbn.key
-    // Re-posts/rescans recompute ends from mm:ss text frozen at
-    // post time; that text-derived end drifts later every scan,
-    // so it may never push a known end later for the same
-    // notification (countdown would reset instead of ticking).
-    // Exact sources (chronometer base / epoch extra) may move it
-    // -- that is a real extension. Unknown never erases known.
     val nowMs=System.currentTimeMillis()
-    val stable=when{
-     // Unknown never erases a KNOWN FUTURE end for the same
-     // notification -- but a known end already in the past is
-     // stale/fabricated, not knowledge: keeping it froze the
-     // island on a fake red "0:00". Past end + unknown = unknown.
-     // Unknown never erases a known future end, even from a
-     // DIFFERENT notification key: Samsung Clock posts more
-     // than one clock notification (Now Bar + summary), and
-     // the bare second post used to overwrite the scavenged
-     // countdown with a bare "Timer" (compact truncating to
-     // "Tim" beside the lens).
-     ends<=0L->if(prev!=null&&!prev.paused&&
-      prev.endsAtMs>nowMs)prev.endsAtMs else 0L
-     ends<=nowMs->0L
-     prev!=null&&!prev.paused&&!paused&&sameSource&&
-      prev.endsAtMs>nowMs&&
-      (kotlin.math.abs(prev.endsAtMs-ends)<2500||
-       (!exact&&ends>prev.endsAtMs))->prev.endsAtMs
-     else->ends}
-    // Paused remaining: parsed snapshot wins; if this post hides
-    // it, keep the previous paused remaining instead of dropping
-    // to a bare label. Running end likewise never regresses to
-    // unknown for the same notification (stable, above).
-    val remaining=when{
-     !paused->0L
-     ends>0L->(ends-System.currentTimeMillis()).coerceAtLeast(0)
-     sameSource&&prev?.paused==true->prev.remainingMs
-     else->0L}
+    // Frozen-snapshot paused detection (fresh posts only, see
+    // lastFreshSnapshot): same identity, same snapshot
+    // remaining, at least 10s apart, and no Pause action --
+    // a running countdown cannot legitimately do that.
+    val snapshotRemaining=if(!exact&&ends>nowMs)ends-nowMs else 0L
+    val frozen=pauseAct==null&&resume==null&&!initial&&
+     snapshotRemaining>0L&&lastFreshSnapshot?.let{
+      it.first==identity&&
+      kotlin.math.abs(it.second-snapshotRemaining)<=1000L&&
+      nowMs-it.third>=10_000L}==true
+    if(!initial&&snapshotRemaining>0L)
+     lastFreshSnapshot=Triple(identity,snapshotRemaining,nowMs)
+    val paused=resume!=null||pausedWording||frozen
+    // End resolution is source-independent (TimerEndPolicy):
+    // alternate posts and rescans re-parse countdown text
+    // frozen at post time, and that snapshot may never push
+    // a known end later whichever notification it came from.
+    // Exact ends are validated there before they may move a
+    // known end, and unknown never erases a known future end
+    // (the bare second clock post used to overwrite the
+    // scavenged countdown with a bare label).
+    // Alternate posts of one timer do not always carry the
+    // same label (one says the timer's name, another just
+    // "Timer"): when either side is generic and the package
+    // matches, it is the same timer, not a new identity
+    // whose snapshot may push the end later.
+    val effectiveIdentity=
+     if(prev!=null&&prev.pkg==sbn.packageName&&timerIdentity!=null&&
+      (label.equals("Timer",true)||
+       prev.label.equals("Timer",true)))timerIdentity!!
+     else identity
+    val resolved=TimerEndPolicy.resolve(
+     prevEndsAtMs=prev?.endsAtMs?:0L,
+     prevPaused=prev?.paused==true,
+     prevRemainingMs=prev?.remainingMs?:0L,
+     prevIdentity=if(prev!=null)timerIdentity else null,
+     identity=effectiveIdentity,newEndsAtMs=ends,exact=exact,
+     paused=paused,freshPost=!initial,nowMs=nowMs)
+    timerIdentity=effectiveIdentity
     sources["timer"]=sbn.key
     IslandStore.setActivity(IslandState.Timer(
-     // Paused with unknown remaining: endsAtMs=0 (unknown), never
-     // a stale/stable end the UI/lockscreen could format as 0:00.
-     when{paused&&remaining>0->nowMs+remaining
-      paused->0L
-      else->stable},
-     timerLabel(title,text,primaryInfo.ifBlank{secondaryInfo},timeLike),
-     sbn.packageName,resume?:act(-1,"pause"),
+     // Paused with unknown remaining: endsAtMs=0 (unknown),
+     // never a stale end the UI/lockscreen could format as
+     // a fabricated 0:00. TimerEndPolicy already returns 0
+     // there; this keeps the invariant local and obvious.
+     if(paused&&resolved.remainingMs<=0L)0L
+     else resolved.endsAtMs,
+     label,sbn.packageName,resume?:pauseAct,
      act(Notification.Action.SEMANTIC_ACTION_DELETE,
       "cancel","stop","delete","dismiss"),
-     n.contentIntent,paused,remaining))}
+     n.contentIntent,paused,resolved.remainingMs))}
    n.category==Notification.CATEGORY_TRANSPORT->{
     // Media session owns the state, but the notification often
     // carries the cover art the session metadata lacks: hand the
@@ -681,7 +714,9 @@ class IsleNotificationListener:NotificationListenerService(){
     sources.remove(key)
     android.os.Handler(android.os.Looper.getMainLooper())
      .postDelayed({
-      if(sources[key]==null)IslandStore.removeActivity(key)},1800)}}
+      if(sources[key]==null){
+       if(key=="timer"){timerIdentity=null;lastFreshSnapshot=null}
+       IslandStore.removeActivity(key)}},1800)}}
   val t=IslandStore.currentTransient()
   if(t is IslandState.Peek&&t.key=="peek:${sbn.key}"){
    dismiss?.let{handler.removeCallbacks(it)}
@@ -689,8 +724,7 @@ class IsleNotificationListener:NotificationListenerService(){
 
 /** Privacy-indicator detection for IslandStore.privacy, hosted by
  * the notification listener because it is the system-bound,
- * always-alive component. Event-driven only, no polling, and no
- * new dangerous permissions:
+ * always-alive component. No new dangerous permissions:
  *  - AppOpsManager.startWatchingActive for camera / record-audio /
  *    fine+coarse location ops (best-effort: some builds restrict
  *    watching other apps' ops, hence the fallbacks below; own
@@ -704,52 +738,167 @@ class IsleNotificationListener:NotificationListenerService(){
  *    is ALREADY held -- it is not declared/requested for this.
  * SensorPrivacyManager is deliberately unused: it reports the
  * privacy-toggle state, not in-use, and its listener needs a
- * privileged permission. */
+ * privileged permission.
+ *
+ * Latch defence: every signal is timestamped and cross-checked
+ * on a slow recheck while anything is lit, because a missed
+ * "stopped" callback used to latch the mic dot on forever.
+ *  - Mic is authoritative from the active recording
+ *    configurations list, re-read on each recheck; an app-ops
+ *    mic entry with no matching recording config expires.
+ *  - Camera availability is re-registered periodically while
+ *    a camera reads unavailable; registration replays the
+ *    current unavailable set, so a camera that freed without
+ *    a callback clears after one cycle (the old value is held
+ *    through the replay grace window, so no flicker).
+ *  - App-ops camera/location entries expire when their
+ *    corroborating signal (camera unavailable / GNSS active)
+ *    is absent and the entry is old; a genuinely long camera
+ *    or navigation session keeps its corroboration.
+ *  - GNSS has a heartbeat: satellite-status callbacks arrive
+ *    about once a second while it runs, so silence expires it.
+ * Emission respects the per-indicator preferences: a disabled
+ * indicator is never published, and toggling one off clears
+ * its dot immediately via the preference listener. */
 private class PrivacyMonitor(private val ctx:android.content.Context){
  private val handler=Handler(Looper.getMainLooper())
+ private val prefs=Prefs(ctx)
+ private var prefListener:
+  android.content.SharedPreferences.OnSharedPreferenceChangeListener?=null
  private var started=false
- private val appOpsActive=mutableSetOf<String>()
- private val camerasUnavailable=mutableSetOf<String>()
+ // key -> first-seen ms. Timestamps drive the expiry rules.
+ private val appOpsActive=mutableMapOf<String,Long>()
+ private val camerasUnavailable=mutableMapOf<String,Long>()
  private var micRecording=false
  private var gnssActive=false
+ private var gnssHeartbeatMs=0L
+ private var lastCameraReregisterMs=0L
+ // Cameras held across an availability replay grace window,
+ // so the published dot never flickers while re-registering.
+ private var cameraReplayHold:Set<String> =emptySet()
  private fun publish(){
-  fun op(prefix:String)=appOpsActive.any{it.startsWith(prefix)}
+  fun op(prefix:String)=appOpsActive.keys.any{it.startsWith(prefix)}
   IslandStore.setPrivacy(
-   camera=op(android.app.AppOpsManager.OPSTR_CAMERA)||
-    camerasUnavailable.isNotEmpty(),
-   mic=op(android.app.AppOpsManager.OPSTR_RECORD_AUDIO)||micRecording,
-   location=op(android.app.AppOpsManager.OPSTR_FINE_LOCATION)||
-    op(android.app.AppOpsManager.OPSTR_COARSE_LOCATION)||gnssActive)}
+   camera=prefs.indCamera&&(op(android.app.AppOpsManager.OPSTR_CAMERA)||
+    camerasUnavailable.isNotEmpty()||cameraReplayHold.isNotEmpty()),
+   mic=prefs.indMic&&(op(android.app.AppOpsManager.OPSTR_RECORD_AUDIO)||
+    micRecording),
+   location=prefs.indLocation&&
+    (op(android.app.AppOpsManager.OPSTR_FINE_LOCATION)||
+    op(android.app.AppOpsManager.OPSTR_COARSE_LOCATION)||gnssActive))
+  scheduleRecheck()}
+ private val recheck=object:Runnable{override fun run(){
+  if(!started)return
+  val now=System.currentTimeMillis()
+  // Mic: the recording-config list is authoritative.
+  refreshMic()
+  val micOps=appOpsActive.keys.filter{
+   it.startsWith(android.app.AppOpsManager.OPSTR_RECORD_AUDIO)}
+  if(!micRecording)micOps.forEach{key->
+   // No live recording behind this op entry: it latched.
+   if(now-(appOpsActive[key]?:now)>15_000L)appOpsActive.remove(key)}
+  // Camera app-ops without an unavailable camera expire; a
+  // real camera session holds the device unavailable.
+  if(camerasUnavailable.isEmpty()){
+   val camOps=appOpsActive.keys.filter{
+    it.startsWith(android.app.AppOpsManager.OPSTR_CAMERA)}
+   camOps.forEach{key->
+    if(now-(appOpsActive[key]?:now)>30_000L)appOpsActive.remove(key)}}
+  // Location app-ops without GNSS expire slowly: network
+  // location has no GNSS heartbeat, so the window is long,
+  // but a one-off fix must not dot the island all day.
+  if(!gnssActive){
+   val locOps=appOpsActive.keys.filter{
+    it.startsWith(android.app.AppOpsManager.OPSTR_FINE_LOCATION)||
+    it.startsWith(android.app.AppOpsManager.OPSTR_COARSE_LOCATION)}
+   locOps.forEach{key->
+    if(now-(appOpsActive[key]?:now)>180_000L)appOpsActive.remove(key)}}
+  // GNSS heartbeat silence means it stopped without telling us.
+  if(gnssActive&&now-gnssHeartbeatMs>20_000L)gnssActive=false
+  // Camera availability replay: re-registering replays the
+  // currently-unavailable set. Hold the published value
+  // through a grace window, then accept whatever replayed.
+  if(camerasUnavailable.isNotEmpty()&&
+   now-lastCameraReregisterMs>45_000L){
+   lastCameraReregisterMs=now
+   val held=camerasUnavailable.toMap()
+   cameraReplayHold=held.keys
+   try{val cam=ctx.getSystemService(
+     android.hardware.camera2.CameraManager::class.java)
+    cam?.unregisterAvailabilityCallback(cameraCallback)
+    camerasUnavailable.clear()
+    cam?.registerAvailabilityCallback(ctx.mainExecutor,cameraCallback)
+    handler.postDelayed({
+     cameraReplayHold=emptySet()
+     if(started&&camerasUnavailable.isEmpty()&&
+      held.isNotEmpty()){
+      // Nothing replayed: every held camera freed silently.
+      // The clear stands; publish the corrected state.
+      publish()}
+     else if(started){
+      // Still held (replayed, possibly a subset): keep the
+      // replayed set with its original timestamps.
+      held.forEach{(id,at)->
+       if(camerasUnavailable.containsKey(id))
+        camerasUnavailable[id]=at}
+      publish()}},1500)
+   }catch(e:Exception){
+    cameraReplayHold=emptySet()
+    camerasUnavailable.putAll(held)}}
+  publish()}}
+ private fun scheduleRecheck(){
+  handler.removeCallbacks(recheck)
+  if(started&&(appOpsActive.isNotEmpty()||
+   camerasUnavailable.isNotEmpty()||cameraReplayHold.isNotEmpty()||micRecording||gnssActive))
+   handler.postDelayed(recheck,10_000L)}
+ private fun refreshMic(){
+  try{val am=ctx.getSystemService(
+    android.media.AudioManager::class.java)
+   micRecording=am?.activeRecordingConfigurations
+    ?.any{!isOwnRecording(it)}==true}catch(e:Exception){}}
+ private fun isOwnRecording(
+  c:android.media.AudioRecordingConfiguration):Boolean{
+  // Client package/uid are not public API on all builds.
+  try{val m=c.javaClass.getMethod("getClientPackageName")
+   if(m.invoke(c)==ctx.packageName)return true}catch(e:Exception){}
+  try{val m=c.javaClass.getMethod("getClientUid")
+   if((m.invoke(c) as? Int)==android.os.Process.myUid())return true}
+  catch(e:Exception){}
+  return false}
  private val appOpsListener=
   android.app.AppOpsManager.OnOpActiveChangedListener{op,uid,pkg,active->
    if(pkg!=ctx.packageName){
     val k="$op|$uid|$pkg"
-    if(active)appOpsActive.add(k) else appOpsActive.remove(k)
+    if(active)appOpsActive.putIfAbsent(k,System.currentTimeMillis())
+    else appOpsActive.remove(k)
     publish()}}
  private val cameraCallback=
   object:android.hardware.camera2.CameraManager.AvailabilityCallback(){
    override fun onCameraAvailable(id:String){
     camerasUnavailable.remove(id);publish()}
    override fun onCameraUnavailable(id:String){
-    camerasUnavailable.add(id);publish()}}
+    camerasUnavailable.putIfAbsent(id,System.currentTimeMillis())
+    publish()}}
  private val recordingCallback=
   object:android.media.AudioManager.AudioRecordingCallback(){
    override fun onRecordingConfigChanged(
     configs:MutableList<android.media.AudioRecordingConfiguration>){
-    micRecording=configs.any{!isOwn(it)};publish()}
-   private fun isOwn(c:android.media.AudioRecordingConfiguration):Boolean{
-    // Client package/uid are not public API on all builds.
-    try{val m=c.javaClass.getMethod("getClientPackageName")
-     if(m.invoke(c)==ctx.packageName)return true}catch(e:Exception){}
-    try{val m=c.javaClass.getMethod("getClientUid")
-     if((m.invoke(c) as? Int)==android.os.Process.myUid())return true}
-    catch(e:Exception){}
-    return false}}
+    micRecording=configs.any{!isOwnRecording(it)};publish()}}
  private val gnssCallback=object:android.location.GnssStatus.Callback(){
-  override fun onStarted(){gnssActive=true;publish()}
-  override fun onStopped(){gnssActive=false;publish()}}
+  override fun onStarted(){
+   gnssActive=true;gnssHeartbeatMs=System.currentTimeMillis();publish()}
+  override fun onStopped(){gnssActive=false;publish()}
+  override fun onSatelliteStatusChanged(
+   status:android.location.GnssStatus){
+   gnssHeartbeatMs=System.currentTimeMillis()
+   if(!gnssActive){gnssActive=true;publish()}}}
  fun start(){
   if(started)return;started=true
+  // Toggling an indicator off clears its dot at once, and
+  // toggling it back on republishes the live state.
+  prefListener=prefs.listen{k->
+   if(k==null||k=="indMic"||k=="indCamera"||k=="indLocation")
+    publish()}
   try{ctx.getSystemService(android.app.AppOpsManager::class.java)
    ?.startWatchingActive(arrayOf(
     android.app.AppOpsManager.OPSTR_CAMERA,
@@ -764,14 +913,18 @@ private class PrivacyMonitor(private val ctx:android.content.Context){
   try{ctx.getSystemService(android.media.AudioManager::class.java)
    ?.registerAudioRecordingCallback(recordingCallback,handler)}
   catch(e:Exception){}
+  refreshMic()
   if(ctx.checkSelfPermission(
    "android.permission.ACCESS_FINE_LOCATION")==
    android.content.pm.PackageManager.PERMISSION_GRANTED)
    try{ctx.getSystemService(android.location.LocationManager::class.java)
     ?.registerGnssStatusCallback(ctx.mainExecutor,gnssCallback)}
-   catch(e:Exception){}}
+   catch(e:Exception){}
+  publish()}
  fun stop(){
   if(!started)return;started=false
+  handler.removeCallbacks(recheck)
+  prefListener?.let{prefs.unlisten(it)};prefListener=null
   try{ctx.getSystemService(android.app.AppOpsManager::class.java)
    ?.stopWatchingActive(appOpsListener)}catch(e:Exception){}
   try{ctx.getSystemService(

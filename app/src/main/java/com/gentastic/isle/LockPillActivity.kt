@@ -95,9 +95,13 @@ class LockPillActivity:ComponentActivity(){
   val scaleX=prefs.calibScaleX(key);val scaleY=prefs.calibScaleY(key)
   val compactW=IslandGeom.compactWidthDp(holeW,scaleX)
   val pillH=IslandGeom.pillHeightDp(holeH,scaleY)
-  // Widest compact arrangement: timer bubble, then privacy.
-  val rightExtra=IslandGeom.rightExtraDp(
-   IslandGeom.bubbleWidthDp(true,scaleX,holeH,scaleY),true)
+  // Widest compact arrangement: detached bubble (width and
+  // height exactly the pill height), then the detached
+  // indicator disc (pill height scaled by the indicator-size
+  // pref, clamped to its slider range).
+  val indicatorDp=pillH*prefs.indSize.coerceIn(0.6f,1.4f)
+  val rightExtra=IslandGeom.SIDE_GAP_DP+pillH+
+   IslandGeom.SIDE_GAP_DP+indicatorDp
   val widthDp=minOf(screenWDp,
    IslandGeom.windowWidthDp(compactW,rightExtra))
   val heightDp=centerYDp+pillH/2f+IslandGeom.TOUCH_BOTTOM_DP+6f

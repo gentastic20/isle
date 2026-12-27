@@ -67,7 +67,14 @@ sealed interface IslandState{
   val routeProgress:Int=-1,
   /** Raw EXTRA_SUB_TEXT, kept for expanded/detail rendering. */
   val subText:String=""):IslandState
- data class Alert(val label:String,val value:String="",val icon:String=""):IslandState{
+ /** Transient system indicator (charging, silent, bluetooth,
+  * wifi, airplane, do-not-disturb, battery, flashlight...).
+  * [kind] is the stable machine name the renderer and the
+  * per-indicator preference toggles key off; [label] is the
+  * human text. Older call sites pass no kind and render by
+  * label exactly as before. */
+ data class Alert(val label:String,val value:String="",val icon:String="",
+  val kind:String=""):IslandState{
   override val key:String="Alert"
   override val priority:Int=0}
  data class Call(val name:String,val pkg:String="",val incoming:Boolean=true,
@@ -98,6 +105,164 @@ sealed interface IslandState{
  * (app-ops active watch + camera/mic/GNSS callbacks). */
 data class PrivacyState(val camera:Boolean=false,
  val mic:Boolean=false,val location:Boolean=false)
+
+/** Flashlight state: on/off plus the strength level where the
+ * hardware exposes one (level 1..maxLevel; maxLevel 1 means a
+ * plain on/off torch). Kept in the store so the island, the
+ * assistant and any settings surface read one truth, updated
+ * from the platform torch callback as well as our own toggles. */
+data class TorchInfo(val on:Boolean=false,val level:Int=0,
+ val maxLevel:Int=1)
+
+/** Timer end resolution across re-posts and alternate sources.
+ *
+ * One physical timer can arrive through several notifications
+ * (a promoted chip post, a summary post, a rescan of either),
+ * and the countdown text in a post is a snapshot frozen at
+ * post time: re-parsing it later computes an end that has
+ * drifted later by exactly the time since the post. Treating
+ * each notification key as a new source let alternate posts
+ * push the end later on every rescan, so the countdown reset
+ * instead of ticking. The rules here are source-independent:
+ *
+ *  - Identity is package + normalised label, not the
+ *    notification key, so alternate posts of one timer are
+ *    recognised as the same timer.
+ *  - A snapshot end (countdown text / remaining-ms frozen at
+ *    post time) NEVER moves a known future end later, from
+ *    any source. It may move it earlier (a fresher, shorter
+ *    remaining) or establish an end where none was known.
+ *  - An exact end (chronometer base / epoch extra) is
+ *    validated before it may move a known end: it must be in
+ *    the future and within a day, and a later exact end is
+ *    accepted only for the same identity (a real extension
+ *    re-posts under the same package and label; an unrelated
+ *    epoch scavenged from another post must not stretch the
+ *    countdown). An exact end within tolerance of the known
+ *    end snaps to the known end so the display never jitters.
+ *  - Unknown never erases a known future end; a known end in
+ *    the past is stale, not knowledge, and is dropped.
+ *  - Paused remaining is frozen by definition: a rescan may
+ *    not inflate it from a stale alternate snapshot; only a
+ *    fresh post (a real user action such as adding a minute
+ *    while paused) may raise it. */
+object TimerEndPolicy{
+ data class Result(val endsAtMs:Long,val remainingMs:Long)
+ /** Stable identity for one physical timer across posts. */
+ fun identity(pkg:String,label:String):String=
+  pkg.lowercase()+"|"+label.lowercase()
+   .replace(Regex("[0-9]{1,3}:[0-9]{2}(:[0-9]{2})?"),"")
+   .replace(Regex("\\s+")," ").trim()
+   .ifBlank{"timer"}
+ fun resolve(prevEndsAtMs:Long,prevPaused:Boolean,
+  prevRemainingMs:Long,prevIdentity:String?,
+  identity:String,newEndsAtMs:Long,exact:Boolean,
+  paused:Boolean,freshPost:Boolean,nowMs:Long):Result{
+  val sameTimer=prevIdentity!=null&&prevIdentity==identity
+  val knownFuture=prevEndsAtMs>nowMs
+  if(paused){
+   val parsed=if(newEndsAtMs>nowMs)newEndsAtMs-nowMs else 0L
+   val remaining=when{
+    parsed<=0L->if(sameTimer&&prevPaused)prevRemainingMs else 0L
+    sameTimer&&prevPaused&&prevRemainingMs>0L->
+     when{
+      // Rounding between posts: keep the established value.
+      kotlin.math.abs(parsed-prevRemainingMs)<=1500L->
+       prevRemainingMs
+      // A stale alternate snapshot reads larger; a rescan
+      // must not inflate a frozen remaining.
+      parsed>prevRemainingMs&&!freshPost->prevRemainingMs
+      else->parsed}
+    else->parsed}
+   return Result(
+    if(remaining>0L)nowMs+remaining else 0L,remaining)}
+  val ends=when{
+   newEndsAtMs<=0L->
+    if(sameTimer&&!prevPaused&&knownFuture)prevEndsAtMs else 0L
+   // A past end is a misparse, never a countdown.
+   newEndsAtMs<=nowMs->
+    if(sameTimer&&!prevPaused&&knownFuture)prevEndsAtMs else 0L
+   // Implausibly far: not this timer's end.
+   newEndsAtMs-nowMs>24*3600_000L->
+    if(sameTimer&&!prevPaused&&knownFuture)prevEndsAtMs else 0L
+   !sameTimer||prevPaused||!knownFuture->newEndsAtMs
+   kotlin.math.abs(newEndsAtMs-prevEndsAtMs)<2500L->prevEndsAtMs
+   // The core rule: snapshots never push a known end later,
+   // whichever notification they were re-parsed from.
+   !exact&&newEndsAtMs>prevEndsAtMs->prevEndsAtMs
+   // Exact ends may move the end either way for the same
+   // timer (extension, correction); validation above has
+   // already rejected past/absurd values.
+   else->newEndsAtMs}
+  return Result(ends,0L)}}
+
+/** Touch-gate geometry for the overlay window, in window
+ * pixels. The visual shell springs between presentation sizes
+ * while the window frame changes in one step, so a gate rect
+ * taken from the target preset alone disagrees with the shell
+ * on screen for the whole morph: taps on the still-large
+ * shell read as pad, and taps on transparent pad where the
+ * shell will grow read as island. The gate therefore unions
+ * the start and target rects for the morph duration, then
+ * settles to the target alone. Shell, detached bubble and
+ * privacy circle each get a rect; anything outside all three
+ * is pad. There is deliberately no empty-rect fallback: an
+ * unset gate means nothing is island yet, never that the
+ * whole window is. */
+object TouchGate{
+ data class RectPx(val left:Int,val top:Int,
+  val right:Int,val bottom:Int){
+  fun contains(x:Int,y:Int)=x in left until right&&
+   y in top until bottom
+  fun union(o:RectPx)=RectPx(minOf(left,o.left),
+   minOf(top,o.top),maxOf(right,o.right),
+   maxOf(bottom,o.bottom))
+  fun inflated(pad:Int)=RectPx(left-pad,top-pad,
+   right+pad,bottom+pad)}
+ data class Rects(val shell:RectPx,val bubble:RectPx?,
+  val privacy:RectPx?){
+  fun contains(x:Int,y:Int)=shell.contains(x,y)||
+   bubble?.contains(x,y)==true||privacy?.contains(x,y)==true
+  fun union(o:Rects)=Rects(shell.union(o.shell),
+   when{bubble==null->o.bubble;o.bubble==null->bubble
+    else->bubble.union(o.bubble)},
+   when{privacy==null->o.privacy;o.privacy==null->privacy
+    else->privacy.union(o.privacy)})}
+ /** Rects for one presentation inside a window [frameWidthPx]
+  * wide. The shell is centre-pinned horizontally at every
+  * size, and compact/idle/minimal shells are centre-pinned
+  * vertically on the pill-height band (a short idle shell
+  * sits on the lens centre, not on the band top); tall cards
+  * pin to the band top. The bubble sits on the band top at
+  * pill height, travelling out from the shell edge, so its
+  * rect spans from the shell edge to its settled slot. The
+  * privacy circle centre follows the same offset arithmetic
+  * as the renderer. All sizes are pre-converted pixels. */
+ fun rects(frameWidthPx:Int,shellWPx:Int,shellHPx:Int,
+  pillHPx:Int,topPx:Int,bubbleWPx:Int?,bubbleGapPx:Int,
+  bubbleHitPadPx:Int,privacyOutside:Boolean,
+  privacyCirclePx:Int,privacyOffsetPx:Int,
+  padPx:Int):Rects{
+  val centreX=frameWidthPx/2
+  val shellLeft=centreX-shellWPx/2
+  val shellTop=topPx+if(shellHPx<=pillHPx+4)
+   (pillHPx-shellHPx)/2 else 0
+  val shell=RectPx(shellLeft,shellTop,
+   shellLeft+shellWPx,shellTop+shellHPx).inflated(padPx)
+  val bubble=bubbleWPx?.let{bw->
+   val settledLeft=shellLeft+shellWPx+bubbleGapPx
+   // Travel span: from inside the shell edge (where the
+   // droplet buds) to the settled slot, hit pad included.
+   RectPx(shellLeft+shellWPx-bw/2,topPx,
+    settledLeft+bw,topPx+pillHPx).inflated(bubbleHitPadPx)}
+  val privacy=if(privacyOutside){
+   val cx=shellLeft+shellWPx+privacyOffsetPx
+   val cy=topPx+pillHPx/2
+   RectPx(cx-privacyCirclePx/2,cy-privacyCirclePx/2,
+    cx+privacyCirclePx/2,cy+privacyCirclePx/2)
+    .inflated(padPx)}else null
+  return Rects(shell,bubble,privacy)}}
+
 
 /** Pure window-frame arithmetic for the centre-anchored island.
  *
@@ -221,6 +386,9 @@ object IslandStore{
  fun setPrivacy(state:PrivacyState){privacy.value=state}
  fun setPrivacy(camera:Boolean,mic:Boolean,location:Boolean){
   privacy.value=PrivacyState(camera,mic,location)}
+ /** Live flashlight state; see [TorchInfo]. */
+ val torch=MutableStateFlow(TorchInfo())
+ fun setTorch(info:TorchInfo){torch.value=info}
  /** What the island shows right now (transient ?: primary activity ?: Idle). */
  val state=MutableStateFlow<IslandState>(IslandState.Idle)
  /** Second activity, shown as Apple's detached minimal bubble. */

@@ -235,11 +235,11 @@ class MainActivity:ComponentActivity(){
     if(!scrubbing&&!pagerState.isScrollInProgress&&
      pagerState.settledPage!=tab)
      pagerState.animateScrollToPage(tab,
-      animationSpec=spring(dampingRatio=0.88f,stiffness=260f))}
+      animationSpec=spring(dampingRatio=0.85f,stiffness=380f))}
    val grow by animateFloatAsState(if(scrubbing)1.10f else 1f,
-    spring(dampingRatio=0.70f,stiffness=240f),label="blobGrow")
+    spring(dampingRatio=0.65f,stiffness=350f),label="blobGrow")
    val squish by animateFloatAsState(if(pressed&&!scrubbing)0.96f else 1f,
-    spring(dampingRatio=0.66f,stiffness=340f),label="blobSquish")
+    spring(dampingRatio=0.60f,stiffness=500f),label="blobSquish")
    // One scroll state per page, kept across tab switches.
    val pageScrolls=remember{List(3){ScrollState(0)}}
    Box(Modifier.fillMaxSize().background(Ios.Bg)){
@@ -281,35 +281,30 @@ class MainActivity:ComponentActivity(){
      ScrollEdgeBlur(backdrop,top=false,
       Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(108.dp))
       {edgeIntensity(false)}
-     // Floating capsule tab bar, detached from every edge.
-     // Glass on: the page behind refracts through a strongly
-     // blurred, dark-tinted capsule with a lit rim, and the
-     // selection is a clear lens blob -- almost no fill, the
-     // refraction and rim carry it. Glass off: the same
-     // capsule and blob geometry in flat dark fills with a
-     // flat hairline. Either way the tint is deep enough that
-     // white unselected and blue selected icon+label stay
-     // readable over bright content scrolling underneath.
-     // The blob springs between tabs, stretching with its own
-     // velocity, squishing on press, growing while scrubbed,
-     // and can be dragged across the bar, snapping to the
+     // Floating liquid-glass tab bar: vibrancy + blur 8dp +
+     // lens 24/24 depthEffect, dark tint 0.34, gradient rim.
+     // Selection is one fluid clear glass blob that springs
+     // between tabs, stretching with its own velocity (jelly
+     // squash), squishing on press, growing while scrubbed --
+     // and it can be dragged across the bar, snapping to the
      // nearest tab on release, pages sliding with it.
      val barShape=RoundedCornerShape(32.dp)
-     val glassOn=liquidGlass&&android.os.Build.VERSION.SDK_INT>=33
      val density=androidx.compose.ui.platform.LocalDensity.current
-     val blurPx=with(density){14.dp.toPx()};val lensPx=with(density){20.dp.toPx()}
+     val blurPx=with(density){8.dp.toPx()};val lensPx=with(density){24.dp.toPx()}
      val blobLensPx=with(density){18.dp.toPx()}
-     val blobBlurPx=with(density){1.dp.toPx()}
+     val blobBlurPx=with(density){2.dp.toPx()}
      Box(Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
-      .padding(horizontal=18.dp,vertical=10.dp).fillMaxWidth().height(64.dp)
-      .then(if(glassOn)
+      .padding(horizontal=18.dp,vertical=10.dp).fillMaxWidth().height(62.dp)
+      .then(if(liquidGlass&&android.os.Build.VERSION.SDK_INT>=33)
        Modifier.drawBackdrop(backdrop=backdrop,shape={barShape},
         effects={vibrancy();blur(blurPx)
          lens(lensPx,lensPx,depthEffect=true)},
         highlight={Highlight.Default},shadow={Shadow.Default},
-        onDrawSurface={drawRect(Color(0xFF0B0B0D).copy(alpha=0.54f))})
+        onDrawSurface={drawRect(Color(0xFF121212).copy(alpha=0.34f))})
        else Modifier.clip(barShape).background(Color(0xF21C1C1E)))
-      .capsuleRim(barShape,32f,glassOn)
+      .border(0.5.dp,Brush.verticalGradient(listOf(
+       Color.White.copy(alpha=0.22f),Color.White.copy(alpha=0.06f),
+       Color.White.copy(alpha=0.14f))),barShape)
       .padding(5.dp)){
       BoxWithConstraints(Modifier.fillMaxSize()){
        val itemW=maxWidth/3
@@ -328,19 +323,18 @@ class MainActivity:ComponentActivity(){
          val v=kotlin.math.abs(pagerState.currentPageOffsetFraction)*2f
          scaleX=(1f+v*0.16f)*grow*squish
          scaleY=(1f-v*0.05f)*grow*squish}
-        .then(if(glassOn)
-         // Clear lens blob: near-zero fill and no highlight
-         // wash, so it never turns into an opaque white pill
-         // over bright content; refraction plus the rim
-         // below are the whole effect.
+        .then(if(liquidGlass&&android.os.Build.VERSION.SDK_INT>=33)
+         // Clear lens blob: almost no fill, the refraction
+         // and rim carry it, content stays readable through
+         // the selection as it travels.
          Modifier.drawBackdrop(backdrop=backdrop,shape={blobShape},
           effects={vibrancy();blur(blobBlurPx)
            lens(blobLensPx,blobLensPx,depthEffect=true)},
-          highlight={null},shadow={null},
-          onDrawSurface={drawRect(Color.White.copy(alpha=0.04f))})
+          highlight={Highlight.Default},shadow={Shadow.Default},
+          onDrawSurface={drawRect(Color.White.copy(alpha=0.07f))})
          else Modifier.clip(blobShape)
-          .background(Color(0xFF3A3A3C)))
-        .capsuleRim(blobShape,27f,glassOn))
+          .background(Color(0xFF3A3A3C))
+          .border(0.5.dp,Color.White.copy(alpha=0.10f),blobShape)))
        Row(Modifier.fillMaxSize(),
         verticalAlignment=Alignment.CenterVertically){
         val items=listOf(
@@ -350,18 +344,17 @@ class MainActivity:ComponentActivity(){
         items.forEach{(label,kind,i)->
          val sel=(dragIndex?:tab)==i
          val tint by animateColorAsState(
-          if(sel)Ios.Blue else Color.White,tween(340),label="tabTint")
-         val iconScale by animateFloatAsState(if(sel)1.08f else 1f,
-          spring(dampingRatio=0.70f,stiffness=260f),label="tabIcon")
+          if(sel)Ios.Blue else Ios.Secondary,tween(220),label="tabTint")
+         val iconScale by animateFloatAsState(if(sel)1.12f else 1f,
+          spring(dampingRatio=0.65f,stiffness=400f),label="tabIcon")
          Column(Modifier.weight(1f).fillMaxHeight(),
           horizontalAlignment=Alignment.CenterHorizontally,
           verticalArrangement=Arrangement.Center){
-          IosGlyph(kind,tint,Modifier.size(26.dp).graphicsLayer{
+          IosGlyph(kind,tint,Modifier.size(27.dp).graphicsLayer{
            scaleX=iconScale;scaleY=iconScale})
-          Spacer(Modifier.height(2.dp))
           Text(label,color=tint,fontFamily=Inter,fontSize=11.sp,
-           lineHeight=12.sp,letterSpacing=0.12.sp,maxLines=1,
-           fontWeight=if(sel)FontWeight.SemiBold else FontWeight.Medium)}}}
+           lineHeight=12.sp,letterSpacing=0.12.sp,
+           fontWeight=FontWeight.Medium)}}}
        // One gesture surface for the whole bar: tap selects,
        // drag scrubs the pager (blob follows by derivation),
        // release springs the pager onto the nearest tab.
@@ -388,7 +381,7 @@ class MainActivity:ComponentActivity(){
             scrubJob?.cancel()
             scrubJob=barScope.launch{
              pagerState.animateScrollToPage(target,
-              animationSpec=spring(dampingRatio=0.88f,stiffness=260f))}
+              animationSpec=spring(dampingRatio=0.85f,stiffness=380f))}
             break}
            val x=change.position.x
            if(!dragging&&kotlin.math.abs(x-startX)>viewConfiguration.touchSlop){
@@ -584,14 +577,23 @@ class MainActivity:ComponentActivity(){
   var query by remember{mutableStateOf("")}
   fun show(vararg keys:String)=query.isBlank()||
    keys.any{it.contains(query.trim(),ignoreCase=true)}
-  val showIsland=show("island","media","notification peeks","assistant blob")
+  val showIsland=show("island","media","notification peeks","assistant blob",
+   "flashlight","torch")
+  val showPreview=show("preview","customisation","customization","calibration",
+   "appearance","indicator","hairline","glass","status bar","size","camera")
+  val showCustomisation=show("customisation","customization","indicator",
+   "microphone","camera","location","bluetooth","wi-fi","wifi","airplane",
+   "do not disturb","battery","silent","hairline","status bar","size")
   val showAssistant=show("assistant","gemini","api key","default assistant")
   val showAppearance=show("appearance","idle size","fit camera",
    "dynamic island","liquid glass","backdrop blur","search")
   val showPermissions=show("permissions","overlay","notification access",
-   "microphone","install updates","battery","restart")
+   "microphone","install updates","battery","restart","accessibility",
+   "shade","lock screen")
   val showCalibration=show("calibration","camera","offset","size","shape","opens")
   var mode by remember{mutableStateOf(prefs.idleMode)}
+  var torch by remember{mutableStateOf(TorchState.on)}
+  LaunchedEffect(active){if(active)torch=TorchState.on}
   // Permission polling only while this page is the selected tab:
   // all three pages stay composed for the slide, so an ungated
   // ticker would recompose off-screen pages forever.
@@ -609,6 +611,7 @@ class MainActivity:ComponentActivity(){
   // re-runs this and rechecks once via the first tick.
   LaunchedEffect(active,allPerms){if(active&&!allPerms)while(true){
    permTick++;kotlinx.coroutines.delay(2000)}}
+  if(showPreview)PreviewIsland(prefs,torch)
   IosSearchField(query,{query=it})
   if(query.isBlank()){
    // Profile-style hero card, like the top of Settings.
@@ -634,7 +637,12 @@ class MainActivity:ComponentActivity(){
    IosToggleRow(IosIconKind.Bell,Ios.Red,"Notification Peeks",null,prefs.peeks){prefs.peeks=it}
    IosDivider()
    IosToggleRow(IosIconKind.Sparkle,Ios.Purple,"Assistant Blob",
-    "Replace the Gemini pill with the blob",prefs.assistant){prefs.assistant=it}}
+    "Replace the Gemini pill with the blob",prefs.assistant){prefs.assistant=it}
+   IosDivider()
+   IosRow(IosIconKind.Flashlight,Ios.Yellow,"Flashlight",
+    "Tap to switch the torch",value=if(torch)"On" else "Off",
+    valueColor=if(torch)Ios.Yellow else Ios.Secondary,chevron=true){
+    torch=DeviceActions.torch(this@MainActivity)}}
   if(showAssistant)AssistantCard(prefs,active)
   if(showAppearance)IosGroup(header="Appearance",
    footer=if(try{getSystemService(android.view.WindowManager::class.java)
@@ -656,6 +664,7 @@ class MainActivity:ComponentActivity(){
    IosDivider()
    IosToggleRow(IosIconKind.Waveform,Ios.Blue,"Real Backdrop Blur",
     "Blur behind Search where supported",prefs.glassBlur){prefs.glassBlur=it}}
+  if(showCustomisation)CustomisationCard(prefs)
   if(showPermissions)IosGroup(header="Permissions",
    footer=if(allPerms)
      "All set — the island starts automatically."
@@ -688,6 +697,15 @@ class MainActivity:ComponentActivity(){
     "Hides an activity while its own app is on screen.",usageOkS){
     try{startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))}
     catch(e:Exception){}}
+   IosDivider()
+   IosRow(IosIconKind.Accessibility,Ios.Teal,"Accessibility Overlay",
+    "Optional: lets the island stay above the shade and lock screen. "+
+     "Turn Isle on in Accessibility settings; without it, the island "+
+     "works as before.",chevron=true){
+    try{startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))}
+    catch(e:Exception){
+     try{startActivity(Intent(Settings.ACTION_SETTINGS))}
+     catch(e2:Exception){}}}
    IosDivider(inset=16.dp)
    // Real restart: ACTION_RESTART makes the service tear down and
    // rebuild the overlay (plain startService on the
@@ -708,7 +726,7 @@ class MainActivity:ComponentActivity(){
      catch(e:Exception){restartLabel="Restart Failed"}}}}
   if(showCalibration)CalibrationCard(prefs)
   if(query.isNotBlank()&&!showIsland&&!showAssistant&&!showAppearance&&
-   !showPermissions&&!showCalibration)
+   !showPermissions&&!showCalibration&&!showCustomisation&&!showPreview)
    IosGroup{
     IosRow(IosIconKind.Search,Ios.Gray,"No Results",
      "Nothing matches \u201C${query.trim()}\u201D")}
@@ -716,6 +734,179 @@ class MainActivity:ComponentActivity(){
    color=Ios.Secondary,fontSize=13.sp,lineHeight=18.sp,
    modifier=Modifier.padding(horizontal=16.dp))}
 
+ // Realtime live preview at the top of the Island page. It
+ // reads every setting straight from Prefs and recomposes on
+ // the Prefs change feed, so any control below -- calibration
+ // offsets and size, shape, idle mode, hairline width,
+ // indicator toggles and size, glass, status-bar mode -- is
+ // reflected the same frame it changes, with no animation
+ // between finger and preview. Self-contained mini pill,
+ // detached bubble and indicator chips; it deliberately does
+ // not reuse the overlay's internals.
+ @Composable private fun PreviewIsland(prefs:Prefs,torch:Boolean){
+  var tick by remember{mutableStateOf(0)}
+  DisposableEffect(prefs){val l=prefs.listen{tick++}
+   onDispose{prefs.unlisten(l)}}
+  val cut by CutoutStore.info.collectAsState()
+  if(tick<0)return // reading tick subscribes to the change feed
+  val calibKey=cut?.let{"_${it.displayId}_${it.rotation}"}?:""
+  val csx=prefs.calibScaleX(calibKey);val csy=prefs.calibScaleY(calibKey)
+  val (idleW,idleH)=IslandGeom.idleSizeDp(prefs.idleMode,
+   cut?.widthDp?:18f,cut?.heightDp?:18f,csx,csy,prefs.calibShape,false)
+  // Shown larger than life so small settings stay readable,
+  // but every dimension still moves in proportion.
+  val pillW=maxOf(idleW*1.5f,132f*csx).coerceAtMost(248f)
+  val pillH=maxOf(idleH*1.5f,34f*csy).coerceIn(18f,62f)
+  val offX=(prefs.calibX(calibKey)*0.5f).coerceIn(-44f,44f)
+  val offY=(prefs.calibY(calibKey)*0.5f).coerceIn(-16f,16f)
+  val glass=prefs.liquidGlass;val ind=prefs.indSize
+  val hair=prefs.hairline
+  val pillShape=RoundedCornerShape(
+   (if(prefs.calibShape=="circle")pillH/2f else pillH*0.34f).dp)
+  val rim=Brush.verticalGradient(listOf(
+   Color.White.copy(alpha=if(glass)0.75f else 0.60f),
+   Color.White.copy(alpha=0.16f),
+   Color.White.copy(alpha=if(glass)0.50f else 0.38f)))
+  val shellBg=if(glass)Brush.verticalGradient(listOf(
+    Color.Black.copy(alpha=0.52f),Color.Black.copy(alpha=0.72f),
+    Color.White.copy(alpha=0.10f)))
+   else Brush.verticalGradient(listOf(Color.Black,Color.Black))
+  val privacy=listOfNotNull(
+   if(prefs.indMic)IosIconKind.Mic to Ios.Orange else null,
+   if(prefs.indCamera)IosIconKind.Camera to Ios.Green else null,
+   if(prefs.indLocation)IosIconKind.Location to Ios.Blue else null)
+  val system=listOfNotNull(
+   if(prefs.indBluetooth)IosIconKind.Bluetooth to Ios.Blue else null,
+   if(prefs.indWifi)IosIconKind.Wifi to Ios.Teal else null,
+   if(prefs.indAirplane)IosIconKind.Plane to Ios.Orange else null,
+   if(prefs.indDnd)IosIconKind.Moon to Ios.Indigo else null,
+   if(prefs.indBattery)IosIconKind.Battery to Ios.Green else null,
+   if(prefs.indSilent)IosIconKind.Silent to Ios.Red else null,
+   if(torch)IosIconKind.Flashlight to Ios.Yellow else null)
+  val now=java.util.Calendar.getInstance()
+  val clock="${now.get(java.util.Calendar.HOUR).let{if(it==0)12 else it}}:"+
+   now.get(java.util.Calendar.MINUTE).toString().padStart(2,'0')
+  IosGroup(header="Live Preview",
+   footer="Every change below lands here instantly -- calibration, "+
+    "size, hairline, indicators and glass. The real island "+
+    "follows the same settings."){
+   Box(Modifier.padding(16.dp).fillMaxWidth().height(150.dp)
+    .clip(RoundedCornerShape(20.dp))
+    .background(Brush.linearGradient(listOf(
+     Color(0xFF1B2A4A),Color(0xFF3A1C4D),Color(0xFF5A2A1A))))){
+    if(prefs.glassBlur)Box(Modifier.fillMaxSize().background(
+     Brush.radialGradient(listOf(
+      Color.White.copy(alpha=0.14f),Color.Transparent))))
+    if(prefs.statusBar)Row(Modifier.align(Alignment.TopCenter)
+     .fillMaxWidth().padding(horizontal=18.dp,vertical=10.dp),
+     horizontalArrangement=Arrangement.SpaceBetween,
+     verticalAlignment=Alignment.CenterVertically){
+     Text(clock,color=Color.White,fontFamily=Inter,fontSize=15.sp,
+      fontWeight=FontWeight.SemiBold)
+     Row(horizontalArrangement=Arrangement.spacedBy(7.dp),
+      verticalAlignment=Alignment.CenterVertically){
+      system.forEach{(kind,tint)->
+       IosGlyph(kind,tint,Modifier.size((15f*ind).dp))}}}
+    Row(Modifier.align(Alignment.Center)
+     .offset(x=offX.dp,y=offY.dp)
+     .graphicsLayer{alpha=if(prefs.enabled)1f else 0.35f},
+     horizontalArrangement=Arrangement.spacedBy(8.dp),
+     verticalAlignment=Alignment.CenterVertically){
+     if(prefs.opening=="left")PreviewBubble(pillH,shellBg,rim,hair)
+     Box(Modifier.width(pillW.dp).height(pillH.dp).clip(pillShape)
+      .background(shellBg).border(hair.dp,rim,pillShape)
+      .padding(horizontal=12.dp),contentAlignment=Alignment.Center){
+      Row(Modifier.fillMaxWidth(),
+       horizontalArrangement=Arrangement.SpaceBetween,
+       verticalAlignment=Alignment.CenterVertically){
+       Box(Modifier.size(minOf(pillH*0.42f,18f).dp).clip(CircleShape)
+        .background(Color(0xFF1A1A22))
+        .border(0.5.dp,Color.White.copy(alpha=0.25f),CircleShape))
+       Row(horizontalArrangement=Arrangement.spacedBy(3.dp),
+        verticalAlignment=Alignment.CenterVertically){
+        listOf(0.45f,0.85f,0.6f,1f).forEach{f->
+         Box(Modifier.width(3.5.dp).height((pillH*0.42f*f).dp)
+          .clip(RoundedCornerShape(2.dp))
+          .background(Ios.Orange))}}
+       Row(horizontalArrangement=Arrangement.spacedBy(5.dp),
+        verticalAlignment=Alignment.CenterVertically){
+        privacy.forEach{(kind,tint)->
+         IosGlyph(kind,tint,Modifier.size((15f*ind).dp))}}}}
+     if(prefs.opening!="left")PreviewBubble(pillH,shellBg,rim,hair)}
+    if(!prefs.statusBar)Row(Modifier.align(Alignment.BottomCenter)
+     .padding(bottom=12.dp)
+     .graphicsLayer{alpha=if(prefs.enabled)1f else 0.35f},
+     horizontalArrangement=Arrangement.spacedBy(6.dp),
+     verticalAlignment=Alignment.CenterVertically){
+     if(system.isEmpty())Text("No system indicators",
+      color=Color.White.copy(alpha=0.55f),fontFamily=Inter,
+      fontSize=12.sp)
+     else system.forEach{(kind,tint)->
+      Box(Modifier.size((26f*ind).dp).clip(CircleShape)
+       .background(Color.Black.copy(alpha=0.55f))
+       .border(hair.dp,rim,CircleShape),
+       contentAlignment=Alignment.Center){
+       IosGlyph(kind,tint,Modifier.size((15f*ind).dp))}}}
+    if(!prefs.enabled)Text("Island off",
+     color=Color.White.copy(alpha=0.7f),fontFamily=Inter,
+     fontSize=12.sp,modifier=Modifier.align(Alignment.BottomCenter)
+      .padding(bottom=if(prefs.statusBar)12.dp else 44.dp))}}}
+
+ @Composable private fun PreviewBubble(pillH:Float,shellBg:Brush,
+  rim:Brush,hair:Float){
+  Box(Modifier.size(pillH.dp).clip(CircleShape)
+   .background(shellBg).border(hair.dp,rim,CircleShape),
+   contentAlignment=Alignment.Center){
+   IosGlyph(IosIconKind.Clock,Ios.Orange,
+    Modifier.size((pillH*0.52f).dp))}}
+
+ @Composable private fun CustomisationCard(prefs:Prefs){
+  var indSize by remember{mutableStateOf(prefs.indSize)}
+  var hairline by remember{mutableStateOf(prefs.hairline)}
+  IosGroup(header="Customisation",
+   footer="Indicators only appear while that thing is active. "+
+    "Off hides it everywhere in the island, preview included."){
+   IosToggleRow(IosIconKind.Mic,Ios.Orange,"Microphone",
+    "Shown while the microphone is in use",prefs.indMic){prefs.indMic=it}
+   IosDivider()
+   IosToggleRow(IosIconKind.Camera,Ios.Green,"Camera",
+    "Shown while a camera is in use",prefs.indCamera){prefs.indCamera=it}
+   IosDivider()
+   IosToggleRow(IosIconKind.Location,Ios.Blue,"Location",
+    "Shown while location is in use",prefs.indLocation){prefs.indLocation=it}
+   IosDivider()
+   IosToggleRow(IosIconKind.Bluetooth,Ios.Blue,"Bluetooth",
+    "Bluetooth state in the island",prefs.indBluetooth){prefs.indBluetooth=it}
+   IosDivider()
+   IosToggleRow(IosIconKind.Wifi,Ios.Teal,"Wi-Fi",
+    "Wi-Fi state in the island",prefs.indWifi){prefs.indWifi=it}
+   IosDivider()
+   IosToggleRow(IosIconKind.Plane,Ios.Orange,"Airplane Mode",
+    "Shown while it is on",prefs.indAirplane){prefs.indAirplane=it}
+   IosDivider()
+   IosToggleRow(IosIconKind.Moon,Ios.Indigo,"Do Not Disturb",
+    "Shown while it is on",prefs.indDnd){prefs.indDnd=it}
+   IosDivider()
+   IosToggleRow(IosIconKind.Battery,Ios.Green,"Battery",
+    "Battery level and charging",prefs.indBattery){prefs.indBattery=it}
+   IosDivider()
+   IosToggleRow(IosIconKind.Silent,Ios.Red,"Silent Mode",
+    "Shown while the phone is silenced",prefs.indSilent){prefs.indSilent=it}
+   IosDivider(inset=16.dp)
+   Column(Modifier.padding(16.dp),
+    verticalArrangement=Arrangement.spacedBy(14.dp)){
+    CalibSlider("Indicator Size",
+     "${kotlin.math.round(indSize*100)}%",indSize,0.6f..1.4f){
+     indSize=it.coerceIn(0.6f,1.4f);prefs.indSize=indSize}
+    CalibSlider("Hairline Width",
+     "%.2fdp".format(hairline),hairline,0.5f..2.0f){
+     hairline=it.coerceIn(0.5f,2.0f);prefs.hairline=hairline}}
+   IosDivider(inset=16.dp)
+   IosToggleRow(IosIconKind.StatusBar,Ios.Indigo,"Status Bar Replacement",
+    "Time and system indicators move around the island. The "+
+     "system bar can still appear in some apps and the shade -- "+
+     "the system does not let Isle hide it everywhere.",
+    prefs.statusBar){prefs.statusBar=it}}}
 
  @Composable private fun AssistantCard(prefs:Prefs,active:Boolean){
   var key by remember{mutableStateOf(prefs.geminiKey)}

@@ -11,7 +11,7 @@ concurrency:
 jobs:
   screenshots:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -68,7 +68,57 @@ jobs:
           # Real script file: the runner executes inline script line-by-line
           # in separate shells, so retries/functions/multi-line constructs
           # cannot live here (see .github/scripts/screenshots.sh).
-          script: bash .github/scripts/screenshots.sh
+          # After the 23 stills, a frame sequence in the same emulator
+          # session: compact -> expanded -> compact, six timed screencaps
+          # each way starting the moment the state flips, so mid-morph
+          # frames land in the artifact next to the settled end states.
+          # The folded scalar below is ONE line to the runner, so the
+          # functions and loops inside the inner shell are safe. Every
+          # adb call is timeout-bounded and every frame is size-checked.
+          # Distinctness: each sequence (settled start, six frames,
+          # settled end) must contain at least three distinct images and
+          # the two settled ends must differ, so a state flip that
+          # silently did nothing fails instead of shipping duplicates;
+          # the mid-morph distinct count is reported either way.
+          script: >-
+            bash .github/scripts/screenshots.sh &&
+            bash -euo pipefail -c '
+            PKG=com.gentastic.isle;
+            mkdir -p screenshots;
+            start_demo() { timeout 30 adb shell am start -n "$PKG/.MainActivity"
+            --activity-clear-top --activity-single-top --ei tab 0
+            --es demo media "$@"; };
+            frame() { timeout 30 adb shell screencap -p "/sdcard/$1.png";
+            timeout 30 adb pull "/sdcard/$1.png" "screenshots/$1.png";
+            sz=$(stat -c%s "screenshots/$1.png");
+            echo "$1.png $sz bytes"; test "$sz" -gt 20000; };
+            timeout 60 adb wait-for-device;
+            start_demo; sleep 4; frame 24-frame-compact-settled;
+            start_demo --ez expanded true;
+            for i in 1 2 3 4 5 6; do frame "25-frame-expand-$i"; sleep 0.05; done;
+            sleep 2; frame 26-frame-expanded-settled;
+            start_demo;
+            for i in 1 2 3 4 5 6; do frame "27-frame-collapse-$i"; sleep 0.05; done;
+            sleep 2; frame 28-frame-compact-again;
+            uniq() { md5sum "$@" | cut -d" " -f1 | sort -u | wc -l | tr -d " "; };
+            expand_uniq=$(uniq screenshots/24-frame-compact-settled.png
+            screenshots/25-frame-expand-*.png
+            screenshots/26-frame-expanded-settled.png);
+            collapse_uniq=$(uniq screenshots/26-frame-expanded-settled.png
+            screenshots/27-frame-collapse-*.png
+            screenshots/28-frame-compact-again.png);
+            expand_mid=$(uniq screenshots/25-frame-expand-*.png);
+            collapse_mid=$(uniq screenshots/27-frame-collapse-*.png);
+            echo "expand sequence distinct: $expand_uniq (mid-morph $expand_mid)";
+            echo "collapse sequence distinct: $collapse_uniq (mid-morph $collapse_mid)";
+            test "$expand_uniq" -ge 3;
+            test "$collapse_uniq" -ge 3;
+            a=$(md5sum screenshots/24-frame-compact-settled.png | cut -d" " -f1);
+            b=$(md5sum screenshots/26-frame-expanded-settled.png | cut -d" " -f1);
+            c=$(md5sum screenshots/28-frame-compact-again.png | cut -d" " -f1);
+            test "$a" != "$b"; test "$b" != "$c";
+            echo "Frame sequences captured and distinct."'
+        timeout-minutes: 30
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -145,7 +145,42 @@ fun IsleWordmark(fontSize: TextUnit, color: Color = Ios.Label,
 enum class IosIconKind {
     Island, Music, Bell, Sparkle, Download, Drop, Layers, Mic, Phone,
     Install, Battery, Camera, Check, Heart, Gear, Refresh, Globe,
-    Waveform, Info, Expand, Shield, Clock, Play, Pause, Next, Prev, Close, Search, Chai
+    Waveform, Info, Expand, Shield, Clock, Play, Pause, Next, Prev, Close, Search, Chai,
+    Location, Bluetooth, Wifi, Plane, Moon, Silent, Flashlight,
+    Accessibility, StatusBar
+}
+
+/**
+ * The one heart shape used everywhere (tab bar, support card,
+ * anywhere else): standard heart proportions, about 1.09:1
+ * width to height -- not widened, not narrow. The outline is
+ * a 24-unit heart grid (x 2..22, y 3..21.35, so 20 wide by
+ * 18.35 tall) mapped with ONE uniform scale derived from the
+ * smaller side and centred, so the ratio holds at every size
+ * and in any box. Drawn width is 0.88 of the smaller side,
+ * height 0.81 of it.
+ */
+fun heartPath(w: Float, h: Float): Path {
+    val s = minOf(w, h)
+    fun hx(x: Float) = w / 2f + (x - 12f) * s * 0.044f
+    fun hy(y: Float) = h / 2f + (y - 12.175f) * s * 0.044f
+    return Path().apply {
+        moveTo(hx(12f), hy(21.35f))
+        lineTo(hx(10.55f), hy(20.03f))
+        cubicTo(hx(5.4f), hy(15.36f), hx(2f), hy(12.28f),
+            hx(2f), hy(8.5f))
+        cubicTo(hx(2f), hy(5.42f), hx(4.42f), hy(3f),
+            hx(7.5f), hy(3f))
+        cubicTo(hx(9.24f), hy(3f), hx(10.91f), hy(3.81f),
+            hx(12f), hy(5.09f))
+        cubicTo(hx(13.09f), hy(3.81f), hx(14.76f), hy(3f),
+            hx(16.5f), hy(3f))
+        cubicTo(hx(19.58f), hy(3f), hx(22f), hy(5.42f),
+            hx(22f), hy(8.5f))
+        cubicTo(hx(22f), hy(12.28f), hx(18.6f), hy(15.36f),
+            hx(13.45f), hy(20.03f))
+        close()
+    }
 }
 
 /** SF-symbol-style line glyph, drawn on canvas (no emoji, no font). */
@@ -321,35 +356,7 @@ fun IosGlyph(kind: IosIconKind, color: Color, modifier: Modifier = Modifier) {
             IosIconKind.Check -> {
                 line(0.20f, 0.54f, 0.42f, 0.76f); line(0.42f, 0.76f, 0.82f, 0.26f)
             }
-            IosIconKind.Heart -> {
-                // Standard heart silhouette, widened: the drawn
-                // shape is 0.94 of the smaller side across and
-                // 0.76 tall (about 1.24:1), centred on that side
-                // so the proportions hold at every size and in
-                // any box, nav and support alike. Coordinates
-                // are a 24-unit heart grid mapped with separate
-                // x/y scales to land on those exact extents.
-                fun hx(x: Float) = w / 2f + (x - 12f) * s * 0.047f
-                fun hy(y: Float) = h / 2f + (y - 12.175f) * s * 0.0414f
-                val path = Path().apply {
-                    moveTo(hx(12f), hy(21.35f))
-                    lineTo(hx(10.55f), hy(20.03f))
-                    cubicTo(hx(5.4f), hy(15.36f), hx(2f), hy(12.28f),
-                        hx(2f), hy(8.5f))
-                    cubicTo(hx(2f), hy(5.42f), hx(4.42f), hy(3f),
-                        hx(7.5f), hy(3f))
-                    cubicTo(hx(9.24f), hy(3f), hx(10.91f), hy(3.81f),
-                        hx(12f), hy(5.09f))
-                    cubicTo(hx(13.09f), hy(3.81f), hx(14.76f), hy(3f),
-                        hx(16.5f), hy(3f))
-                    cubicTo(hx(19.58f), hy(3f), hx(22f), hy(5.42f),
-                        hx(22f), hy(8.5f))
-                    cubicTo(hx(22f), hy(12.28f), hx(18.6f), hy(15.36f),
-                        hx(13.45f), hy(20.03f))
-                    close()
-                }
-                drawPath(path, color)
-            }
+            IosIconKind.Heart -> drawPath(heartPath(w, h), color)
             IosIconKind.Gear -> {
                 circle(0.50f, 0.50f, 0.16f)
                 for (i in 0 until 8) {
@@ -466,6 +473,128 @@ fun IosGlyph(kind: IosIconKind, color: Color, modifier: Modifier = Modifier) {
                     Size(w * 0.30f, h * 0.30f), style = stroke)
                 line(0.14f, 0.94f, 0.72f, 0.94f)
                 line(0.34f, 0.30f, 0.34f, 0.16f); line(0.52f, 0.30f, 0.52f, 0.16f)
+            }
+            IosIconKind.Location -> {
+                // Map pin: round head tapering to a point, dot centre.
+                val pin = Path().apply {
+                    moveTo(w * 0.50f, h * 0.94f)
+                    cubicTo(w * 0.50f, h * 0.94f, w * 0.16f, h * 0.62f,
+                        w * 0.16f, h * 0.38f)
+                    cubicTo(w * 0.16f, h * 0.18f, w * 0.31f, h * 0.06f,
+                        w * 0.50f, h * 0.06f)
+                    cubicTo(w * 0.69f, h * 0.06f, w * 0.84f, h * 0.18f,
+                        w * 0.84f, h * 0.38f)
+                    cubicTo(w * 0.84f, h * 0.62f, w * 0.50f, h * 0.94f,
+                        w * 0.50f, h * 0.94f)
+                    close()
+                }
+                drawPath(pin, color, style = stroke)
+                circle(0.50f, 0.38f, 0.11f, fill = true)
+            }
+            IosIconKind.Bluetooth -> {
+                // The bind-rune: stem with two triangles.
+                line(0.38f, 0.14f, 0.62f, 0.34f)
+                line(0.62f, 0.34f, 0.38f, 0.54f)
+                line(0.38f, 0.54f, 0.62f, 0.74f)
+                line(0.62f, 0.74f, 0.38f, 0.94f)
+                line(0.38f, 0.14f, 0.38f, 0.94f)
+                line(0.24f, 0.28f, 0.38f, 0.40f)
+                line(0.24f, 0.80f, 0.38f, 0.68f)
+            }
+            IosIconKind.Wifi -> {
+                // Three arcs over a dot.
+                listOf(0.72f, 0.50f, 0.28f).forEach { d ->
+                    drawArc(color, 225f, 90f, false,
+                        p(0.50f - d / 2f, 0.78f - d / 2f),
+                        Size(w * d, h * d), style = stroke)
+                }
+                circle(0.50f, 0.80f, 0.06f, fill = true)
+            }
+            IosIconKind.Plane -> {
+                // Filled plane silhouette, nose up.
+                val plane = Path().apply {
+                    moveTo(w * 0.50f, h * 0.06f)
+                    cubicTo(w * 0.56f, h * 0.06f, w * 0.58f, h * 0.16f,
+                        w * 0.58f, h * 0.30f)
+                    lineTo(w * 0.90f, h * 0.52f); lineTo(w * 0.90f, h * 0.66f)
+                    lineTo(w * 0.58f, h * 0.56f); lineTo(w * 0.58f, h * 0.76f)
+                    lineTo(w * 0.72f, h * 0.86f); lineTo(w * 0.72f, h * 0.94f)
+                    lineTo(w * 0.50f, h * 0.88f); lineTo(w * 0.28f, h * 0.94f)
+                    lineTo(w * 0.28f, h * 0.86f); lineTo(w * 0.42f, h * 0.76f)
+                    lineTo(w * 0.42f, h * 0.56f); lineTo(w * 0.10f, h * 0.66f)
+                    lineTo(w * 0.10f, h * 0.52f); lineTo(w * 0.42f, h * 0.30f)
+                    cubicTo(w * 0.42f, h * 0.16f, w * 0.44f, h * 0.06f,
+                        w * 0.50f, h * 0.06f)
+                    close()
+                }
+                drawPath(plane, color)
+            }
+            IosIconKind.Moon -> {
+                // Crescent: outer arc, inner arc back.
+                val moon = Path().apply {
+                    moveTo(w * 0.78f, h * 0.66f)
+                    cubicTo(w * 0.70f, h * 0.84f, w * 0.54f, h * 0.94f,
+                        w * 0.38f, h * 0.90f)
+                    cubicTo(w * 0.18f, h * 0.84f, w * 0.08f, h * 0.64f,
+                        w * 0.12f, h * 0.44f)
+                    cubicTo(w * 0.16f, h * 0.24f, w * 0.34f, h * 0.10f,
+                        w * 0.54f, h * 0.08f)
+                    cubicTo(w * 0.40f, h * 0.20f, w * 0.34f, h * 0.36f,
+                        w * 0.38f, h * 0.52f)
+                    cubicTo(w * 0.43f, h * 0.68f, w * 0.60f, h * 0.72f,
+                        w * 0.78f, h * 0.66f)
+                    close()
+                }
+                drawPath(moon, color)
+            }
+            IosIconKind.Silent -> {
+                // Bell outline with a slash through it.
+                val bell = Path().apply {
+                    moveTo(w * 0.50f, h * 0.16f)
+                    cubicTo(w * 0.66f, h * 0.16f, w * 0.72f, h * 0.30f,
+                        w * 0.72f, h * 0.46f)
+                    lineTo(w * 0.78f, h * 0.68f); lineTo(w * 0.22f, h * 0.68f)
+                    lineTo(w * 0.28f, h * 0.46f)
+                    cubicTo(w * 0.28f, h * 0.30f, w * 0.34f, h * 0.16f,
+                        w * 0.50f, h * 0.16f)
+                    close()
+                }
+                drawPath(bell, color, style = stroke)
+                circle(0.50f, 0.82f, 0.06f, fill = true)
+                line(0.16f, 0.14f, 0.84f, 0.86f)
+            }
+            IosIconKind.Flashlight -> {
+                // Torch: flared head, straight body, short rays.
+                val torch = Path().apply {
+                    moveTo(w * 0.34f, h * 0.30f); lineTo(w * 0.66f, h * 0.30f)
+                    lineTo(w * 0.60f, h * 0.48f); lineTo(w * 0.60f, h * 0.92f)
+                    lineTo(w * 0.40f, h * 0.92f); lineTo(w * 0.40f, h * 0.48f)
+                    close()
+                }
+                drawPath(torch, color, style = stroke)
+                line(0.50f, 0.08f, 0.50f, 0.20f)
+                line(0.22f, 0.14f, 0.30f, 0.24f)
+                line(0.78f, 0.14f, 0.70f, 0.24f)
+                line(0.40f, 0.62f, 0.60f, 0.62f)
+            }
+            IosIconKind.Accessibility -> {
+                // Figure with outstretched arms.
+                circle(0.50f, 0.16f, 0.09f, fill = true)
+                line(0.14f, 0.34f, 0.86f, 0.34f)
+                line(0.50f, 0.34f, 0.50f, 0.62f)
+                line(0.50f, 0.62f, 0.30f, 0.92f)
+                line(0.50f, 0.62f, 0.70f, 0.92f)
+            }
+            IosIconKind.StatusBar -> {
+                // Top strip with a centred pill and side dots.
+                drawRoundRect(color, p(0.06f, 0.24f),
+                    Size(w * 0.88f, h * 0.52f),
+                    CornerRadius(s * 0.12f, s * 0.12f), style = stroke)
+                drawRoundRect(color, p(0.36f, 0.42f),
+                    Size(w * 0.28f, h * 0.16f),
+                    CornerRadius(s * 0.08f, s * 0.08f))
+                circle(0.18f, 0.50f, 0.045f, fill = true)
+                circle(0.82f, 0.50f, 0.045f, fill = true)
             }
         }
     }

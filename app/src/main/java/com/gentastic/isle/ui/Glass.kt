@@ -187,6 +187,7 @@ fun Modifier.liquidGlass(
     // and never recomposes the caller per frame.
     radiusProvider: (() -> Float)? = null,
     pressProvider: (() -> Float)? = null,
+    hairlineDp: Float = 0.75f,
 ): Modifier {
     val strength = intensity.coerceIn(0f, 2f)
     if (Build.VERSION.SDK_INT < 33) {
@@ -203,7 +204,8 @@ fun Modifier.liquidGlass(
                 shape,
             )
             .border(
-                (1f * strength.coerceIn(0.5f, 1.5f)).dp,
+                (hairlineDp.coerceIn(0.5f, 2.0f) *
+                    strength.coerceIn(0.5f, 1.5f)).dp,
                 Brush.verticalGradient(
                     listOf(
                         Color.White.copy(alpha = a),
@@ -303,6 +305,7 @@ fun rememberGlassTime(): () -> Float = { 0f }
 fun GlassCard(
     modifier: Modifier = Modifier,
     corner: Dp = 28.dp,
+    hairlineDp: Float = 0.75f,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val shape = RoundedCornerShape(corner)
@@ -328,7 +331,7 @@ fun GlassCard(
             )
             .liquidGlass(time = time, radiusDp = corner.value, intensity = 1.0f, shape = shape)
             .border(
-                1.dp,
+                hairlineDp.coerceIn(0.5f, 2.0f).dp,
                 Brush.verticalGradient(
                     listOf(
                         Color.White.copy(alpha = 0.55f),
@@ -501,6 +504,7 @@ fun Modifier.capsuleRim(
     shape: RoundedCornerShape,
     radiusDp: Float,
     glass: Boolean,
+    hairlineDp: Float = 0.75f,
 ): Modifier {
     val rim = Brush.verticalGradient(
         listOf(
@@ -513,5 +517,6 @@ fun Modifier.capsuleRim(
     val base = if (glass) liquidGlass(time = time,
         radiusDp = radiusDp, intensity = 0.9f, shape = shape)
     else this
-    return base.border(if (glass) 0.75.dp else 0.5.dp, rim, shape)
+    return base.border(
+        hairlineDp.coerceIn(0.5f, 2.0f).dp, rim, shape)
 }

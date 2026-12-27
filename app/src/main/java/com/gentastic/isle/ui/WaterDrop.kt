@@ -62,7 +62,12 @@ fun WaterDrop(
     LaunchedEffect(state.javaClass) {
         if (last != state.javaClass) {
             last = state.javaClass
-            morph.snapTo(0f)
+            // Interruptible: a class change mid-morph resumes
+            // from mirrored progress, never snaps back to the
+            // fully stretched first frame.
+            morph.snapTo(
+                if (morph.value >= 0.99f) 0f
+                else (1f - morph.value).coerceIn(0f, 1f))
             // Under-damped on purpose: the overshoot past 1f is what
             // flips the stretch into a gel bulge before settling.
             morph.animateTo(1f, spring(dampingRatio = 0.52f, stiffness = 240f))
@@ -178,10 +183,19 @@ internal fun DropletNeck(
     topDp: Float,
     gapDp: Float,
     wiggle: Animatable<Float, AnimationVector1D>,
+    hairlineDp: Float = 0.75f,
+    // Presence dissolve alpha from IslandPill: the neck fades
+    // with the shell/bubble it joins instead of staying an
+    // opaque black streak between two melted bodies. Read
+    // only after the frac gate, so a settled island (bubble
+    // or not) still never redraws this.
+    presenceAlpha: State<Float>? = null,
 ) {
     Canvas(Modifier.fillMaxSize()) {
         val f = frac.value
         if (f <= 0.015f || f >= DROPLET_DETACH) return@Canvas
+        val pAlpha = presenceAlpha?.value ?: 1f
+        if (pAlpha <= 0.01f) return@Canvas
         val fc = f.coerceIn(0f, 1f)
         val wigglePx = wiggle.value.dp.toPx()
         val shellRight = size.width / 2f + shellWidth.value.toPx() / 2f + wigglePx
@@ -198,7 +212,7 @@ internal fun DropletNeck(
         val scaleY = dropletScaleY(f)
         val visualLeft = dropletBubbleLeftPx(shellRight, bubbleWPx, gapDp.dp.toPx(), f) +
             bubbleWPx * (1f - dropletScaleX(f)) / 2f
-        val rB = pillHPx / 2f * scaleY
+        val rB = min(bubbleWPx, pillHPx) / 2f * scaleY
         val bCx = visualLeft + rB
         // Neck half-height: full cap when merged, pinching to a
         // point at detach. The exponent keeps it fleshy early and
@@ -229,9 +243,9 @@ internal fun DropletNeck(
         // mid-split without a seam across either body.
         val shadowDy = 2.5f * density
         withTransform({ translate(0f, shadowDy) }) {
-            drawPath(path, Color.Black.copy(alpha = 0.16f))
+            drawPath(path, Color.Black.copy(alpha = 0.16f * pAlpha))
         }
-        drawPath(path, Color.Black)
+        drawPath(path, Color.Black.copy(alpha = pAlpha))
         val hairline = Path().apply {
             moveTo(xA, cy - neckHalf)
             quadraticBezierTo(midX, cy - neckHalf * waist, xB, cy - halfB)
@@ -239,12 +253,12 @@ internal fun DropletNeck(
             quadraticBezierTo(midX, cy + neckHalf * waist, xA, cy + neckHalf)
         }
         drawPath(
-            hairline, Color.White.copy(alpha = 0.13f),
-            style = Stroke(width = max(1f, 0.5f * density)),
+            hairline, Color.White.copy(alpha = 0.15f * pAlpha),
+            style = Stroke(width = max(1f, hairlineDp * density)),
         )
         // Round the roots into both bodies so no corner shows
         // where the bridge meets either cap.
-        drawCircle(Color.Black, neckHalf, Offset(xA, cy))
-        drawCircle(Color.Black, halfB, Offset(xB, cy))
+        drawCircle(Color.Black.copy(alpha = pAlpha), neckHalf, Offset(xA, cy))
+        drawCircle(Color.Black.copy(alpha = pAlpha), halfB, Offset(xB, cy))
     }
 }

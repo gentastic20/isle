@@ -42,6 +42,31 @@ class Prefs(c:Context){private val p=c.getSharedPreferences("isle",0)
  var idleMode get()=p.getString("idleMode","camera")?:"camera"; set(v)=p.edit().putString("idleMode",v).apply()
  var glassBlur get()=p.getBoolean("glassBlur",true); set(v)=p.edit().putBoolean("glassBlur",v).apply()
  var liquidGlass get()=p.getBoolean("liquidGlass",true); set(v)=p.edit().putBoolean("liquidGlass",v).apply()
+ // Indicator customisation: one switch per indicator the
+ // island can show (privacy first, then system state). All
+ // default on; off hides that indicator everywhere. The
+ // overlay reads these through listen() like calibration,
+ // so a toggle lands on the island immediately.
+ var indMic get()=p.getBoolean("indMic",true); set(v)=p.edit().putBoolean("indMic",v).apply()
+ var indCamera get()=p.getBoolean("indCamera",true); set(v)=p.edit().putBoolean("indCamera",v).apply()
+ var indLocation get()=p.getBoolean("indLocation",true); set(v)=p.edit().putBoolean("indLocation",v).apply()
+ var indBluetooth get()=p.getBoolean("indBluetooth",true); set(v)=p.edit().putBoolean("indBluetooth",v).apply()
+ var indWifi get()=p.getBoolean("indWifi",true); set(v)=p.edit().putBoolean("indWifi",v).apply()
+ var indAirplane get()=p.getBoolean("indAirplane",true); set(v)=p.edit().putBoolean("indAirplane",v).apply()
+ var indDnd get()=p.getBoolean("indDnd",true); set(v)=p.edit().putBoolean("indDnd",v).apply()
+ var indBattery get()=p.getBoolean("indBattery",true); set(v)=p.edit().putBoolean("indBattery",v).apply()
+ var indSilent get()=p.getBoolean("indSilent",true); set(v)=p.edit().putBoolean("indSilent",v).apply()
+ // Status-bar replacement: time and system indicators move
+ // around the island. Default off -- it changes what the top
+ // of every screen looks like, so it is opt-in only.
+ var statusBar get()=p.getBoolean("statusBar",false); set(v)=p.edit().putBoolean("statusBar",v).apply()
+ // Indicator scale and shell hairline width, clamped on read
+ // and write like the calibration scales so a stored value
+ // can never sit outside the slider range.
+ var indSize get()=p.getFloat("indSize",0.85f).coerceIn(0.6f,1.4f)
+  set(v)=p.edit().putFloat("indSize",v.coerceIn(0.6f,1.4f)).apply()
+ var hairline get()=p.getFloat("hairline",0.75f).coerceIn(0.5f,2.0f)
+  set(v)=p.edit().putFloat("hairline",v.coerceIn(0.5f,2.0f)).apply()
  var onboarded get()=p.getBoolean("onboarded",false); set(v)=p.edit().putBoolean("onboarded",v).apply()
  var geminiKey get()=p.getString("geminiKey","")?:""; set(v)=p.edit().putString("geminiKey",v).apply()
  var autoUpdate get()=p.getBoolean("autoUpdate",true); set(v)=p.edit().putBoolean("autoUpdate",v).apply()

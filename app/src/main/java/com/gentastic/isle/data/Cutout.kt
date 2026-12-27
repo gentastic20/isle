@@ -32,17 +32,24 @@ object IslandGeom{
  // Touch pad is deliberately SMALL: the overlay window is the
  // hit area, so every pad dp is a transparent strip that eats
  // status-bar/app taps and shade pulls beside the island
- // (Gen: island taps only, collapsed pass-through). 10dp side /
- // 12dp bottom still tolerates finger roll on the shell edge;
- // anything beyond the window falls through to the app below
- // (FLAG_NOT_TOUCH_MODAL while collapsed). TOUCH_TOP stays 22:
- // that strip sits mostly above the screen edge (window y is
- // negative), so it blocks nothing and gives morph overshoot
- // room. IslandService additionally gates pad touches inside
- // the window, and makes the idle window not-touchable at all.
- const val TOUCH_PAD_X_DP=10f
+ // (Gen: island taps only, collapsed pass-through). The pad
+ // inside the window cannot pass touches through -- only
+ // touches beyond the window fall to the app below
+ // (FLAG_NOT_TOUCH_MODAL while collapsed) -- so the window
+ // hugs the shell: 6dp side / 6dp bottom tolerates finger
+ // roll on the shell edge and no more. The window stays
+ // symmetric around the shell centre because the renderer
+ // centre-anchors the shell in the window; an asymmetric
+ // window would need the renderer to know the offset, so the
+ // mirrored left room beside a bubble/privacy circle is the
+ // accepted cost, minimised by these pads. TOUCH_TOP stays
+ // 22: that strip sits mostly above the screen edge (window
+ // y is negative), so it blocks nothing and gives morph
+ // overshoot room. IslandService additionally gates pad
+ // touches inside the window by shell/bubble/privacy rect.
+ const val TOUCH_PAD_X_DP=6f
  const val TOUCH_TOP_DP=22f
- const val TOUCH_BOTTOM_DP=12f
+ const val TOUCH_BOTTOM_DP=6f
  const val SIDE_GAP_DP=6f
  const val PRIVACY_CIRCLE_DP=28f
  /** Compact/idle shell height: 37dp nominal, but always the
@@ -91,7 +98,7 @@ object IslandGeom{
   * centre (so the shell never shifts), small touch pad on the
   * left, extras plus a small pad on the right. */
  fun windowWidthDp(presetWDp:Float,rightExtraDp:Float):Float=
-  presetWDp+2f*maxOf(TOUCH_PAD_X_DP,rightExtraDp+6f)
+  presetWDp+2f*maxOf(TOUCH_PAD_X_DP,rightExtraDp+TOUCH_PAD_X_DP)
  fun windowHeightDp(presetHDp:Float):Float=
   presetHDp+TOUCH_TOP_DP+TOUCH_BOTTOM_DP}
 object CutoutProbe{

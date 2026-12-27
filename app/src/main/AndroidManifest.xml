@@ -24,6 +24,13 @@
  <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
  <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
  <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
+ <!-- Status-bar replacement strip: network type/signal and
+      wifi state for its right-side indicators. Both are
+      normal (install-time) permissions; no location, no
+      phone-state. Without them the strip still draws clock
+      and battery. -->
+ <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+ <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>
  <queries><intent><action android:name="android.intent.action.MAIN"/>
   <category android:name="android.intent.category.LAUNCHER"/></intent></queries>
  <application android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round" android:label="@string/app_name" android:theme="@style/Theme.Isle" android:allowBackup="true">
@@ -51,6 +58,23 @@
        be hidden. Kept alive by the system-bound notification
        listener + overlay window; listener rescan revives it. -->
   <service android:name=".service.IslandService" android:exported="false"/>
+  <!-- Optional top-layer hosting: when the user enables this
+       accessibility service, the island and status strip use
+       TYPE_ACCESSIBILITY_OVERLAY, which layers above the
+       status bar, shade and lockscreen. It retrieves no
+       window content and reads nothing from the screen (see
+       res/xml/isle_accessibility.xml); with it off, the
+       island falls back to the application overlay. -->
+  <service android:name=".service.IsleAccessibilityService"
+   android:exported="true"
+   android:label="@string/app_name"
+   android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+   <intent-filter>
+    <action android:name="android.accessibilityservice.AccessibilityService"/>
+   </intent-filter>
+   <meta-data android:name="android.accessibilityservice"
+    android:resource="@xml/isle_accessibility"/>
+  </service>
   <service android:name=".service.IsleNotificationListener" android:exported="false"
    android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
    <intent-filter><action android:name="android.service.notification.NotificationListenerService"/></intent-filter>
