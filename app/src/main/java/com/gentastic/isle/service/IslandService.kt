@@ -245,6 +245,20 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
    touchUnionUntilMs=System.currentTimeMillis()+700L}
   val rectsChanged=touchRects!=rects
   touchRects=rects
+  // Touchable region = shell/bubble/privacy only, so the dead
+  // left area of the fixed-left window passes shade pulls and
+  // app taps through at input-dispatcher level. Reflective:
+  // hidden API may block it, gate below is the fallback.
+  try{
+   val region=android.graphics.Region()
+   fun add(r:TouchGate.RectPx){region.op(r.left,r.top,r.right,
+    r.bottom,android.graphics.Region.Op.UNION)}
+   add(rects.shell);rects.bubble?.let{add(it)}
+   rects.privacy?.let{add(it)}
+   val vri=v.javaClass.getMethod("getViewRootImpl").invoke(v)
+   if(vri!=null)vri.javaClass.getMethod("setTouchableRegion",
+    android.graphics.Region::class.java).invoke(vri,region)
+  }catch(e:Exception){}
   if(rectsChanged)v.requestLayout()
   if(frame==lastAppliedFrame&&flags==lastAppliedFlags&&
    p.x==frame.x&&p.y==frame.y&&p.width==frame.width&&
