@@ -416,8 +416,8 @@ fun ScrollEdgeBlur(
     intensity: () -> Float,
 ) {
     val density = LocalDensity.current
-    val strongPx = with(density) { 24.dp.toPx() }
-    val weakPx = with(density) { 8.dp.toPx() }
+    val strongPx = with(density) { 17.dp.toPx() }
+    val weakPx = with(density) { 7.dp.toPx() }
     fun maskBrush(edgeFrac: Float, i: Float): Brush {
         // Eased ramp: near-full at the edge, dissolving by
         // edgeFrac of the band. Smoothstep-ish stops, no

@@ -135,9 +135,12 @@ class MediaRepo(private val ctx: Context) {
         ensureSessionsListener()
         val mgr = ctx.getSystemService(MediaSessionManager::class.java)
         if (mgr == null) { MediaControls.clear(); return }
+        // No-access is not "no sessions": a transient
+        // SecurityException (listener rebind) must keep the
+        // current media activity, not vanish it.
         val sessions = try {
             mgr.getActiveSessions(ComponentName(ctx, IsleNotificationListener::class.java))
-        } catch (e: SecurityException) { emptyList() }
+        } catch (e: SecurityException) { return }
         fun titleOf(c: MediaController) =
             c.metadata?.getString(MediaMetadata.METADATA_KEY_TITLE).orEmpty()
         fun isPlaying(c: MediaController) =

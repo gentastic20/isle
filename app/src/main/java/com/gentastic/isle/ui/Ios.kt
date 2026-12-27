@@ -411,7 +411,7 @@ fun IosGroup(
             modifier = Modifier.padding(start = 16.dp, bottom = 7.dp),
         )
         Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(Ios.Group),
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Ios.Group),
             content = content,
         )
         if (footer != null) Text(

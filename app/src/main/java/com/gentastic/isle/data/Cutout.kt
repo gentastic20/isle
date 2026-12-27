@@ -79,7 +79,7 @@ object IslandGeom{
  // height it sits beside (pillHeightDp), never a 62dp oval for
  // timers or a 37dp-wide/49dp-tall oval for media.
  fun bubbleWidthDp(isTimer:Boolean,scaleX:Float,holeHDp:Float=18f,
-  scaleY:Float=1f):Float=pillHeightDp(holeHDp,scaleY)
+  scaleY:Float=1f):Float=pillHeightDp(holeHDp,scaleY)+(if(isTimer)25f else 0f)
  /** Distance from the shell's right edge to the far edge of the
   * right-side extras, in shell order: bubble, then privacy. */
  fun rightExtraDp(bubbleWDp:Float?,privacyOutside:Boolean):Float{

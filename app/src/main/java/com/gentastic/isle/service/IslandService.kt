@@ -257,12 +257,21 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
   //    locked=true was the island "randomly disappearing"
   //    until the app was opened again.
   lifecycleScope.launch{
-   var since=System.currentTimeMillis()-60_000
+   // Seed lookback is long: an app resumed before the service
+   // started must still suppress its own activity.
+   var since=System.currentTimeMillis()-600_000
    while(true){
     delay(800)
-    val fg=Foreground.current(this@IslandService,since)
+    if(locked){
+     // Nothing is "foreground" over the keyguard: a stale
+     // Clock/Maps package would suppress the lock pill.
+     IslandStore.setForegroundPkg(null)}
+    else{
+     val fg=Foreground.current(this@IslandService,since)
+     // Our own lock activity must never count as foreground.
+     if(fg!=null&&fg!=packageName)IslandStore.setForegroundPkg(fg)
+     else if(fg==packageName)IslandStore.setForegroundPkg(null)}
     since=System.currentTimeMillis()-2_000
-    if(fg!=null)IslandStore.setForegroundPkg(fg)
     if(view?.parent==null&&!locked)ensureOverlay()
     val kg=getSystemService(KeyguardManager::class.java).isKeyguardLocked
     if(!kg&&locked)handback()}}
@@ -460,6 +469,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
   val (idleW,idleH)=IslandGeom.idleSizeDp(prefs.idleMode,holeW,holeH,
    scaleX,scaleY,prefs.calibShape,privacy)
   val compactW=IslandGeom.compactWidthDp(holeW,scaleX)
+  val compactH=IslandGeom.pillHeightDp(holeH,scaleY)
   // Explicit Pair(...) throughout, same as IslandPill.sizeFor:
   // `371f to if/when{...}` does not parse (a control-structure
   // expression cannot be the right operand of an infix call).
@@ -468,16 +478,16 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
    is IslandState.Media->when{
     expanded->Pair(371f,196f)
     minimal->Pair(idleW,idleH)
-    else->Pair(compactW,idleH)}
+    else->Pair(compactW,compactH)}
    is IslandState.Timer->when{
     expanded->Pair(371f,156f)
     minimal->Pair(idleW,idleH)
-    else->Pair(compactW,idleH)}
+    else->Pair(compactW,compactH)}
    is IslandState.Live->
-    if(expanded)Pair(371f,140f) else Pair(compactW,idleH)
+    if(expanded)Pair(371f,140f) else Pair(compactW,compactH)
    is IslandState.Call->
     if(s.incoming||expanded)Pair(371f,128f)
-    else Pair(compactW,idleH)
+    else Pair(compactW,compactH)
    is IslandState.Assistant->Pair(371f,
     if(s.response.isNotBlank())200f else 150f)
    is IslandState.Peek->Pair(371f,when{
@@ -486,7 +496,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     s.text.isBlank()->116f
     else->140f})
    // Charging compact peek 320 wide, matching IslandPill.
-   is IslandState.Alert->if(s.label=="Charging")Pair(320f,idleH)
+   is IslandState.Alert->if(s.label=="Charging")Pair(320f,compactH)
     else Pair(371f,84f)
    else->Pair(idleW,idleH)}
   return minOf(w,maxW) to h}

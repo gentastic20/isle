@@ -41,6 +41,7 @@ class IsleNotificationListener:NotificationListenerService(){
  private val privacy=PrivacyMonitor(this)
  private var dismiss:Runnable?=null
  /** activity key -> sbn.key that created it (source-matched removal). */
+ private val pruneMisses=mutableMapOf<String,Int>()
  private val sources=mutableMapOf<String,String>()
  /** sbn.key -> (content signature, last peek ms), capped. */
  private val peekSeen=LinkedHashMap<String,Pair<String,Long>>()
@@ -71,9 +72,16 @@ class IsleNotificationListener:NotificationListenerService(){
   // Prune activities whose notification vanished without a removal
   // callback reaching us (same missed-event class as above).
   val keys=act.map{it.key}.toSet()
+  // Two consecutive scans must miss a source before pruning:
+  // one transient/incomplete snapshot (listener rebind) was
+  // vanishing live activities at random.
   for(key in sources.keys.toList()){
-   if(sources[key] !in keys){sources.remove(key)
-    IslandStore.removeActivity(key)}}}
+   if(sources[key] !in keys){
+    val misses=(pruneMisses[key]?:0)+1
+    if(misses>=2){pruneMisses.remove(key);sources.remove(key)
+     IslandStore.removeActivity(key)}
+    else pruneMisses[key]=misses}
+   else pruneMisses.remove(key)}}
 
  override fun onListenerConnected(){
   privacy.start()
@@ -88,13 +96,11 @@ class IsleNotificationListener:NotificationListenerService(){
  override fun onListenerDisconnected(){
   privacy.stop()
   handler.removeCallbacks(rescan)
-  // Listener died: activities sourced from notifications are stale.
-  sources.clear();peekSeen.clear()
-  IslandStore.removeActivityClass(IslandState.Call::class.java)
-  IslandStore.removeActivityClass(IslandState.Timer::class.java)
-  IslandStore.removeActivityClass(IslandState.Live::class.java)
-  val t=IslandStore.currentTransient()
-  if(t is IslandState.Peek)IslandStore.dismissTransient(t)}
+  // Listener rebinds are routine on some OEM builds: keep
+  // live activities and let the reconnect scan prune what
+  // actually ended. Instant removal here read as the island
+  // randomly disappearing.
+  peekSeen.clear()}
 
  private fun isNoise(sbn:StatusBarNotification,n:Notification,
   title:String,text:String):Boolean{
@@ -144,14 +150,14 @@ class IsleNotificationListener:NotificationListenerService(){
      ?.takeIf{it.isNotBlank()}?.let{return it}}}catch(ex:Exception){}
    return ""}
   val primaryInfo=ongoingExtra("android.ongoingActivityNoti.primaryInfo")
-   .ifBlank{ongoingExtra("android.ongoingActivityNoti.nowBarPrimaryInfo")}
+   .ifBlank{ongoingExtra("android.ongoingActivityNoti.nowbarPrimaryInfo")}
   // Samsung Clock puts the label in nowbarPrimaryInfo ("Timer")
   // and the status/countdown text in secondaryInfo -- reading
   // only primaryInfo missed the one string that can carry the
   // remaining time. chronometerRemoteViewTag likewise marks a
   // RemoteViews chronometer whose base timerEndMs scavenges.
   val secondaryInfo=ongoingExtra("android.ongoingActivityNoti.secondaryInfo")
-   .ifBlank{ongoingExtra("android.ongoingActivityNoti.nowBarSecondaryInfo")}
+   .ifBlank{ongoingExtra("android.ongoingActivityNoti.nowbarSecondaryInfo")}
    .ifBlank{ongoingExtra("android.ongoingActivityNoti.nowbarSecondaryInfo")}
   val hasOngoingExtras=try{e.keySet().any{
    it.contains("ongoingActivity",true)}}catch(ex:Exception){false}
@@ -560,6 +566,31 @@ class IsleNotificationListener:NotificationListenerService(){
     // so or names the remaining time itself.
     if(v in 1..86_400)v*1000 else continue}else v
    if(ms in 1000..dayMs)return (now+ms) to false}
+  // RemoteViews INFLATE scavenger (the reflection path below
+  // is dead on modern target SDKs -- non-SDK reflection is
+  // blocked): some OEM clock notifications carry the countdown
+  // only as a Chronometer inside a RemoteViews, rendered by
+  // SystemUI into its chip. Inflating with our context and
+  // reading the public base/isCountDown is the supported way
+  // to recover that end. Texts are harvested too.
+  for(rv in rvs.distinct()){
+   try{
+    val root=rv.apply(this@IsleNotificationListener,
+     android.widget.FrameLayout(this@IsleNotificationListener))
+    val stack=mutableListOf<android.view.View>(root)
+    while(stack.isNotEmpty()){
+     val v=stack.removeAt(stack.lastIndex)
+     if(v is android.widget.Chronometer){
+      val base=v.base
+      if(v.isCountDown&&elapsedBase(base))
+       return (now+(base-elapsed)) to true
+      if(epoch(base))return base to true}
+     if(v is android.widget.TextView){
+      val t=v.text?.toString()?.trim().orEmpty()
+      if(t.isNotBlank())strings.add(3 to t)}
+     if(v is android.view.ViewGroup)
+      for(i in 0 until v.childCount)stack.add(v.getChildAt(i))}
+   }catch(e:Exception){}}
   // RemoteViews scavenger: chronometer base (exact) + texts.
   for(rv in rvs.distinct()){
    val actions=try{

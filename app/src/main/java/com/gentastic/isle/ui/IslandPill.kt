@@ -190,7 +190,9 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
   calibScaleX,calibScaleY,calibShape,privacyActive)
  val idleW=idleWF.dp
  val compactW=IslandGeom.compactWidthDp(holeWDp,calibScaleX).dp
- val pillH=idleHF.dp
+ val compactHF=IslandGeom.pillHeightDp(holeHDp,calibScaleY)
+ val pillH=compactHF.dp
+ val idleH=idleHF.dp
  // Target geometry per presentation, shared by the shell spring
  // and BOTH morph layers: each layer renders at its own final
  // size (see MorphLayer), so content never reflows inside the
@@ -201,14 +203,14 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
  // operand of an infix call), which broke CI.
  fun sizeFor(s:IslandState,exp:Boolean,min:Boolean):Pair<Dp,Dp>{
   return when(s){
-   is IslandState.Idle->Pair(idleW,pillH)
+   is IslandState.Idle->Pair(idleW,idleH)
    is IslandState.Media->when{
     exp->Pair(371.dp,196.dp)
-    min->Pair(idleW,pillH)
+    min->Pair(idleW,idleH)
     else->Pair(compactW,pillH)}
    is IslandState.Timer->when{
     exp->Pair(371.dp,156.dp)
-    min->Pair(idleW,pillH)
+    min->Pair(idleW,idleH)
     else->Pair(compactW,pillH)}
    is IslandState.Live->when{
     !exp->Pair(compactW,pillH)
@@ -229,7 +231,7 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
    // then collapses back -- never a tall banner.
    is IslandState.Alert->if(s.label=="Charging")Pair(320.dp,pillH)
     else Pair(371.dp,84.dp)
-   else->Pair(idleW,pillH)}}
+   else->Pair(idleW,idleH)}}
  val (tw0,th)=sizeFor(displayed,shownExpanded,shownMinimal)
  val tw=minOf(tw0,maxWDp.dp)
  val big=shownExpanded||
@@ -393,7 +395,7 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
  val privacyOffset=animateDpAsState(privacyOffsetTarget,spec,label="privX")
  val privacyYTarget=if(big&&privacyActive)
   (IslandGeom.TOUCH_TOP_DP+24f).dp
-  else(IslandGeom.TOUCH_TOP_DP+idleHF/2f).dp
+  else(IslandGeom.TOUCH_TOP_DP+compactHF/2f).dp
  val privacyY=animateDpAsState(privacyYTarget,spec,label="privY")
  val privacyDisc=animateFloatAsState(if(privacyOutside)1f else 0f,
   spring(dampingRatio=0.85f,stiffness=195f),label="privDisc")
@@ -551,8 +553,14 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
      else constraints.maxWidth
     val rh=if(constraints.maxHeight==Constraints.Infinity)sh
      else constraints.maxHeight
-    layout(rw,rh){placeable.place((rw-sw)/2,
-     IslandGeom.TOUCH_TOP_DP.dp.roundToPx())}}){
+    // Centre-pin compact/idle/minimal shells on the lens:
+    // idle exact-fit height is shorter than compact, so
+    // top-pinning put its centre above the camera. Big
+    // cards keep the top pin.
+    val compactPx=compactHF.dp.roundToPx()
+    val topPx=IslandGeom.TOUCH_TOP_DP.dp.roundToPx()+
+     if(sh<=compactPx+4)(compactPx-sh)/2 else 0
+    layout(rw,rh){placeable.place((rw-sw)/2,topPx)}}){
   Box(Modifier.fillMaxSize()
    .graphicsLayer{scaleX=pressScale;scaleY=pressScale
     translationX=wiggle.value.dp.toPx()
@@ -589,7 +597,7 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
   // splits/merges (WaterDrop.DropletNeck): drawn after the shell,
   // under the bubble, flat opaque black. Draw-phase only, and it
   // reads nothing once detached/absent, so idle redraw stays zero.
-  DropletNeck(bubbleFrac,wState,hState,lastBubbleW[0],idleHF,
+  DropletNeck(bubbleFrac,wState,hState,lastBubbleW[0],compactHF,
    IslandGeom.TOUCH_TOP_DP,IslandGeom.SIDE_GAP_DP,wiggle)
   // Detached bubble beside the shell: the shrunk primary
   // activity, or the secondary activity. It buds out of the

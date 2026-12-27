@@ -268,10 +268,10 @@ class MainActivity:ComponentActivity(){
        else ((sc.maxValue-sc.value)/edgePx).coerceIn(0f,1f)
       return one(pageScrolls[i])*(1f-f)+one(pageScrolls[i+1])*f}
      ScrollEdgeBlur(backdrop,top=true,
-      Modifier.align(Alignment.TopCenter).fillMaxWidth().height(96.dp))
+      Modifier.align(Alignment.TopCenter).fillMaxWidth().height(84.dp))
       {edgeIntensity(true)}
      ScrollEdgeBlur(backdrop,top=false,
-      Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(132.dp))
+      Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(108.dp))
       {edgeIntensity(false)}
      // Floating liquid-glass tab bar (Kyant recipe): vibrancy +
      // blur 8dp + lens 24/24 depthEffect, dark tint 0.40.
