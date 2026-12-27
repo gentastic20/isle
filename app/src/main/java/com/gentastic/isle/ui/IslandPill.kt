@@ -1067,7 +1067,7 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
       size.minDimension/2f-swd/2f,center,style=Stroke(swd))}},
    contentAlignment=Alignment.Center){
    PrivacyGlyphs(showCamera,showMic,showLocation,indSize,
-    holeWDp)}}}
+    holeWDp)}}}}
 private class CoordsHolder{var c:LayoutCoordinates?=null}
 /** Shared art/waveform glide between compact and expanded media.
  * Positions are shell-absolute dp (compact slots vs expanded
