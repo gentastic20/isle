@@ -487,7 +487,7 @@ object IslandStore{
  private val dismissed=mutableMapOf<String,String>()
  /** Current user priority order; loaded from prefs by the
   * service/activity and applied live on change. */
- @Volatile var priorityOrder:List<String>=PriorityOrder.DEFAULT
+ @Volatile var priorityOrder: List<String> = PriorityOrder.DEFAULT
  @Synchronized fun setPriorityOrder(order:List<String>){
   val parsed=PriorityOrder.parse(order.joinToString(","))
   if(parsed==priorityOrder)return
