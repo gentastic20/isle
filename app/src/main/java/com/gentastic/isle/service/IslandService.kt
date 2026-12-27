@@ -1029,7 +1029,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
      onDispose{prefs.unlisten(l)}}
     @Suppress("UNUSED_EXPRESSION") prefTick
     val key=cut?.let{"_${it.displayId}_${it.rotation}"}?: ""
-    val landscape=cut!=null&&(cut.rotation==1||cut.rotation==3)
+    val landscape=cut?.rotation==1||cut?.rotation==3
     val anchor=if(landscape&&!prefs.landscapeAtCamera)prefs.calibX(key)
      else (cut?.anchorOffsetFromCenterDp?:0f)+prefs.calibX(key)
     val centerY=if(landscape&&!prefs.landscapeAtCamera)18f+prefs.calibY(key)
