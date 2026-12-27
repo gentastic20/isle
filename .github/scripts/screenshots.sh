@@ -95,6 +95,11 @@ adb shell cmd notification allow_listener "$PKG/$PKG.service.IsleNotificationLis
 adb shell settings put secure enabled_notification_listeners "$PKG/$PKG.service.IsleNotificationListener" || true
 adb shell settings get secure enabled_notification_listeners || true
 adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS || true
+# Accessibility overlay layers the island above the status bar, so
+# screenshots show it on top instead of status glyphs drawn over it.
+adb shell settings put secure enabled_accessibility_services "$PKG/$PKG.service.IsleAccessibilityService" || true
+adb shell settings put secure accessibility_enabled 1 || true
+adb shell settings get secure enabled_accessibility_services || true
 
 start_demo 0;            sleep 8; shot 01-tab-island
 start_demo 1;            sleep 2; shot 02-tab-updates

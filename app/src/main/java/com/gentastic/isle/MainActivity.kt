@@ -122,6 +122,23 @@ class MainActivity:ComponentActivity(){
  // Debug-only demo/screenshot hook, e.g.:
  //   am start -n com.gentastic.isle/.MainActivity --ei tab 1 --es demo media
  // demo: media|privacy|peek|timer. No-op in release (DEBUG=false, R8 strips).
+ // Generated cover art for demo/screenshot media state, so shots
+ // show real artwork instead of the placeholder tile. Debug-only
+ // path (applyDemo is DEBUG-gated); no bundled copyrighted art.
+ private fun demoArt():android.graphics.Bitmap{
+  val b=android.graphics.Bitmap.createBitmap(512,512,android.graphics.Bitmap.Config.ARGB_8888)
+  val c=android.graphics.Canvas(b);val p=android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+  p.shader=android.graphics.LinearGradient(0f,0f,0f,512f,
+   intArrayOf(0xFF1B2A6B.toInt(),0xFF7B2D8B.toInt(),0xFFFF7E47.toInt()),null,
+   android.graphics.Shader.TileMode.CLAMP)
+  c.drawRect(0f,0f,512f,512f,p);p.shader=null
+  p.color=0xFFFFD166.toInt();c.drawCircle(256f,300f,105f,p)
+  p.color=0xFF14102E.toInt()
+  val hs=intArrayOf(150,230,180,300,210,260,160,240)
+  for(k in hs.indices)c.drawRect(k*64f,(512-hs[k]).toFloat(),k*64f+58f,512f,p)
+  p.color=0xCCFFFFFF.toInt()
+  for(k in 0 until 40)c.drawCircle((k*137%512).toFloat(),(k*89%220).toFloat(),3f,p)
+  return b}
  private fun applyDemo(i:Intent?){
   if(!BuildConfig.DEBUG||i==null)return
   if(i.hasExtra("tab")){tab=i.getIntExtra("tab",0).coerceIn(0,2);showOnboarding=false}
@@ -137,7 +154,7 @@ class MainActivity:ComponentActivity(){
    IslandStore.expanded.value=false;IslandStore.minimal.value=false}
   if(i.getStringExtra("demo")=="onboarding"){clearDemo();showOnboarding=true;return}
   val state:IslandState=when(i.getStringExtra("demo")?.lowercase()){
-   "media"->IslandState.Media("Midnight City","M83",playing=!i.getBooleanExtra("minimal",false),art=null,pkg="",positionMs=65_000L,durationMs=245_000L)
+   "media"->IslandState.Media("Midnight City","M83",playing=!i.getBooleanExtra("minimal",false),art=demoArt(),pkg="",positionMs=65_000L,durationMs=245_000L)
    "privacy"->IslandState.Idle
    "peek"->IslandState.Peek("Isle","Island demo peek — tap to expand",packageName,actions=emptyList())
    "timer"->IslandState.Timer(System.currentTimeMillis()+15*60_000L)
