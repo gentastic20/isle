@@ -628,7 +628,7 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
  // so idle -> activity carries the dot out through the edge
  // instead of popping; the black disc fades in as it leaves.
  val privacyOutside=(privacy.camera||privacy.mic||showLocation)&&displayed !is IslandState.Idle&&
-  !big&&tw<=320.dp&&bubbleState==null
+  !big&&tw<=320.dp
  val privacyOffsetTarget=when{
   privacyOutside->(IslandGeom.rightExtraDp(bubbleWDp,false)+
    IslandGeom.SIDE_GAP_DP+indicatorDiameterDp/2f).dp
@@ -1958,9 +1958,11 @@ private fun parseNavEta(vararg sources:String):String{
  return ""}
 private fun navInfo(s:IslandState.Live):NavInfo{
  val lead=NavLeadDistanceRe.find(s.title)
- val instruction=s.headingText.ifBlank{
+ val rawInstruction=s.headingText.ifBlank{
   lead?.groupValues?.get(2)?.trim()?:s.title}
-  .ifBlank{"Navigation"}
+ val instruction=if(rawInstruction.matches(
+  Regex("""\d+(?:[.,]\d+)?\s*(?:km|mi|m|ft|yd)""")))
+  "Navigation" else rawInstruction.ifBlank{"Navigation"}
  val distance=s.distanceText.ifBlank{
   lead?.groupValues?.get(1)?.trim().orEmpty()}
  val eta=s.etaText.ifBlank{
@@ -2016,7 +2018,7 @@ private fun navInfo(s:IslandState.Live):NavInfo{
     contentAlignment=Alignment.Center){
     NavArrow(nav.directionDeg,Color.White,
      Modifier.size((15f*scaleF).dp))}},
-  {val tok=nav.distance.ifBlank{nav.eta}
+  {val tok=listOf(nav.distance,nav.eta).firstOrNull{it.isNotBlank()&&it.length<=9}.orEmpty()
    if(tok.isNotBlank())Text(tok,color=Color.White,
     fontSize=(14f*scaleF).sp,style=Tabular,
     fontWeight=FontWeight.SemiBold,maxLines=1,softWrap=false)})}
@@ -2880,9 +2882,9 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
    Text("isle",color=Color.White.copy(alpha=0.92f),
     fontFamily=IsleScript,fontSize=40.sp,maxLines=1,
     softWrap=false)}
-  IslandPill(scene.first,idleMode,holeWDp,holeHDp,
+  Box(Modifier.padding(top=18.dp)){IslandPill(scene.first,idleMode,holeWDp,holeHDp,
    calibScaleX,calibScaleY,
    maxWDp=(stageW-22f).coerceIn(260f,408f),
    calibShape=calibShape,screenWDp=stageW,
    preview=true,previewExpanded=scene.second,
-   previewTorchOn=scene.third)}}
+   previewTorchOn=scene.third)}}}

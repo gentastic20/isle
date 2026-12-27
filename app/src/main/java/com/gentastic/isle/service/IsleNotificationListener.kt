@@ -489,9 +489,12 @@ class IsleNotificationListener:NotificationListenerService(){
       val etaRaw=listOf(sub,text,title).firstOrNull{
        it.contains("arriv",true)||it.contains("eta",true)}.orEmpty()
       val etaLabel=etaRaw.trim()
-      val etaText=etaLabel.replace(
-       Regex("""(?i)^.*?\b(?:arrive|arriving|eta)\b[:\s]*"""),"")
-       .trim().ifBlank{etaLabel}
+      // Slot token only: a summary like "11 min \u00b7 4.6 km \u00b7
+      // 12:23 AM ETA" must never become the compact text.
+      val etaText=Regex("""(?i)(\d{1,2}:\d{2}\s*(?:am|pm))""")
+       .find(etaLabel)?.groupValues?.get(1)?.trim()
+       ?:Regex("""(?i)(\d+\s*min)""").find(etaLabel)
+        ?.groupValues?.get(1)?.trim().orEmpty()
       // Remaining route distance only for Maps, where progress
       // units are metres; other nav apps may use percent/feet,
       // and inventing a distance from those would be fabrication.
@@ -515,7 +518,7 @@ class IsleNotificationListener:NotificationListenerService(){
        text=etaText.ifBlank{distance},
        pkg=sbn.packageName,progress=-1,
        openIntent=n.contentIntent,key="live:${sbn.packageName}",
-       etaText=etaText,etaLabel=etaLabel,headingText=heading,
+       etaText=etaText,etaLabel=if(etaText.contains(':'))"Arrive $etaText" else etaText,headingText=heading,
        distanceText=distance,remainingText=remaining,
        routeProgress=pct,subText=sub))
      }else IslandStore.setActivity(IslandState.Live(
