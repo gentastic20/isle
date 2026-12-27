@@ -27,7 +27,7 @@
   <img src="docs/assets/media-compact.png" alt="Compact media island" width="720"><br>
   <img src="docs/assets/media-expanded.png" alt="Expanded media card" width="720"><br>
   <img src="docs/assets/timer-expanded.png" alt="Expanded timer card" width="720"><br>
-  <img src="docs/assets/timer-compact.png" alt="Compact timer with minimal media bubble" width="720">
+  <img src="docs/assets/recording.png" alt="Screen recording indicator" width="720">
 </p>
 
 ## Videos
