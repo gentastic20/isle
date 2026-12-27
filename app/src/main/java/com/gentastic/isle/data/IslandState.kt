@@ -712,15 +712,25 @@ object IslandStore{
    val focused=activities.firstOrNull{it.key==focusKey}
    if(focused!=null&&score(s)>score(focused)){
     focusKey=null;focusPinned=false}}
-  // Identical re-post (nav/live updates fire ~1/s): no recompose churn.
   if(prev==s)return
+  // Coalesce ~1/s data ticks: position-only media and
+  // startedAt-only live reposts update the stored copy
+  // silently; UI interpolates locally. Seek/track/publish.
+  if(prev is IslandState.Media&&s is IslandState.Media&&
+   s.copy(positionMs=prev.positionMs)==prev&&
+   kotlin.math.abs(s.positionMs-prev.positionMs)<2500L){
+   val i=activities.indexOfFirst{it.key==s.key}
+   if(i>=0)activities[i]=s;return}
+  if(prev is IslandState.Live&&s is IslandState.Live&&
+   s.copy(startedAtMs=prev.startedAtMs)==prev)return
   // Wake a retired activity when something actually happens:
   // playback resumes, timer unpauses, or a NEW track is loaded
   // while paused (skip in the app). A mere paused refresh
   // (seek/position/metadata re-post) stays empty, like iPhone.
   if(!isDormant(s)||(s is IslandState.Media&&prev is IslandState.Media&&
    (s.title!=prev.title||s.artist!=prev.artist)))retired.remove(s.key)
-  activities.removeAll{it.key==s.key};activities.add(s);recompute()}
+  val idx=activities.indexOfFirst{it.key==s.key}
+  if(idx>=0)activities[idx]=s else activities.add(s);recompute()}
  @Synchronized fun removeActivity(key:String){
   retired.remove(key);dismissed.remove(key);savedTier.remove(key)
   if(activities.removeAll{it.key==key}){if(focusKey==key){focusKey=null;focusPinned=false};recompute()}}
@@ -783,7 +793,9 @@ object IslandStore{
   if(cur is IslandState.Peek&&s !is IslandState.Peek&&
    cur.key!=s.key&&transientQueue.none{it.key==cur.key})
    transientQueue.add(0,cur)
-  transient=s;expanded.value=false;recompute()}
+  if(state.value.key!="Idle")
+   savedTier[state.value.key]=expanded.value to minimal.value
+  transient=s;expanded.value=false;minimal.value=false;recompute()}
  @Synchronized fun isQueuedTransient(key:String)=
   transientQueue.any{it.key==key}
  @Synchronized fun dropQueuedTransient(key:String){
@@ -794,7 +806,7 @@ object IslandStore{
    transientQueue.removeAll{it.key==ifState.key};return}
   transient=if(transientQueue.isEmpty())null
    else transientQueue.removeAt(0)
-  expanded.value=false;recompute()}
+  recompute()}
  @Synchronized fun currentTransient()=transient
  /** Swipe across / tap minimal bubble: bring THE BUBBLE activity
   * forward -- i.e. the current secondary, exactly what the user

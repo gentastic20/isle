@@ -219,10 +219,7 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
  // state object would cancel a running blur morph on any same-class
  // update (e.g. media position) and strand the previous layer.
  LaunchedEffect(state){if(displayed::class==state::class&&
-  presentationKey(displayed)==presentation){displayed=state
-  if(!preview&&state is IslandState.Media&&state.playing&&
-   IslandStore.minimal.value)
-   IslandStore.minimal.value=false}}
+  presentationKey(displayed)==presentation){displayed=state}}
  // Key the morph by the TARGET presentation, never the raw
  // expanded/minimal flags: the effect itself normalises those
  // flags (expanded=true on a non-expandable state -> false),
@@ -253,18 +250,17 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
    // this branch also runs when we force expanded/minimal=false
    // mid-morph, and snapping would kill the running blur crossfade.
    displayed=state
-   if(!preview&&state is IslandState.Media&&state.playing&&minimal)
-    IslandStore.minimal.value=false
    // Safety net: a previous layer must never strand (see keying
    // note above). If one is somehow still up in the same
    // presentation, finish its morph instead of leaving the
    // incoming layer invisible inside the resized shell.
    if(previous!=null){morph.animateTo(1f,
-    if(presenceMorph)spring(dampingRatio=0.90f,stiffness=148f)
-    else spring(dampingRatio=0.87f,stiffness=172f))
+    spring(dampingRatio=0.84f,stiffness=255f),
+    initialVelocity=morph.velocity)
     previous=null;previousWasStack=false;presenceMorph=false}}
-  else{presenceMorph=isPresenceTransition(displayed,state)&&
-    shownStack==stackActive
+  else{presenceMorph=false // shell never dissolves: alpha=1, blur=0
+   val collapsing=shownExpanded&&!targetExpanded
+   val smallMorph=!shownExpanded&&!targetExpanded&&!stackActive
    previous=Triple(displayed,shownExpanded,shownMinimal)
    previousWasStack=shownStack
    previousActivities=allActivities
@@ -286,7 +282,7 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
    // it had the frame before; on a reversal the returning layer
    // likewise resumes at the alpha it had faded to. Settled
    // morph (p=1) starts at 0 as before.
-   val wasSettled=morph.value>=0.99f
+   val vel=morph.velocity
    morph.snapTo((1f-morph.value).coerceIn(0f,1f))
    // iOS order of events: the SHELL spring leads. The black
    // capsule starts stretching first, only then does content
@@ -302,9 +298,11 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
    // instead of snapping between presentations. Same
    // Animatable, so a reversal still resumes at 1-p with the
    // envelope exactly continuous (sin(pi*p) is symmetric).
-   morph.animateTo(1f,if(presenceMorph)
-    spring(dampingRatio=0.90f,stiffness=148f)
-    else spring(dampingRatio=0.87f,stiffness=172f))
+   morph.animateTo(1f,when{
+    collapsing->spring(dampingRatio=0.92f,stiffness=340f)
+    smallMorph->spring(dampingRatio=0.78f,stiffness=320f)
+    else->spring(dampingRatio=0.84f,stiffness=255f)},
+    initialVelocity=-vel)
    previous=null
    // Settled: drop the flag so the weight decays at rest
    // (envelope is identity at p=1) instead of leaking a
@@ -460,10 +458,10 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
   when{
    pw!=null&&tw<=compactW+1.dp&&pw<=compactW+1.dp&&
     th<=pillH+1.dp&&(ph?:th)<=pillH+1.dp->
-    spring<Dp>(dampingRatio=0.92f,stiffness=190f)
+    spring<Dp>(dampingRatio=0.78f,stiffness=320f)
    pw==null||tw>pw||th>(ph?:th)->
-    spring<Dp>(dampingRatio=0.90f,stiffness=165f)
-   else->spring<Dp>(dampingRatio=0.96f,stiffness=215f)}}
+    spring<Dp>(dampingRatio=0.84f,stiffness=255f)
+   else->spring<Dp>(dampingRatio=0.92f,stiffness=340f)}}
  // Deferred reads: keep the animation States undelegated and read
  // .value only inside layout/graphicsLayer/draw lambdas below.
  // Delegated `by` reads here subscribed this whole composable to
@@ -615,8 +613,10 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
   val k=bubbleGlyph?.key
   if(k!=null&&lastBubbleGlyphKey!=null&&k!=lastBubbleGlyphKey&&
    bubbleState!=null){
+   val gv=bubbleGlyphMorph.velocity
    bubbleGlyphMorph.snapTo(0f)
-   bubbleGlyphMorph.animateTo(1f,spring(dampingRatio=0.88f,stiffness=245f))}
+   bubbleGlyphMorph.animateTo(1f,spring(dampingRatio=0.84f,stiffness=255f),
+    initialVelocity=-gv)}
   if(k!=null)lastBubbleGlyphKey=k}
  val rootCoords=remember{CoordsHolder()}
  // Privacy indicator placement. Idle (and big cards, where an
@@ -649,8 +649,8 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
  LaunchedEffect(privacyActive){
   if(privacyActive){privacyShown=true
    privacyAnim.animateTo(1f,spring(dampingRatio=0.82f,stiffness=220f))}
-  else if(privacyShown){
-   privacyAnim.animateTo(0f,tween(220));privacyShown=false}}
+  else if(privacyShown){delay(1400)
+   if(!privacyActive){privacyAnim.animateTo(0f,tween(220));privacyShown=false}}}
  // Root fills the overlay window and carries the gesture loop,
  // so the hit area is the full shell plus the window's
  // transparent pad (IslandGeom: 30dp sides, 22 top, 34 bottom,
@@ -817,9 +817,9 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
    val left=size.width/2f+centreOffsetDp.dp.toPx()-sw/2f+
     wiggle.value.dp.toPx()
    val r=minOf(44.dp.toPx(),sh/2f)
-   for(i in 12 downTo 1){val grow=i*0.55.dp.toPx()
+   for(i in 3 downTo 1){val grow=i*2.2.dp.toPx()
     val expansion=((sh-compactPx)/(120.dp.toPx()-compactPx)).coerceIn(0f,1f)
-    drawRoundRect(Color.Black.copy(alpha=0.006f*expansion/i),
+    drawRoundRect(Color.Black.copy(alpha=0.02f*expansion/i),
      Offset(left-grow,top-grow*0.30f+i*0.17.dp.toPx()),
      Size(sw+grow*2f,sh+grow*0.85f),CornerRadius(r+grow,r+grow))}}
   // Flat opaque black shell in every presentation, with a very
@@ -866,17 +866,16 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
     // shellPresence to 0 and back for a full dissolve into
     // (and regrow out of) the cutout. Settled = identity, no
     // offscreen pass at rest.
-    val dip=presenceDip(presenceWeight.value,morph)
     val pres=shellPresenceAnim.value.coerceIn(0f,1f)
-    alpha=presenceAlpha(dip)*pres
-    val sc=(1f-0.02f*dip)*(0.72f+0.28f*pres)
+    alpha=1f // flat black shell, every frame
+    val sc=0.72f+0.28f*pres
     // Droplet stretch: while the bubble splits/merges the
     // shell elongates a touch toward it, then relaxes.
     val bf=bubbleFrac.value.coerceIn(0f,1f)
     val stretch=1f+0.035f*sin(3.1415927f*bf)
     scaleX=sc*stretch;scaleY=sc*(2f-stretch)
     transformOrigin=TransformOrigin(0.5f,0.5f)
-    setBlur(shellBlurCache,5f*dip+9f*(1f-pres))}
+    renderEffect=null}
    .padding(24.dp)){
   Box(Modifier.fillMaxSize()
    .graphicsLayer{scaleX=pressScale;scaleY=pressScale
@@ -998,7 +997,7 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
      translationX=wiggle.value.dp.toPx()
      transformOrigin=TransformOrigin(0.5f,0.5f)}
     .drawBehind{val f=bubbleFrac.value.coerceIn(0f,1f)
-     if(f>0.01f)for(i in 10 downTo 1){val grow=i*0.6.dp.toPx()
+     if(f>0.01f)for(i in 3 downTo 1){val grow=i*2.0.dp.toPx()
       drawCircle(Color.Black.copy(alpha=0.0025f*f),
        size.minDimension/2f+grow,
        Offset(size.width/2f,size.height/2f+i*1.0.dp.toPx()))}}
@@ -1019,10 +1018,10 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
      alpha=0.55f+0.45f*g
      val splitBlur=if(f<=0.01f||f>=0.99f)0f else 6f*(1f-f)*(1f-f)
      val blurDp=maxOf(splitBlur,6f*(1f-g)*(1f-g))
-     val step=(blurDp/0.5f).toInt()
+     val step=(blurDp/0.25f).toInt()
      renderEffect=if(step<=0){bubbleBlurCache.step=-1
       bubbleBlurCache.effect=null;null}
-      else{if(bubbleBlurCache.step!=step){val r=(step*0.5f).dp.toPx()
+      else{if(bubbleBlurCache.step!=step){val r=(step*0.25f).dp.toPx()
         bubbleBlurCache.step=step
         bubbleBlurCache.effect=BlurEffect(r,r,TileMode.Decal)}
        bubbleBlurCache.effect}}){MinimalGlyph(glyph,bubbleDiameterDp.dp)}}}}}
@@ -1051,7 +1050,7 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
     scaleX=0.7f+0.3f*a;scaleY=0.7f+0.3f*a
     translationX=wiggle.value.dp.toPx()}
    .drawBehind{val d=privacyDisc.value.coerceIn(0f,1f)
-    if(d>0.01f){for(i in 10 downTo 1){val grow=i*0.55.dp.toPx()
+    if(d>0.01f){for(i in 3 downTo 1){val grow=i*1.8.dp.toPx()
       drawCircle(Color.Black.copy(alpha=0.0025f*d),
        size.minDimension/2f+grow,
        Offset(size.width/2f,size.height/2f+i*0.9.dp.toPx()))}
@@ -1094,7 +1093,7 @@ private class CoordsHolder{var c:LayoutCoordinates?=null}
     val e=p*p*(3f-2f*p);val t=if(fromExpanded)1f-e else e
     val sc=lerp(24f/56f,1f,t);scaleX=sc;scaleY=sc
     transformOrigin=TransformOrigin(0f,0f)
-    setBlur(artBlur,6f*4f*p*(1f-p))}){
+    renderEffect=null}){
    TrackArt(s,64.dp)}
   Box(Modifier.layout{measurable,_->
     val p=morph.value.coerceIn(0f,1f);val e=p*p*(3f-2f*p)
@@ -1109,7 +1108,7 @@ private class CoordsHolder{var c:LayoutCoordinates?=null}
     val e=p*p*(3f-2f*p);val t=if(fromExpanded)1f-e else e
     val sc=lerp(14f/18f,1f,t);scaleX=sc;scaleY=sc
     transformOrigin=TransformOrigin(0f,0f)
-    setBlur(waveBlur,5f*4f*p*(1f-p))}){
+    renderEffect=null}){
    Wave(s.playing,18.dp)}}}
 private class MorphBlurCache{var step=-1;var effect:BlurEffect?=null}
 /** Presence dissolve envelope: 0 at both morph ends, 1 at the
@@ -1210,11 +1209,11 @@ private fun presenceAlpha(dip:Float)=
   // pay a full offscreen BlurEffect pass for zero visible pixels
   // on every morph. Visible frames keep the exact same blur.
   val blurDp=if(a<=0.01f)0f else if(incoming)
-   8f*Math.pow((1f-smooth(inStart,0.94f,p)).toDouble(),1.5).toFloat()
-   else 6.5f*Math.pow(smooth(0.02f,0.58f,p).toDouble(),1.5).toFloat()
-  val step=(blurDp/0.5f).toInt()
+   5f*Math.pow((1f-smooth(inStart,0.94f,p)).toDouble(),1.5).toFloat()
+   else 5f*Math.pow(smooth(0.02f,0.58f,p).toDouble(),1.5).toFloat()
+  val step=(blurDp/0.25f).toInt()
   renderEffect=if(step<=0){blurCache.step=-1;blurCache.effect=null;null}
-   else{if(blurCache.step!=step){val r=(step*0.5f).dp.toPx()
+   else{if(blurCache.step!=step){val r=(step*0.25f).dp.toPx()
      blurCache.step=step;blurCache.effect=BlurEffect(r,r,TileMode.Decal)}
     blurCache.effect}}
  // Compact/minimal: slim padding so slots clear the hole guard;
@@ -2410,9 +2409,9 @@ private object TimerRingTotal{
  * half a dp, effect object reused between steps, null once
  * settled so no offscreen pass survives the transition. */
 private fun GraphicsLayerScope.setBlur(cache:MorphBlurCache,blurDp:Float){
- val step=(blurDp/0.5f).toInt()
+ val step=(blurDp/0.25f).toInt()
  renderEffect=if(step<=0){cache.step=-1;cache.effect=null;null}
-  else{if(cache.step!=step){val r=(step*0.5f).dp.toPx()
+  else{if(cache.step!=step){val r=(step*0.25f).dp.toPx()
     cache.step=step;cache.effect=BlurEffect(r,r,TileMode.Decal)}
    cache.effect}}
 /** Artwork with a track-change transition: the outgoing cover

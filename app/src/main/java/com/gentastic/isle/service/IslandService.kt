@@ -444,7 +444,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
   return if(t.maxLevel>1&&t.level>0)
    "${t.level*100/t.maxLevel}%"
   else ""}
- override fun onCreate(){super.onCreate();running=true
+ override fun onCreate(){super.onCreate();running=true;com.gentastic.isle.data.FrameStats.start()
   savedStateController.performRestore(null)
   lifecycleRegistry.currentState=Lifecycle.State.CREATED
   // ONE notification max, ever, and only while locked with a
@@ -1263,7 +1263,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
    rebuildHosting();media?.refresh()}
   else{ensureOverlay();media?.refresh()}
   return START_STICKY}
- override fun onDestroy(){running=false;attached=false;cancelLockLive()
+ override fun onDestroy(){running=false;attached=false;cancelLockLive();android.util.Log.i("IsleFrames",com.gentastic.isle.data.FrameStats.stop().toString())
   IslandStore.shellPresence.value=1f
   viewModelStore.clear()
   prefsListener?.let{try{Prefs(this).unlisten(it)}catch(e:Exception){}}

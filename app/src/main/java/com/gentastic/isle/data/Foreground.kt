@@ -137,7 +137,8 @@ object ForegroundArbiter{
  data class Decision(val accept:Boolean,val settleMs:Long)
  private val transientHints=listOf("launcher","recents","inputmethod",
   "keyboard","permissioncontroller","packageinstaller","systemui",
-  "settings.intelligence")
+  "settings.intelligence","honeyboard","edgepanel",
+  "smartcapture","autofill","credential","samsung.android.app")
  fun isTransient(pkg:String?):Boolean{
   if(pkg.isNullOrBlank())return false
   val p=pkg.lowercase();return transientHints.any{p.contains(it)}}
@@ -155,9 +156,9 @@ object ForegroundArbiter{
    // Short settles: long ones swallowed rapid switches whole,
    // then the island teleported to the final state with no
    // morph in between -- read as jumping on the device.
-   isTransient(pkg)->240L
-   pkg!=null&&pkg in activityPkgs->60L // entering its app: hide fast
-   else->170L} // leaving: show a touch slower, like a scene change
+   isTransient(pkg)->320L
+   pkg!=null&&pkg in activityPkgs->90L // entering its app: hide fast
+   else->220L} // leaving: show a touch slower, like a scene change
   return Decision(true,settle)}
  /** Reseed heal rule: an empty/pause-only fold is "no
   * information", never a reason to clear a known latch. */
