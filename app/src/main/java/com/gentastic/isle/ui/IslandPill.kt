@@ -1383,8 +1383,8 @@ private fun presenceAlpha(dip:Float)=1f
    if(s.voice){
     if(s.countdown>0)Text("Starting in ${s.countdown}",
      color=Color.White.copy(alpha=0.6f),fontSize=13.sp)
-    else ElapsedClock(s.startedAtMs,Color.White,17.sp)
-    Spacer(Modifier.height(4.dp));Wave(true,18.dp)}
+    else ElapsedClock(s.startedAtMs,Color.White,19.sp)
+    Spacer(Modifier.height(6.dp));Wave(true,24.dp)}
    else{
     Text("Screen Recording",color=Color.White,fontSize=16.sp,
      fontWeight=FontWeight.SemiBold,maxLines=1,
@@ -1729,22 +1729,16 @@ private fun presenceAlpha(dip:Float)=1f
  val green=Color(0xFF30D158)
  val fillFrac=animateFloatAsState(pct.coerceIn(0,100)/100f,
   spring(dampingRatio=0.92f,stiffness=170f),label="chargeFill")
- Canvas(Modifier.width(58.dp).height(18.dp)){
+ Canvas(Modifier.width(34.dp).height(18.dp)){
   val w=size.width;val h=size.height
-  // Bolt (SF bolt.fill silhouette).
-  val bolt=Path().apply{
-   moveTo(w*0.20f,0f);lineTo(w*0.04f,h*0.56f);lineTo(w*0.15f,h*0.56f)
-   lineTo(w*0.09f,h);lineTo(w*0.30f,h*0.42f);lineTo(w*0.19f,h*0.42f)
-   close()}
-  drawPath(bolt,green)
-  // Battery: outline + terminal nub + proportional fill.
-  val bx=w*0.40f;val bw=w*0.52f;val by=h*0.18f;val bh=h*0.64f
-  drawRoundRect(Color.White.copy(alpha=0.45f),Offset(bx,by),
+  // Battery only, no bolt: green outline + fill + nub.
+  val bx=w*0.02f;val bw=w*0.86f;val by=h*0.18f;val bh=h*0.64f
+  drawRoundRect(green.copy(alpha=0.55f),Offset(bx,by),
    androidx.compose.ui.geometry.Size(bw,bh),
    androidx.compose.ui.geometry.CornerRadius(bh*0.32f,bh*0.32f),
    style=androidx.compose.ui.graphics.drawscope.Stroke(width=h*0.09f))
-  drawRoundRect(Color.White.copy(alpha=0.45f),
-   Offset(bx+bw+w*0.015f,h*0.38f),
+  drawRoundRect(green.copy(alpha=0.55f),
+   Offset(bx+bw+w*0.02f,h*0.38f),
    androidx.compose.ui.geometry.Size(w*0.035f,h*0.24f),
    androidx.compose.ui.geometry.CornerRadius(h*0.06f,h*0.06f))
   val fill=fillFrac.value.coerceIn(0f,1f)*(bw-h*0.22f)

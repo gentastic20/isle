@@ -191,6 +191,8 @@ class MainActivity:ComponentActivity(){
   // showTransient resets expanded, and the delayed re-assert below
   // must not collapse an expanded demo either.
   fun showDemo(){
+   if(i.getStringExtra("demo")=="privacy")
+    IslandStore.setPrivacy(camera=true,mic=false,location=true)
    if(i.getStringExtra("demo")=="stack"||
     i.getStringExtra("demo")=="multi"){
     IslandStore.setActivity(IslandState.Media("Midnight City","M83",
