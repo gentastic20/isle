@@ -160,6 +160,12 @@ start_demo 0 maps;       sleep 3; shot 38-island-maps-compact
 start_demo 0 maps expanded; sleep 3; shot 39-island-maps-expanded
 start_demo 0 flashlight; sleep 3; shot 40-island-flashlight-compact
 start_demo 0 idle;       sleep 2
+# Real in-app preview animation: record the Island tab preview
+# cycling its states (the README "see it move" asset source).
+start_demo 0; sleep 3
+timeout 40 adb shell screenrecord --time-limit 24 --bit-rate 8000000 /sdcard/preview.mp4 || true
+timeout 30 adb pull /sdcard/preview.mp4 screenshots/preview.mp4 || true
+ls -lh screenshots/preview.mp4 || true
 
 adb shell dumpsys activity services "$PKG" | grep -i islandservice || true
 ls -lh screenshots/
