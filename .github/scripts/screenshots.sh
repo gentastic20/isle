@@ -145,6 +145,12 @@ start_demo 0 recording;  sleep 3; shot 24-island-recording
 start_demo 0 flashlight expanded; sleep 3; shot 25-island-flashlight
 start_demo 0 locked;     sleep 3; shot 26-island-locked
 start_demo 0 picker;     sleep 3; shot 27-island-timer-picker
+start_demo 0 voice;      sleep 3; shot 28-island-voice-recording
+start_demo 0 voice expanded; sleep 3; shot 29-island-voice-expanded
+start_demo 0 dnd;        sleep 3; shot 30-island-dnd
+start_demo 0 multi;      sleep 3; shot 31-island-multi-compact
+start_demo 0 stack;      sleep 3; shot 32-island-stack
+start_demo 0 recording expanded; sleep 3; shot 33-island-recording-expanded
 start_demo 0 idle;       sleep 2
 
 adb shell dumpsys activity services "$PKG" | grep -i islandservice || true
@@ -159,7 +165,10 @@ for f in 01-tab-island 02-tab-updates 03-tab-about 04-island-media \
          20-island-minimal-split 21-island-minimal-restored \
          22-island-timer-unknown-expanded 23-island-charging \
          24-island-recording 25-island-flashlight 26-island-locked \
-         27-island-timer-picker; do
+         27-island-timer-picker \
+         28-island-voice-recording 29-island-voice-expanded \
+         30-island-dnd 31-island-multi-compact 32-island-stack \
+         33-island-recording-expanded; do
   sz=$(stat -c%s "screenshots/$f.png" 2>/dev/null || echo 0)
   echo "$f.png $sz bytes"
   [ "$sz" -gt 20000 ] || { echo "MISSING/BLANK screenshot: $f.png"; exit 1; }
@@ -190,4 +199,4 @@ for pair in "04-island-media 05-island-media-expanded" \
     exit 1
   fi
 done
-echo "All 27 screenshots captured, verified and distinct where required."
+echo "All 33 screenshots captured, verified and distinct where required."

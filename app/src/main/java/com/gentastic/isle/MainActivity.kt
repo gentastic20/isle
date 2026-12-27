@@ -184,7 +184,20 @@ class MainActivity:ComponentActivity(){
   // compact or caught the shade. Applied inside showDemo because
   // showTransient resets expanded, and the delayed re-assert below
   // must not collapse an expanded demo either.
-  fun showDemo(){when(state){is IslandState.Peek,is IslandState.Assistant,is IslandState.Alert->
+  fun showDemo(){
+   if(i.getStringExtra("demo")=="stack"||
+    i.getStringExtra("demo")=="multi"){
+    IslandStore.setActivity(IslandState.Media("Midnight City","M83",
+     playing=true,art=demoArt(),positionMs=65_000L,durationMs=245_000L))
+    IslandStore.setActivity(IslandState.Timer(
+     System.currentTimeMillis()+15*60_000L))
+    IslandStore.setActivity(IslandState.Recording(0,
+     startedAtMs=System.currentTimeMillis()-42_000L))
+    if(i.getStringExtra("demo")=="stack"){
+     IslandStore.expanded.value=true
+     IslandStore.stackShown.value=true}
+    return}
+   when(state){is IslandState.Peek,is IslandState.Assistant,is IslandState.Alert->
     IslandStore.showTransient(state);is IslandState.Idle->IslandStore.dismissTransient()
    else->IslandStore.setActivity(state)}
    if(i.getBooleanExtra("expanded",false))IslandStore.expanded.value=true

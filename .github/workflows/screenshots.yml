@@ -86,20 +86,26 @@ jobs:
             PKG=com.gentastic.isle;
             mkdir -p screenshots;
             timeout 60 adb wait-for-device;
-            timeout 30 adb shell am start -n "$PKG/.MainActivity" --activity-clear-top --activity-single-top --ei tab 0 --es demo media;
+            timeout 30 adb shell am start -n "$PKG/.MainActivity" --activity-clear-top --activity-single-top --ei tab 0 --es demo idle;
             sleep 4;
             timeout 30 adb shell rm -f /sdcard/morph.mp4;
-            timeout 30 adb shell screenrecord --time-limit 7 --bit-rate 8000000 /sdcard/morph.mp4 &
+            timeout 30 adb shell screenrecord --time-limit 16 --bit-rate 8000000 /sdcard/morph.mp4 &
             REC=$!;
-            sleep 1;
-            timeout 30 adb shell am start -n "$PKG/.MainActivity" --activity-clear-top --activity-single-top --ei tab 0 --es demo media --ez expanded true;
-            sleep 2;
+            sleep 6;
             timeout 30 adb shell am start -n "$PKG/.MainActivity" --activity-clear-top --activity-single-top --ei tab 0 --es demo media;
             sleep 2;
+            timeout 30 adb shell am start -n "$PKG/.MainActivity" --activity-clear-top --activity-single-top --ei tab 0 --es demo media --ez expanded true;
+            sleep 2;
+            timeout 30 adb shell am start -n "$PKG/.MainActivity" --activity-clear-top --activity-single-top --ei tab 0 --es demo multi;
+            sleep 2;
+            timeout 30 adb shell am start -n "$PKG/.MainActivity" --activity-clear-top --activity-single-top --ei tab 0 --es demo stack;
+            sleep 3;
             wait $REC || true;
             timeout 30 adb pull /sdcard/morph.mp4 screenshots/morph.mp4;
             command -v ffmpeg >/dev/null || sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg;
             ffmpeg -y -loglevel error -i screenshots/morph.mp4 -vf fps=10 screenshots/frame-%03d.png;
+            ffmpeg -y -loglevel error -i screenshots/morph.mp4 -vf "fps=12,scale=540:-1:flags=lanczos,split[s0][s1];[s0]palettegen=max_colors=128[p];[s1][p]paletteuse=dither=bayer" screenshots/transitions.gif;
+            ls -lh screenshots/transitions.gif screenshots/morph.mp4;
             ls screenshots/frame-*.png;
             uniq=$(md5sum screenshots/frame-*.png | cut -d" " -f1 | sort -u | wc -l | tr -d " ");
             echo "morph recording distinct frames: $uniq";
@@ -114,4 +120,5 @@ jobs:
             screenshots/*.png
             screenshots/*.txt
             screenshots/*.mp4
+            screenshots/*.gif
           if-no-files-found: error

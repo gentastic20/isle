@@ -41,9 +41,13 @@ Demo videos are coming soon.
 - One solid-black shell that morphs with a single spring system: idle,
   compact, detached minimal bubble, expanded card, and banner states
 - Content blur transitions, droplet split and merge for the minimal bubble
-- Tap to open, hold to expand, swipe up to collapse, swipe across to switch
-  activities, pull down again on an expanded card to see every active card
-- Touch area follows the visual shell, so nearby taps and shade pulls still work
+- Tap to open, hold to expand, swipe up to collapse, swipe across the compact
+  island to cycle to the next task, pull down again on an expanded card to
+  see every active card, swipe a stack card sideways to end that task
+- Touch area follows the visual shell only, so nearby taps and shade pulls
+  from the top edge still work, even with several activities up
+- Activity priority you can reorder (calls, recording, timers, flashlight,
+  media, live activities), with a one-tap Default reset
 - Lockscreen pill with lock state and unlock animation
 - Landscape placement stays at the camera area, with a settings toggle
 
@@ -53,7 +57,10 @@ Demo videos are coming soon.
 - Timer: countdown, expanded controls, and a scrub-ruler timer picker
 - Calls, maps directions, charging, flashlight with segmented brightness,
   ringer and silent alerts, and notification peeks
-- Screen-recording indicator inside the island
+- Screen and voice recording inside the island, with elapsed time and
+  stop/pause where the recording app offers them
+- Notification peeks queue behind banners and expanded cards instead of
+  rendering across them
 - Privacy and system indicators for camera, microphone, location, Bluetooth,
   Wi-Fi, airplane mode, Do Not Disturb, battery, and silent mode, each with
   its own toggle
@@ -65,7 +72,8 @@ Demo videos are coming soon.
 - Liquid glass in-app UI, with a toggle
 - Outside-tap swallow toggle
 - Status-bar replacement and optional accessibility overlay
-- Cycling preview scenes with blur transitions while you calibrate
+- Cycling preview scenes that match the real island states, cross-blurring
+  with the same transition the island itself uses
 
 **Assistant**
 
