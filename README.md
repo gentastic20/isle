@@ -63,7 +63,7 @@
   metadata that never blanks out mid-track
 - Timer: countdown with a clean digit roll, expanded controls, and a
   smooth scrub-ruler timer picker
-- Calls, maps directions (arrow-only compact, banner expanded),
+- Calls, maps directions (arrow and distance compact, banner expanded),
   charging, flashlight with a continuous beam-and-arc brightness control,
   ringer and silent alerts, and notification peeks that queue behind
   banners instead of rendering across them
