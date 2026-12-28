@@ -1553,7 +1553,11 @@ private fun presenceAlpha(dip:Float)=
    Column(Modifier.fillMaxWidth()){
     Spacer(Modifier.height(10.dp))
     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-     AppIcon(s.pkg);Spacer(Modifier.width(12.dp))
+     Box(Modifier.size(42.dp).clip(CircleShape).background(Color(0xFF2C2C2E)),contentAlignment=Alignment.Center){
+      val initial=s.name.trim().firstOrNull()?.uppercaseChar()?.toString()?:"?"
+      Text(initial,color=Color.White,fontSize=18.sp,fontWeight=FontWeight.SemiBold)
+     }
+     Spacer(Modifier.width(12.dp))
      Column(Modifier.weight(1f)){
       Text(s.name.ifBlank{"Call"},color=Color.White,fontSize=17.sp,
        fontWeight=FontWeight.SemiBold,maxLines=1,softWrap=false,overflow=TextOverflow.Clip)
