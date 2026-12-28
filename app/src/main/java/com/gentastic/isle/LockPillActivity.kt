@@ -162,6 +162,7 @@ class LockPillActivity:ComponentActivity(){
   registerReceiver(unlock,IntentFilter(Intent.ACTION_USER_PRESENT))
   setContent{
    val primary by IslandStore.primary.collectAsState()
+   val s by IslandStore.state.collectAsState()
    val expanded by IslandStore.expanded.collectAsState()
    val minimal by IslandStore.minimal.collectAsState()
    val cut by CutoutStore.info.collectAsState()
@@ -172,12 +173,11 @@ class LockPillActivity:ComponentActivity(){
    // gesture can set them; this guards state carried in).
    LaunchedEffect(minimal){
     if(minimal)IslandStore.minimal.value=false}
-   // Only the primary live activity renders here. Peeks,
-   // keyguard, so no banner card can cover the clock or
-   // widgets; idle renders nothing at all.
+   // Primary live activity / padlock / charging animation.
+   // No banner card covers the clock or widgets.
    val raw=primary
-   // Incoming call would render the big card; compact it.
    val shown=when{
+    (s as? IslandState.Alert)?.label=="Charging"->s
     expanded&&raw!=null&&raw !is IslandState.Idle->raw
     raw is IslandState.Recording->raw
     else->IslandState.Locked(open=false)}

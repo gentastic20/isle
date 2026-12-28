@@ -1064,8 +1064,10 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     val allActs by IslandStore.allActivities.collectAsState()
     val shownState=if(!locked)s else when{
      IslandStore.lockPillDismissed->IslandState.Idle
-     // Lockscreen pill: recording first, else padlock. Live
-     // activities stay in Now Bar / cards below, not crammed here.
+     // Charging alert animates on lockscreen; otherwise show
+     // recording or the padlock. Live activities stay in Now
+     // Bar / cards below, not crammed here.
+     (s as? IslandState.Alert)?.label=="Charging"->s
      expanded&&primary!=null&&primary !is IslandState.Idle->primary as IslandState
      primary is IslandState.Recording->primary as IslandState
      else->IslandState.Locked(open=false)}
@@ -1107,7 +1109,8 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     // activity. Room is reserved symmetrically (IslandGeom) so
     // the shell centre stays on the cutout; the left half of
     // the extra width is touch pad.
-    val bubbleKind=if(effMinimal)shownState
+    val bubbleKind=if(locked)null
+     else if(effMinimal)shownState
      else secondary?.takeIf{
       (shownState as? IslandState.Alert)?.label!="Charging"}
     val bubbleW=if(bubbleKind!=null&&!big)
