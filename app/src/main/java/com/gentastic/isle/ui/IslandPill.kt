@@ -5,6 +5,7 @@ import android.provider.AlarmClock
 import android.provider.Settings
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -2827,25 +2828,32 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
      glyphLit)},
    {})
   return}
- // Expanded tall squircle: beam cone fanning up from the torch
- // glyph at bottom centre, widening and brightening with level;
- // solid arc across the top = current level, dotted arc =
- // remaining range, sun glyph at the arc end. Vertical drag is
- // 1:1 continuous -- arc, beam and glyph track the finger with
- // no stepping and no snap-back on release.
+ // Expanded: beam cone fans up from the torch glyph. Vertical
+ // drag = brightness (1:1). Horizontal drag = beam width (1:1
+ // visual, Apple-like). Arc scales with width and fills with
+ // brightness; dotted remainder shows remaining range.
  var boxH by remember{mutableFloatStateOf(1f)}
+ var boxW by remember{mutableFloatStateOf(1f)}
+ var beamWidth by remember{mutableFloatStateOf(0.62f)}
+ val beamWidthNow by rememberUpdatedState(beamWidth)
  Box(Modifier.fillMaxSize()
-  .onSizeChanged{boxH=it.height.toFloat().coerceAtLeast(1f)}
+  .onSizeChanged{boxW=it.width.toFloat().coerceAtLeast(1f)
+   boxH=it.height.toFloat().coerceAtLeast(1f)}
   .pointerInput(interactive){if(interactive)
    detectTapGestures{off:Offset->
     applyBrightness(1f-off.y/boxH)}}
   .pointerInput(interactive){if(interactive)
-   detectVerticalDragGestures(
+   detectDragGestures(
     onDragStart={off->dragging=true
-     applyBrightness(1f-off.y/boxH)},
-    onVerticalDrag={change,_->
+     applyBrightness(1f-off.y/boxH)
+     beamWidth=(off.x/boxW).coerceIn(0.18f,1f)},
+    onDrag={change,drag->
      change.consume()
-     applyBrightness(1f-change.position.y/boxH)},
+     applyBrightness(1f-change.position.y/boxH)
+     val next=(beamWidthNow+drag.x/boxW).coerceIn(0.18f,1f)
+     if((next==0.18f||next==1f)&&beamWidth!=next)
+      hap(IsleHaptics.Kind.SLIDER_END)
+     beamWidth=next},
     onDragEnd={dragging=false},
     onDragCancel={dragging=false})},
   contentAlignment=Alignment.Center){
@@ -2853,65 +2861,63 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
    val w=size.width;val h=size.height
    val cx=w/2f
    val glyphCy=h*0.82f
-   val arcR=w*0.35f
-   val arcCy=h*0.30f
-   // Beam cone from the glyph head fanning up: width and
-   // alpha follow the level continuously.
+   val arcR=w*(0.30f+0.08f*beamWidth)
+   val arcCy=h*0.32f
+   // Beam cone: width follows horizontal drag, intensity follows
+   // brightness. Broad cone at wide setting, narrow at tight.
    if(on&&brightness>0.01f){
-    val spread=w*(0.05f+0.18f*brightness)
+    val spread=w*(0.05f+0.28f*beamWidth)
+    val topY=h*(0.18f-0.04f*brightness)
     val beam=Path().apply{
-     moveTo(cx-7.dp.toPx(),glyphCy-16.dp.toPx())
-     lineTo(cx-spread,h*0.16f)
-     quadraticBezierTo(cx,h*0.08f,cx+spread,h*0.16f)
-     lineTo(cx+7.dp.toPx(),glyphCy-16.dp.toPx())
+     moveTo(cx-8.dp.toPx(),glyphCy-18.dp.toPx())
+     lineTo(cx-spread,topY)
+     quadraticBezierTo(cx,topY-10.dp.toPx(),cx+spread,topY)
+     lineTo(cx+8.dp.toPx(),glyphCy-18.dp.toPx())
      close()}
     drawPath(beam,Color(0xFFFFD60A).copy(
-     alpha=0.06f+0.16f*brightness))
+     alpha=0.05f+0.14f*brightness))
     val core=Path().apply{
-     moveTo(cx-4.dp.toPx(),glyphCy-16.dp.toPx())
-     lineTo(cx-spread*0.45f,h*0.18f)
-     quadraticBezierTo(cx,h*0.12f,cx+spread*0.45f,h*0.18f)
-     lineTo(cx+4.dp.toPx(),glyphCy-16.dp.toPx())
+     moveTo(cx-4.dp.toPx(),glyphCy-18.dp.toPx())
+     lineTo(cx-spread*0.42f,topY+6.dp.toPx())
+     quadraticBezierTo(cx,topY-2.dp.toPx(),cx+spread*0.42f,topY+6.dp.toPx())
+     lineTo(cx+4.dp.toPx(),glyphCy-18.dp.toPx())
      close()}
     drawPath(core,Color(0xFFFFD60A).copy(
-     alpha=0.10f+0.20f*brightness))}
-   // Arc: dotted remainder first, solid level over it.
-   val arcRect=androidx.compose.ui.geometry.Rect(
-    cx-arcR,arcCy-arcR,cx+arcR,arcCy+arcR)
+     alpha=0.10f+0.22f*brightness))}
+   // Arc: dotted remainder then solid brightness fill.
    val startA=150f;val sweep=240f
-   val dotR=2.5.dp.toPx()
+   val dotR=2.2.dp.toPx()
    var a=startA
    while(a<=startA+sweep){
     val rad=a*0.017453292f
-    drawCircle(Color.White.copy(alpha=0.38f),dotR,
+    drawCircle(Color.White.copy(alpha=0.30f),dotR,
      Offset(cx+arcR*cos(rad),arcCy+arcR*sin(rad)))
     a+=6f}
    if(on&&brightness>0.005f)
     drawArc(Color.White,startA,sweep*brightness,false,
      Offset(cx-arcR,arcCy-arcR),Size(arcR*2f,arcR*2f),
      style=Stroke(3.dp.toPx(),cap=StrokeCap.Round))
-   // Sun glyph at the arc end (full level).
+   // Small sun marker at arc end.
    val endRad=(startA+sweep)*0.017453292f
    val sunC=Offset(cx+arcR*cos(endRad),arcCy+arcR*sin(endRad))
-   drawCircle(Color(0xFFFFD60A),5.dp.toPx(),sunC)
+   drawCircle(Color(0xFFFFD60A),4.dp.toPx(),sunC)
    for(i in 0 until 8){
     val rad=i*0.7853982f
     drawLine(Color(0xFFFFD60A),
-     Offset(sunC.x+cos(rad)*7.5.dp.toPx(),
-      sunC.y+sin(rad)*7.5.dp.toPx()),
-     Offset(sunC.x+cos(rad)*11.dp.toPx(),
-      sunC.y+sin(rad)*11.dp.toPx()),
-     2.dp.toPx(),StrokeCap.Round)}
+     Offset(sunC.x+cos(rad)*6.5.dp.toPx(),
+      sunC.y+sin(rad)*6.5.dp.toPx()),
+     Offset(sunC.x+cos(rad)*9.5.dp.toPx(),
+      sunC.y+sin(rad)*9.5.dp.toPx()),
+     1.8.dp.toPx(),StrokeCap.Round)}
    if(!on){
-    // Off tick above the glyph.
-    drawLine(Color.White.copy(alpha=0.55f),
-     Offset(cx-13.dp.toPx(),glyphCy-30.dp.toPx()),
-     Offset(cx+13.dp.toPx(),glyphCy-30.dp.toPx()),
-     3.5.dp.toPx(),StrokeCap.Round)}}
+    drawLine(Color.White.copy(alpha=0.50f),
+     Offset(cx-12.dp.toPx(),glyphCy-30.dp.toPx()),
+     Offset(cx+12.dp.toPx(),glyphCy-30.dp.toPx()),
+     3.dp.toPx(),StrokeCap.Round)}}
   Box(Modifier.align(Alignment.BottomCenter)
    .padding(bottom=14.dp)){
    TorchGlyph(on,Modifier.size(44.dp),glyphLit)}
-  // Tap the glyph to toggle; drag anywhere else for level.
+  // Tap glyph to toggle; drag elsewhere for brightness/width.
   Box(Modifier.align(Alignment.BottomCenter)
    .padding(bottom=6.dp).size(64.dp).clip(CircleShape)
    .clickable(interactionSource=remember{MutableInteractionSource()},
