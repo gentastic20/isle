@@ -2085,7 +2085,7 @@ private fun isNavLive(s:IslandState.Live):Boolean=
  s.routeProgress>=0||s.pkg.contains("maps",true)||
  s.pkg.contains("waze",true)||s.pkg.contains("navigation",true)
 private val NavLeadDistanceRe=Regex(
- """^\s*(\d+(?:[.,]\d+)?\s*(?:km|mi|m|ft|yd))\s*[\u00b7\u2022\-\u2013:]\s*(.+)$""")
+ """^\s*(\d+(?:[.,]\d+)?\s*(?:km|mi|m|ft|yd))\s*[·•\-–:]\s*(.+)$""")
 private val NavEtaClockRe=Regex(
  """(?i)\b(?:arriv\w*|eta)\b[^0-9]{0,12}(\d{1,2}:\d{2}\s*(?:am|pm)?)""")
 private val NavClockRe=Regex("""\b(\d{1,2}:\d{2}\s*(?:am|pm))\b""",
@@ -2133,7 +2133,7 @@ private fun navInfo(s:IslandState.Live):NavInfo{
   rawInstruction.isBlank()||rawInstruction.equals("Navigation",true)->s.subText.ifBlank{s.text}.ifBlank{rawInstruction}
   else->rawInstruction
  }
- val summary=Regex("(?i)^\\d+\\s*min\\s*[\\u00b7\\u2022-]\\s*\\d+(?:[.,]\\d+)?\\s*(?:km|mi|m).*").matches(instructionRaw)
+ val summary=Regex("(?i)^\\d+\\s*min\\s*[·•-]\\s*\\d+(?:[.,]\\d+)?\\s*(?:km|mi|m).*").matches(instructionRaw)
  val instruction=if(summary)listOf(s.text,s.subText).firstOrNull{Regex("(?i)\\b(head|turn|continue|merge|exit|keep|bear|roundabout)\\b").containsMatchIn(it)}?:"Directions" else instructionRaw.ifBlank{"Directions"}
  val distance=s.distanceText.ifBlank{
   lead?.groupValues?.get(1)?.trim().orEmpty()}
