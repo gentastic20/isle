@@ -517,16 +517,17 @@ class MainActivity:ComponentActivity(){
 
  @Composable private fun UpdateBanner(r:ReleaseInfo,onFail:()->Unit){
   val scope=rememberCoroutineScope();var busy by remember{mutableStateOf(false)}
-  IosGroup{
-   IosRow(IosIconKind.Download,Ios.Blue,"Update available",
-    "Isle ${r.tag} is ready to install")
-   IosDivider()
-   Box(Modifier.padding(16.dp)){
-    IosButton(if(busy)"Downloading…" else "Download & Install",enabled=!busy){
-     if(!busy){busy=true;scope.launch{
-      val f=withContext(Dispatchers.IO){Updater.download(this@MainActivity,r){}}
-      busy=false;if(f!=null)Updater.install(this@MainActivity,f)
-      else onFail()}}}}}}
+  fun startUpdate(){if(!busy){busy=true;scope.launch{
+   val f=withContext(Dispatchers.IO){Updater.download(this@MainActivity,r){}}
+   busy=false;if(f!=null)Updater.install(this@MainActivity,f)
+   else onFail()}}}
+  Box(Modifier.clickable(enabled=!busy){startUpdate()}){
+   IosGroup{
+    IosRow(IosIconKind.Download,Ios.Blue,"Update available",
+     "Isle ${r.tag} is ready to install")
+    IosDivider()
+    Box(Modifier.padding(16.dp)){
+     IosButton(if(busy)"Downloading…" else "Download & Install",enabled=!busy){startUpdate()}}}}}
 
  @Composable private fun AppIcon(size:androidx.compose.ui.unit.Dp){
   Image(painterResource(R.drawable.ic_launcher_foreground),"Isle",
