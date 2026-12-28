@@ -31,6 +31,8 @@ data class ReleaseInfo(
 object Updater {
     /** Last install outcome, shown in the Updates tab (set by InstallReceiver). */
     val installStatus = MutableStateFlow<String?>(null)
+    /** Current APK download progress (0f = idle, 1f = complete, -1f = unknown size). */
+    val downloadProgress = MutableStateFlow<Float>(-1f)
     /** Why the last check failed (rate limit / offline / no release). */
     val checkError = MutableStateFlow<String?>(null)
     /** Signature warning from the last verifyApk, if any. Kept separate
