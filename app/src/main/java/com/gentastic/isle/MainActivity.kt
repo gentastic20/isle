@@ -201,8 +201,8 @@ class MainActivity:ComponentActivity(){
    "stack","multi"->IslandState.Idle
    "hello"->IslandState.Hello
    "silent"->IslandState.Alert("Silent","","","silent")
-   "ring"->IslandState.Alert("Ring","","","silent")
-   "vibrate"->IslandState.Alert("Vibrate","","","silent")
+   "ring"->IslandState.Alert("Ring","","","ring")
+   "vibrate"->IslandState.Alert("Vibrate","","","vibrate")
    else->return}
   IslandService.start(this)
   clearDemo() // each demo starts compact, nothing left over
