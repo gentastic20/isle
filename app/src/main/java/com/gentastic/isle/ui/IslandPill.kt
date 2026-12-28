@@ -220,6 +220,7 @@ private val LocalHoleShift=staticCompositionLocalOf{0f}
    "live:${isNavLive(s)}:${s.progress>=0}:${s.text.isBlank()}"
   is IslandState.Call->"call:${s.incoming}"
   is IslandState.Recording->"rec:${s.countdown>0}:${s.voice}"
+  is IslandState.Stopwatch->"stopwatch:${s.elapsedMs}"
   else->s.key}
  val presentation=presentationKey(state)
  LaunchedEffect(presenceMorph){
@@ -262,9 +263,11 @@ private val LocalHoleShift=staticCompositionLocalOf{0f}
   state is IslandState.Peek||state is IslandState.Timer||
   state is IslandState.Live||state is IslandState.Call||
   state is IslandState.Recording||isFlash(state)||
-  state is IslandState.Ringing)
+  state is IslandState.Ringing||
+  state is IslandState.Stopwatch)
  val targetMinimal=minimal&&!targetExpanded&&
-  (state is IslandState.Media||state is IslandState.Timer)
+  (state is IslandState.Media||state is IslandState.Timer||
+   state is IslandState.Stopwatch)
  LaunchedEffect(state::class,state.key,targetExpanded,targetMinimal,
   stackActive,stackCount,presentation){
   if(displayed::class==state::class&&displayed.key==state.key&&
