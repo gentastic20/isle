@@ -2397,13 +2397,13 @@ private fun fmtMs(ms:Long):String{val sec=ms/1000
   outgoing?.let{old->
    IosGlyph(old,Color.White,Modifier.size(glyph).graphicsLayer{
     val v=p.value.coerceIn(0f,1f)
-    alpha=1f-v;val sc=scale*(1f-0.14f*v);scaleX=sc*(1f+0.028f*kotlin.math.sin(locationAnim.value*3.14159f));scaleY=sc*(1f-0.012f*kotlin.math.sin(locationAnim.value*3.14159f))
+    alpha=1f-v;val sc=scale*(1f-0.14f*v);scaleX=sc;scaleY=sc
     setBlur(outBlur,9f*v*v)})}
   IosGlyph(shown,Color.White,Modifier.size(glyph).graphicsLayer{
    val v=p.value.coerceIn(0f,1f)
    alpha=if(outgoing!=null)v else 1f
    val sc=scale*(if(outgoing!=null)0.86f+0.14f*v else 1f)
-   scaleX=sc*(1f+0.028f*kotlin.math.sin(locationAnim.value*3.14159f));scaleY=sc*(1f-0.012f*kotlin.math.sin(locationAnim.value*3.14159f))
+   scaleX=sc;scaleY=sc
    setBlur(inBlur,if(outgoing!=null)9f*(1f-v)*(1f-v) else 0f)})}}
 @Composable private fun GlassButton(label:String,interactive:Boolean,onClick:()->Unit){
  // Apple expanded-island buttons: flat white-16% capsule, NO border
@@ -2488,7 +2488,7 @@ private fun fmtRem(rem:Long):String=
    maxLines=1,softWrap=false,modifier=Modifier.graphicsLayer{
     val v=p.value.coerceIn(0f,1f);val e=v*v*(3f-2f*v)
     alpha=1f-e;translationY=e*size.value*0.42f.dp.toPx()
-    val sc=1f-0.12f*e;scaleX=sc*(1f+0.028f*kotlin.math.sin(locationAnim.value*3.14159f));scaleY=sc*(1f-0.012f*kotlin.math.sin(locationAnim.value*3.14159f))
+    val sc=1f-0.12f*e;scaleX=sc;scaleY=sc
     setBlur(outBlur,7f*4f*e*(1f-e))})}
   Text(shown.toString(),color=color,fontSize=size,
    fontWeight=FontWeight.SemiBold,style=Tabular,lineHeight=size,
@@ -2496,7 +2496,7 @@ private fun fmtRem(rem:Long):String=
     val v=p.value.coerceIn(0f,1f);val e=v*v*(3f-2f*v)
     alpha=e
     translationY=-(1f-e)*size.value*0.42f.dp.toPx()
-    val sc=0.88f+0.12f*e;scaleX=sc*(1f+0.028f*kotlin.math.sin(locationAnim.value*3.14159f));scaleY=sc*(1f-0.012f*kotlin.math.sin(locationAnim.value*3.14159f))
+    val sc=0.88f+0.12f*e;scaleX=sc;scaleY=sc
     setBlur(inBlur,7f*4f*e*(1f-e))})}}
 /** Shared timer-ring total. The state carries no total, so the
  * total is the largest remaining seen for this timer, kept in
@@ -2671,12 +2671,12 @@ private fun GraphicsLayerScope.setBlur(cache:MorphBlurCache,blurDp:Float){
  Box(Modifier.size(size)){
   if(hasPrev)Box(Modifier.fillMaxSize().graphicsLayer{
     val v=p.value.coerceIn(0f,1f);val e=v*v*(3f-2f*v)
-    alpha=1f-e;val sc=1f+0.07f*e;scaleX=sc*(1f+0.028f*kotlin.math.sin(locationAnim.value*3.14159f));scaleY=sc*(1f-0.012f*kotlin.math.sin(locationAnim.value*3.14159f))
+    alpha=1f-e;val sc=1f+0.07f*e;scaleX=sc;scaleY=sc
     setBlur(outBlur,10f*v*v)}){ArtBitmap(prevArt,size,circle)}
   Box(Modifier.fillMaxSize().graphicsLayer{
     val v=p.value.coerceIn(0f,1f);val e=v*v*(3f-2f*v)
     alpha=if(hasPrev)e else 1f
-    val sc=if(hasPrev)0.93f+0.07f*e else 1f;scaleX=sc*(1f+0.028f*kotlin.math.sin(locationAnim.value*3.14159f));scaleY=sc*(1f-0.012f*kotlin.math.sin(locationAnim.value*3.14159f))
+    val sc=if(hasPrev)0.93f+0.07f*e else 1f;scaleX=sc;scaleY=sc
     setBlur(inBlur,if(hasPrev)10f*(1f-v)*(1f-v) else 0f)}){
    ArtBitmap(shownArt,size,circle)}}}
 /** Title/artist with a subtle blur transition on track change:
@@ -2893,7 +2893,7 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
   // width, lit yellow while on, grey while off.
   HoleSlots(holeGuardDp,
    {TorchGlyph(on,Modifier.size(21.dp).graphicsLayer{
-     val sc=0.92f+0.08f*litState.value;scaleX=sc*(1f+0.028f*kotlin.math.sin(locationAnim.value*3.14159f));scaleY=sc*(1f-0.012f*kotlin.math.sin(locationAnim.value*3.14159f))},
+     val sc=0.92f+0.08f*litState.value;scaleX=sc;scaleY=sc},
      glyphLit)},
    {})
   return}
