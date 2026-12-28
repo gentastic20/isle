@@ -2169,8 +2169,10 @@ private fun navInfo(s:IslandState.Live):NavInfo{
  * softWrap=false so they cannot ellipsise mid-word. */
 @Composable private fun LiveCompact(s:IslandState.Live,holeGuardDp:Float,minimalPresent:Boolean=false,scaleF:Float=1f){
  if(!isNavLive(s)){
+  val isStopwatch=s.subText.equals("Stopwatch",true)&&s.startedAtMs>0L
   HoleSlots(holeGuardDp,{AppIcon(s.pkg,(24f*scaleF).dp)},
-   {Text(if(s.progress in 1..100)"${s.progress}%"
+   {if(isStopwatch)ElapsedText(s.startedAtMs)
+    else Text(if(s.progress in 1..100)"${s.progress}%"
      else s.text.ifBlank{s.title},
      color=Color(0xFF30D158),fontSize=(15f*scaleF).sp,style=Tabular,
      fontWeight=FontWeight.SemiBold,maxLines=1,

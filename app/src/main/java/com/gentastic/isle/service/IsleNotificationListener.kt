@@ -316,11 +316,12 @@ class IsleNotificationListener:NotificationListenerService(){
    isStopwatch->{
     val t=Regex("(\\d{1,2}:\\d{2}(?::\\d{2})?)").find(text)?.value
      ?:Regex("(\\d{1,2}:\\d{2}(?::\\d{2})?)").find(title)?.value.orEmpty()
+    val startMs = if(sbn.postTime>0)sbn.postTime else System.currentTimeMillis()
     sources["live:"]=sbn.key
     IslandStore.setActivity(IslandState.Live(
      title=title.ifBlank{"Stopwatch"},text=t.ifBlank{text.ifBlank{"Running"}},
      pkg=sbn.packageName,progress=-1,openIntent=n.contentIntent,
-     key="live:",subText="Stopwatch"))
+     key="live:",subText="Stopwatch",startedAtMs=startMs))
    }
    isCall->{
     val incoming=answer!=null
