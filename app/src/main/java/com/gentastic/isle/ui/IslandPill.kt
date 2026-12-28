@@ -2124,9 +2124,12 @@ private fun navInfo(s:IslandState.Live):NavInfo{
  val lead=NavLeadDistanceRe.find(s.title)
  val rawInstruction=s.headingText.ifBlank{
   lead?.groupValues?.get(2)?.trim()?:s.title}
- val instruction=if(rawInstruction.matches(
-  Regex("""\d+(?:[.,]\d+)?\s*(?:km|mi|m|ft|yd)""")))
-  "Navigation" else rawInstruction.ifBlank{"Navigation"}
+ val instructionRaw=when{
+  rawInstruction.matches(Regex("""\d+(?:[.,]\d+)?\s*(?:km|mi|m|ft|yd)"""))->s.subText.ifBlank{s.text}
+  rawInstruction.isBlank()||rawInstruction.equals("Navigation",true)->s.subText.ifBlank{s.text}.ifBlank{rawInstruction}
+  else->rawInstruction
+ }
+ val instruction=instructionRaw.ifBlank{"Directions"}
  val distance=s.distanceText.ifBlank{
   lead?.groupValues?.get(1)?.trim().orEmpty()}
  val eta=s.etaText.ifBlank{
