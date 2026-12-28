@@ -558,7 +558,8 @@ private val LocalHoleShift=staticCompositionLocalOf{0f}
   displayed is IslandState.Alert||displayed is IslandState.Hello->
    IslandStore.dismissTransient()
   displayed is IslandState.Idle->Unit // idle tap does nothing
-  else->openApp()}})
+  displayed is IslandState.Ringing->Unit // system settings: no foreground switch
+   else->openApp()}})
  val longH by rememberUpdatedState({
   hap(IsleHaptics.Kind.LONG);when{
   displayed is IslandState.Ringing->Unit // focus state: no toggle
