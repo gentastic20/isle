@@ -134,7 +134,7 @@ object IslandGeom{
  fun shellCentreOffsetDp(rightExtraDp:Float):Float=
   0f
  fun windowHeightDp(presetHDp:Float):Float=
-  presetHDp+TOUCH_TOP_DP+TOUCH_BOTTOM_DP
+  maxOf(presetHDp,36.7f)+TOUCH_TOP_DP+TOUCH_BOTTOM_DP
  /** Stack (all-cards) shell height: up to four 76dp cards
   * with 8dp gaps inside 12dp vertical padding, plus a slim
   * "+n more" row when more activities are waiting. Shared
