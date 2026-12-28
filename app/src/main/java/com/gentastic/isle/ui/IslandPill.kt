@@ -2838,12 +2838,12 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
    val w=size.width;val h=size.height
    val cx=w/2f
    val glyphCy=h*0.82f
-   val arcR=w*0.32f
+   val arcR=w*0.35f
    val arcCy=h*0.30f
    // Beam cone from the glyph head fanning up: width and
    // alpha follow the level continuously.
    if(on&&brightness>0.01f){
-    val spread=w*(0.06f+0.20f*brightness)
+    val spread=w*(0.05f+0.18f*brightness)
     val beam=Path().apply{
      moveTo(cx-7.dp.toPx(),glyphCy-16.dp.toPx())
      lineTo(cx-spread,h*0.16f)
@@ -2864,13 +2864,13 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
    val arcRect=androidx.compose.ui.geometry.Rect(
     cx-arcR,arcCy-arcR,cx+arcR,arcCy+arcR)
    val startA=150f;val sweep=240f
-   val dotR=2.2.dp.toPx()
+   val dotR=2.5.dp.toPx()
    var a=startA
    while(a<=startA+sweep){
     val rad=a*0.017453292f
     drawCircle(Color.White.copy(alpha=0.38f),dotR,
      Offset(cx+arcR*cos(rad),arcCy+arcR*sin(rad)))
-    a+=8f}
+    a+=6f}
    if(on&&brightness>0.005f)
     drawArc(Color.White,startA,sweep*brightness,false,
      Offset(cx-arcR,arcCy-arcR),Size(arcR*2f,arcR*2f),
@@ -2878,7 +2878,7 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
    // Sun glyph at the arc end (full level).
    val endRad=(startA+sweep)*0.017453292f
    val sunC=Offset(cx+arcR*cos(endRad),arcCy+arcR*sin(endRad))
-   drawCircle(Color(0xFFFFD60A),6.dp.toPx(),sunC)
+   drawCircle(Color(0xFFFFD60A),5.dp.toPx(),sunC)
    for(i in 0 until 8){
     val rad=i*0.7853982f
     drawLine(Color(0xFFFFD60A),
