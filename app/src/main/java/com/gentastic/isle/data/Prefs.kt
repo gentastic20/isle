@@ -75,6 +75,10 @@ class Prefs(c:Context){private val p=c.getSharedPreferences("isle",0)
   p.getString("priorityOrder",null))
   set(v)=p.edit().putString("priorityOrder",
    PriorityOrder.serialize(v)).apply()
+ // When on, the most recently interacted/foreground app's
+ // activity owns the island (over priority order).
+ var recentFocus get()=p.getBoolean("recentFocus",true)
+  set(v)=p.edit().putBoolean("recentFocus",v).apply()
  var onboarded get()=p.getBoolean("onboarded",false); set(v)=p.edit().putBoolean("onboarded",v).apply()
  var autoUpdate get()=p.getBoolean("autoUpdate",true); set(v)=p.edit().putBoolean("autoUpdate",v).apply()
  var lastUpdateCheck get()=p.getLong("lastUpdateCheck",0L); set(v)=p.edit().putLong("lastUpdateCheck",v).apply()

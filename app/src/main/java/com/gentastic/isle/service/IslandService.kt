@@ -1046,6 +1046,8 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
        k=="hairline"||k=="swallowOutsideTap")prefTick++}
      onDispose{prefs.unlisten(l)}}
     @Suppress("UNUSED_EXPRESSION") prefTick
+    IslandStore.recentFocusEnabled=prefs.recentFocus
+    IslandStore.setPriorityOrder(prefs.priorityOrder)
     val key=cut?.let{"_${it.displayId}_${it.rotation}"}?: ""
     val landscape=cut?.rotation==1||cut?.rotation==3
     val anchor=if(landscape)prefs.calibX(key).coerceIn(-400f,400f)

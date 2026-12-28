@@ -929,6 +929,12 @@ class MainActivity:ComponentActivity(){
    order=PriorityOrder.parse(next.joinToString(","))
    prefs.priorityOrder=order
    IslandStore.setPriorityOrder(order)}
+  var recentFocus by remember{mutableStateOf(prefs.recentFocus)}
+  IosGroup(header="Focus",
+   footer="When on, the most recently used app's activity comes forward."){
+   IosToggleRow(IosIconKind.Expand,Ios.Blue,"Recent app focus",null,recentFocus){
+    recentFocus=it;prefs.recentFocus=it;IslandStore.recentFocusEnabled=it}}
+  Spacer(Modifier.height(10.dp))
   val icons=mapOf("call" to (IosIconKind.Phone to Ios.Green),
    "recording" to (IosIconKind.Camera to Ios.Red),
    "timer" to (IosIconKind.Clock to Ios.Orange),

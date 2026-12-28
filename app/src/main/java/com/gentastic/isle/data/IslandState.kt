@@ -469,12 +469,16 @@ object IslandStore{
  private val fgHandler:android.os.Handler?=try{
   android.os.Handler(android.os.Looper.getMainLooper())}
   catch(e:Exception){null}
+ private fun applyRecentFocus(pkg:String?){
+  if(!recentFocusEnabled||pkg.isNullOrBlank())return
+  val match=activities.lastOrNull{pkgOf(it)==pkg && !isDormant(it)} ?: return
+  focusKey=match.key;focusUntilMs=Long.MAX_VALUE;focusPinned=false}
  private val applyPendingFg=Runnable{
   synchronized(this@IslandStore){
    if(!pendingFgSet)return@Runnable
    val pkg=pendingFg;pendingFgSet=false;pendingFg=null
    if(foregroundPkg.value!=pkg){
-    foregroundPkg.value=pkg;recompute()}}}
+    foregroundPkg.value=pkg;applyRecentFocus(pkg);recompute()}}}
  /** One writer, arbitrated (ForegroundArbiter): accessibility
   * is authoritative while connected, usage is fallback/heal,
   * and every accepted change settles before suppression
@@ -492,7 +496,7 @@ object IslandStore{
   fgHandler?.removeCallbacks(applyPendingFg)
   if(d.settleMs<=0L||fgHandler==null){pendingFgSet=false
    if(foregroundPkg.value!=pkg){
-    foregroundPkg.value=pkg;recompute()};return}
+    foregroundPkg.value=pkg;applyRecentFocus(pkg);recompute()};return}
   pendingFg=pkg;pendingFgSet=true
   fgHandler?.postDelayed(applyPendingFg,d.settleMs)}
  private fun pkgOf(s:IslandState):String=when(s){
@@ -568,6 +572,7 @@ object IslandStore{
   * plain focus only breaks priority ties, so the tap used to do
   * nothing visible. A call still preempts a pinned focus. */
  private var focusPinned=false
+ @Volatile var recentFocusEnabled:Boolean=true
  /** Dormant activities the island has finished with (Gen: music
   * not playing, no timer, nothing for ~10s -> island EMPTY,
   * exactly like iPhone). Paused media/timer used to shrink to a
