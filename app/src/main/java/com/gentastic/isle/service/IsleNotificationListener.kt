@@ -318,7 +318,7 @@ class IsleNotificationListener:NotificationListenerService(){
      ?:Regex("(\\d{1,2}:\\d{2}(?::\\d{2})?)").find(title)?.value.orEmpty()
     val elapsed=Regex("(\\d{1,2}):(\\d{2})(?::(\\d{2}))?").find(t)?.let{m->val a=m.groupValues[1].toLong();val b=m.groupValues[2].toLong();val c=m.groupValues[3].toLongOrNull();(if(c!=null)a*3600+b*60+c else a*60+b)*1000L}?:0L
     val prev=IslandStore.activity("live:${sbn.packageName}") as? IslandState.Live
-    val startMs=prev?.startedAtMs?.takeIf{it>0&&prev.subText.equals("Stopwatch",true)}?:(System.currentTimeMillis()-elapsed)
+    val startMs=prev?.takeIf{it.startedAtMs>0&&it.subText.equals("Stopwatch",true)}?.startedAtMs?:(System.currentTimeMillis()-elapsed)
     sources["live:${sbn.packageName}"]=sbn.key
     IslandStore.setActivity(IslandState.Live(
      title=title.ifBlank{"Stopwatch"},text=t.ifBlank{text.ifBlank{"Running"}},
