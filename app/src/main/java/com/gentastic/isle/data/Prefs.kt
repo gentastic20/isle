@@ -48,6 +48,9 @@ class Prefs(c:Context){private val p=c.getSharedPreferences("isle",0)
  var indMic get()=p.getBoolean("indMic",true); set(v)=p.edit().putBoolean("indMic",v).apply()
  var indCamera get()=p.getBoolean("indCamera",true); set(v)=p.edit().putBoolean("indCamera",v).apply()
  var indLocation get()=p.getBoolean("indLocation",false); set(v)=p.edit().putBoolean("indLocation",v).apply()
+  // Top padding offset offset from the automatic cutout centre.
+  // Default 22dp (S24 calibrated to 17.2dp via Settings → Island → Calibration → Top padding).
+  var touchTopDp get()=p.getFloat("touchTopDp",22f).coerceIn(10f,40f); set(v)=p.edit().putFloat("touchTopDp",v.coerceIn(10f,40f)).apply()
  var indBluetooth get()=p.getBoolean("indBluetooth",true); set(v)=p.edit().putBoolean("indBluetooth",v).apply()
  var indWifi get()=p.getBoolean("indWifi",true); set(v)=p.edit().putBoolean("indWifi",v).apply()
  var indAirplane get()=p.getBoolean("indAirplane",true); set(v)=p.edit().putBoolean("indAirplane",v).apply()
