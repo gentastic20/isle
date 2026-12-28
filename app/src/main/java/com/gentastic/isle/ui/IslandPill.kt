@@ -738,6 +738,17 @@ private val LocalVoiceWavePhase=staticCompositionLocalOf{0f}
    if(!privacyActive){val m=MorphMotion.spring(MorphMotion.Phase.COLLAPSE)
     privacyAnim.animateTo(0f,spring(dampingRatio=m.damping,
      stiffness=m.stiffness));privacyShown=false}}}
+ // Location: left outside only. Blur/fade out when expanded.
+ var locationShown by remember{mutableStateOf(false)}
+ val locationAnim=remember{Animatable(0f)}
+ val locationTarget=showLocation&&!big
+ LaunchedEffect(locationTarget){
+  if(locationTarget){locationShown=true
+   locationAnim.animateTo(1f,spring(dampingRatio=bubbleMotion.damping,
+    stiffness=bubbleMotion.stiffness))}
+  else if(locationShown){val m=MorphMotion.spring(MorphMotion.Phase.COLLAPSE)
+   locationAnim.animateTo(0f,spring(dampingRatio=m.damping,
+    stiffness=m.stiffness));locationShown=false}}
  // Root fills the overlay window and carries the gesture loop,
  // so the hit area is the full shell plus the window's
  // transparent pad (IslandGeom: 30dp sides, 22 top, 34 bottom,
@@ -1061,8 +1072,9 @@ private val LocalVoiceWavePhase=staticCompositionLocalOf{0f}
     SharedMediaGlide(morph,presenceWeight,
      mediaDisplayed!!,fromExp,compactW,expandedW)}}}}
   // Left-side location indicator (outside island only).
-  if(showLocation){
+  if(locationShown){
    val locD=indicatorDiameterDp
+   val locBlur=remember{MorphBlurCache()}
    Box(Modifier.layout{measurable,constraints->
      val dpx=locD.dp.roundToPx()
      val placeable=measurable.measure(Constraints.fixed(dpx,dpx))
@@ -1073,7 +1085,16 @@ private val LocalVoiceWavePhase=staticCompositionLocalOf{0f}
      val x=shellLeft-IslandGeom.SIDE_GAP_DP.dp.toPx()-dpx
      val y=IslandGeom.TOUCH_TOP_DP.dp.toPx()+compactHF.dp.toPx()/2f-dpx/2f
      layout(rw,rh){placeable.place(x.toInt(),y.toInt())}
-    }.size(locD.dp).graphicsLayer{alpha=presenceAlphaState.value}
+    }.size(locD.dp).graphicsLayer{
+     val a=locationAnim.value.coerceIn(0f,1f)
+     alpha=a*presenceAlphaState.value
+     val sc=0.72f+0.28f*a; scaleX=sc; scaleY=sc
+     val blurDp=if(a<=0.01f||a>=0.99f)0f else 8f*(1f-a)
+     val step=(blurDp/0.25f).toInt()
+     renderEffect=if(step<=0){locBlur.step=-1;locBlur.effect=null;null}
+      else{if(locBlur.step!=step){val r=(step*0.25f).dp.toPx();locBlur.step=step
+       locBlur.effect=BlurEffect(r,r,TileMode.Decal)};locBlur.effect}
+    }
     .drawBehind{
      drawCircle(Color.Black,size.minDimension/2f,center)
      val swd=maxOf(1f,hairlineDp.dp.toPx())
