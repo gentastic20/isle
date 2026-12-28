@@ -85,4 +85,17 @@ class MorphMotionTest {
                 (MediaSlots.COMPACT_WAVE_H / MediaSlots.EXPANDED_WAVE_H),
             0.001f)
     }
+
+    @Test fun lensGuardStaysCentredWithPrivacyInset() {
+        val padH = 14f
+        for (shellW in listOf(166f, 230f, 265f, 360f)) {
+            for (inset in listOf(0f, 26f, 43f, 58f)) {
+                val rowW = shellW - 2f * padH - inset
+                assertEquals(shellW / 2f - padH,
+                    HoleGuard.guardCentreInRowDp(rowW, inset), 0.0001f)
+                // Both slots have positive width alongside the lens guard.
+                assertTrue(rowW > 31.3f)
+            }
+        }
+    }
 }

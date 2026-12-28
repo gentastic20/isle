@@ -54,6 +54,11 @@ import kotlin.math.sin
 /** Tabular figures: digits never shift layout per second,
  * without the cheap monospace font. */
 private val Tabular=TextStyle(fontFeatureSettings="tnum")
+/** Symmetric right-side inset (detached bubble / privacy disc)
+ * applied by MorphLayer. HoleSlots reads it to keep the empty lens
+ * guard centred on the physical camera even when content is
+ * inset asymmetrically for a right-side indicator. */
+private val LocalHoleShift=staticCompositionLocalOf{0f}
 /** Gestures: tap = open app, touch-and-hold = expand (empty
  * island = a small left-right wiggle, no expand), swipe down or
  * from the centre outward = expand, swipe up or from a side
@@ -93,6 +98,8 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
  var underActivities by remember{mutableStateOf<List<IslandState>>(emptyList())}
  var underStackCount by remember{mutableIntStateOf(0)}
  val underPresent=remember{floatArrayOf(0f,0f,0f,0f)}
+ val underTrailingPad=remember{floatArrayOf(0f)}
+ val prevTrailingPad=remember{floatArrayOf(0f)}
  var shownExpanded by remember{mutableStateOf(false)}
  var shownMinimal by remember{mutableStateOf(false)}
  var shownStack by remember{mutableStateOf(false)}
@@ -647,6 +654,14 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
  // (tap-switch: old primary drops into the bubble) instead of an
  // instant glyph cut. Read in the layer phase only.
  val bubbleGlyphMorph=remember{Animatable(1f)}
+ // Hit gating crosses only twice per split/merge, so composition
+ // never subscribes to per-frame bubble progress. A budding or
+ // merged bubble is visually invisible and must not eat taps
+ // meant for the shell or the status bar beside it.
+ var bubbleHittable by remember{mutableStateOf(false)}
+ LaunchedEffect(Unit){snapshotFlow{
+  bubbleFrac.value>0.45f&&presenceAlphaState.value>0.45f
+ }.collect{bubbleHittable=it}}
  var lastBubbleGlyphKey by remember{mutableStateOf<String?>(null)}
  LaunchedEffect(bubbleGlyph?.key){
   val k=bubbleGlyph?.key
@@ -970,6 +985,12 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
    // its edges at full size. Expanded cards keep full size.
    val glyphScale=(kotlin.math.sqrt(calibScaleX*calibScaleY))
     .coerceIn(0.65f,1.35f)
+   // Right-side inset for an in-shell privacy disc beside a bubble,
+   // sized from the actual indicator diameter so the disc never
+   // overlaps the trailing slot. Retained for outgoing layers so
+   // their slots don't jump when the indicator disappears.
+   val trailingInset=if(privacyActive&&bubbleState!=null&&!big)
+    indicatorDiameterDp+6f else 0f
    // Third layer for A->B->C interruptions: A melts out from its
    // exact last alpha/blur while B resolves out and C resolves in.
    if(underPresent[0]>0.01f)underPrevious?.let{(old,oldExpanded,oldMinimal)->
@@ -979,7 +1000,7 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
      else sizeFor(old,oldExpanded,oldMinimal)
     MorphLayer(morph,presenceWeight,false,old,oldExpanded,oldMinimal,
      minOf(pw,if(maxWDp>0f)maxWDp.dp else pw),ph,
-     stack=underWasStack,
+     stack=underWasStack,trailingPad=underTrailingPad[0].dp,
      retainedStart=MorphMotion.Layer(underPresent[0],underPresent[1],
       underPresent[2],underPresent[3])){
      if(underWasStack)StackContent(underActivities)
@@ -993,14 +1014,14 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
      else sizeFor(old,oldExpanded,oldMinimal)
     MorphLayer(morph,presenceWeight,false,old,oldExpanded,oldMinimal,
      minOf(pw,if(maxWDp>0f)maxWDp.dp else pw),ph,
-     stack=previousWasStack){
+     stack=previousWasStack,trailingPad=prevTrailingPad[0].dp){
      if(previousWasStack)StackContent(previousActivities)
      else Content(old,oldExpanded,false,oldMinimal,holeGuardDp,
       hideShared=glideFrom!=null,alertAllowed=shownAlert(old),
       scaleF=if(oldExpanded)1f else glyphScale,
       torchOverride=previewTorchOn)}}
    MorphLayer(morph,presenceWeight,true,displayed,shownExpanded,
-    shownMinimal,tw,th,stack=shownStack,trailingPad=if(privacyActive&&bubbleState!=null&&!big)26.dp else 0.dp){
+    shownMinimal,tw,th,stack=shownStack,trailingPad=trailingInset.dp){
     if(shownStack)StackContent(allActivities)
     else Content(displayed,shownExpanded,!preview,shownMinimal,
      holeGuardDp,
@@ -1008,6 +1029,7 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
      minimalPresent=bubbleState!=null&&!shownExpanded,
      scaleF=if(shownExpanded)1f else glyphScale,
      torchOverride=previewTorchOn)}
+   underTrailingPad[0]=prevTrailingPad[0];prevTrailingPad[0]=trailingInset
    glideFrom?.let{(_,fromExpanded,_)->
     SharedMediaGlide(morph,presenceWeight,
      displayed as IslandState.Media,
@@ -1061,7 +1083,7 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
     contentAlignment=Alignment.Center){
    Box(Modifier.size((bubbleDiameterDp+12f).dp)
     .clickable(interactionSource=remember{MutableInteractionSource()},
-     indication=null,enabled=sec!=null&&!big){
+     indication=null,enabled=sec!=null&&!big&&bubbleHittable){
      hap(IsleHaptics.Kind.SELECT)
      if(shownMinimal)IslandStore.minimal.value=false
      else if(sec!=null)IslandStore.focusActivity(sec.key)}
@@ -1311,14 +1333,21 @@ private fun presenceAlpha(dip:Float)=
  Box(m,contentAlignment=Alignment.TopCenter){
   Box(Modifier.requiredSize(w,h).padding(start=padH,end=padH+trailingPad,top=padV,bottom=padV),
    contentAlignment=if(bigLayer)Alignment.TopCenter else Alignment.Center){
-   content()}}}
+   CompositionLocalProvider(LocalHoleShift provides trailingPad.value){
+    content()}}}}
 /** Leading/trailing slots either side of the camera hole: the centre
  * spacer is holeGuardDp wide and always empty, so no content can
  * render under the lens. Slot content is width-constrained to its
- * side (text ellipsises instead of crossing the hole). */
+ * side (text ellipsises instead of crossing the hole). The inset
+ * from a right-side privacy disc is mirrored on the left so the
+ * guard stays exactly on the lens centre (an asymmetric inset used
+ * to shift the guard ~13dp left and let trailing text cross the
+ * camera when two activities and the indicator were both up). */
 @Composable private fun HoleSlots(holeGuardDp:Float,
  leading:@Composable BoxScope.()->Unit,trailing:@Composable BoxScope.()->Unit){
- Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+ val shift=HoleGuard.mirroredInset(LocalHoleShift.current)
+ Row(Modifier.fillMaxWidth().padding(end=shift.dp).offset(x=shift.dp),
+  verticalAlignment=Alignment.CenterVertically){
   Box(Modifier.weight(1f),contentAlignment=Alignment.CenterStart){leading()}
   Spacer(Modifier.width(holeGuardDp.dp))
   Box(Modifier.weight(1f),contentAlignment=Alignment.CenterEnd){trailing()}}}
@@ -1842,7 +1871,7 @@ private fun presenceAlpha(dip:Float)=
     Row(Modifier.fillMaxSize()
      .offset{IntOffset(offsetAnim.value.roundToInt(),0)}
      .clip(RoundedCornerShape(24.dp))
-     .background(Color(0xFF161618))
+     .background(Color.Black)
      .pointerInput(a.key){detectHorizontalDragGestures(
        onHorizontalDrag={change,drag->
         change.consume()
