@@ -189,6 +189,7 @@ class MainActivity:ComponentActivity(){
    "charging"->IslandState.Alert("Charging","85%")
    "idle"->IslandState.Idle
    "call"->IslandState.Call("Santhi",packageName,true)
+   "stopwatch"->IslandState.Live("Stopwatch","4:01",packageName,-1,subText="Stopwatch",startedAtMs=System.currentTimeMillis()-241_000L)
    "live"->IslandState.Live("12 min","MG Road · 3.2 km",packageName,42)
    "maps"->IslandState.Live("Turn left toward MG Road","Arrive 9:12 pm",packageName,-1,headingText="Turn left toward MG Road",etaText="9:12 pm",etaLabel="Arrive 9:12 pm",distanceText="100 m",remainingText="3.2 km",routeProgress=42)
    "ringing"->IslandState.Ringing("Timer",packageName,alarm=false)
