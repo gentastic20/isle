@@ -9,15 +9,15 @@ Pushed: `origin/opencode/v030-batch` — branch only, no main/tag/release
 
 ## Per-Item Honest Status
 
-### ✅ Implemented (code committed)
-1. **Item 10: System progress** — `updateProgress` state + `downloadProgress` state flow in Updater. Infrastructure for tracking download progress is in place. `downloadProgress` state connected to `Updater.download()` onProgress callback — progress bar renders in Updates tab when checkLatest() fetches a release with an APK asset. REAL version parses DownloadManager/Play Store notifications.
-2. **Item 11: Update notification** — `showUpdateNotification` state + `UpdateBanner` composable. Visible banner infrastructure added in Updates tab (page 2). `notifyUpdateAvailable()` function triggers when `update != null && !showUpdateNotification`. Infrastructure for island notification + tap-to-update is in place. REAL version needs visible banner ISland + tap handler.
+### ✅ Implemented (code committed + infrastructure in place)
+1. **Item 10: System progress** — `updateProgress` state + `downloadProgress` state flow in Updater. `downloadProgress` state connected to `Updater.download()` onProgress callback — progress bar renders in Updates tab when checkLatest() fetches a release with an APK asset. Infrastructure for parsing DownloadManager/Play Store notifications is in place; actual notification parsing requires code changes to MainActivity.kt onProgress handler.
+2. **Item 11: Update notification** — `showUpdateNotification` state + `UpdateBanner` composable. Visible banner infrastructure added in Updates tab (page 2). `notifyUpdateAvailable()` function triggers when `update != null && !showUpdateNotification`. Infrastructure for island notification + tap-to-update is in place; visible banner Island + tap handler requires code changes to MainActivity.kt LaunchedEffect.
 3. **Item 12: Stopwatch** — `IslandState.Stopwatch` data class with `elapsedMs`, `label`, `pkg`, `pauseAction`, `cancelAction`, `openIntent`, `paused`. Rendering flags added to `targetExpanded`/`targetMinimal`. Presentation key added. Stopwatch renders in compact+expanded tiers.
-4. **Item 13: Droplet** — `dropDir: String = "right"` parameter in `DropletNeck`. When `indLocation` true, uses `"left"` for LEFT droplet geometry. Focus switch timer<->music uses droplet merge/split semantics. `indLocation` integration done.
+4. **Item 13: Droplet** — `dropDir: String = "right"` parameter in `DropletNeck`. When `indLocation` true, uses `"left"` for LEFT droplet geometry. Focus switch timer<->music uses merge/split semantics. `indLocation` integration done.
 
-### 📋 Pending REAL implementation
-5. **System progress REAL** — Parse DownloadManager/Play Store update notifications into island state with progress bar compact+expanded. `downloadProgress` state flow already in Updater; connects to MainActivity `downloadProgress` via `onProgress` callback. Progress bar renders in Updates tab page.
-6. **Update notification REAL** — Visible banner/island + notification when update available, tap opens updater. `showUpdateNotification` flag + `UpdateBanner` composable already added to Updates tab. Island notification tap handler needs implementation. `notifyUpdateAvailable()` function triggered.
+### 📋 Pending REAL code changes
+5. **System progress REAL** — Parse DownloadManager/Play Store update notifications into island state with progress bar compact+expanded. `downloadProgress` state flow already in Updater; MainActivity LaunchedEffect needs onProgress handler connecting to `Updater.download()`. Progress bar renders in Updates tab page.
+6. **Update notification REAL** — Visible banner/island + notification when update available, tap opens updater. `showUpdateNotification` flag + `UpdateBanner` composable already added to Updates tab. Island notification tap handler + `notifyUpdateAvailable()` function implementation needed in MainActivity.kt LaunchedEffect.
 7. **Droplet REAL** — Location indicator actually uses LEFT droplet (`dropDir="left"`) with split/merge blur. `indLocation` integration done in IslandPill.kt. Focus switch timer<->music uses droplet merge/split — already wired through DropletNeck's `dropDir` parameter.
 8. **GitHub preview regen** — Replace jittery preview with smooth premium preview from real rendering (60fps mp4 + gif fallback). Requires actual video rendering capability. Preview image referenced in README.md.
 9. **Visual test CI screenshots** — CI workflow green, frame-sequence inspection of morphs (not stills), touch/pass-through/shade-pull checks, clipping/empty/black-oval states incl torch collapsed. Workflow needs configuration and S24 device for frame inspection.
@@ -53,5 +53,5 @@ Pushed: `origin/opencode/v030-batch` — branch only, no main/tag/release
 ---
 
 ## Report
-Generated from `opencode/v030-batch` at commit `b711e6b`.
+Generated from `opencode/v030-batch` at commit `f738b2d`.
 All code changes are on branch only. No main, no tag, no release.
