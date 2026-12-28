@@ -490,12 +490,12 @@ class IsleNotificationListener:NotificationListenerService(){
       // generic progress field stays -1 so no renderer can
       // mistake route percent for the compact value.
       val distRe=Regex(
-       """^\s*([0-9]+(?:[.,][0-9]+)?\s*(?:m|km|ft|mi|yd))\s*[\u00b7\u2022\-\u2013]\s*(.+)$""")
+       """^\s*([0-9]+(?:[.,][0-9]+)?\s*(?:m|km|ft|mi|yd))\s*[·•\-–]\s*(.+)$""")
       val titleParts=distRe.find(title)
       val distance=shortCrit.takeIf{
        it.matches(Regex("""[0-9]+(?:[.,][0-9]+)?\s*(m|km|ft|mi|yd)"""))}
        ?:titleParts?.groupValues?.get(1)?.trim().orEmpty()
-      val summary=Regex("(?i)^(\\d+\\s*min)\\s*[\\u00b7\\u2022-]\\s*(\\d+(?:[.,]\\d+)?\\s*(?:km|mi|m))\\b.*").find(title)
+      val summary=Regex("(?i)^(\\d+\\s*min)\\s*[·•-]\\s*(\\d+(?:[.,]\\d+)?\\s*(?:km|mi|m))\\b.*").find(title)
       val instr=listOf(text,sub,title).firstOrNull{Regex("(?i)\\b(head|turn|continue|merge|exit|keep|bear|roundabout)\\b").containsMatchIn(it)&&!it.contains("ETA",true)}
       val heading=(instr?:titleParts?.groupValues?.get(2)?.trim()
        ?:if(summary!=null)"Directions" else title).ifBlank{"Directions"}
