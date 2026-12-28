@@ -738,7 +738,7 @@ private val LocalVoiceWavePhase=staticCompositionLocalOf{0f}
    if(!privacyActive){val m=MorphMotion.spring(MorphMotion.Phase.COLLAPSE)
     privacyAnim.animateTo(0f,spring(dampingRatio=m.damping,
      stiffness=m.stiffness));privacyShown=false}}}
- // Location: left outside only. Blur/fade out when expanded.
+ // Location: left outside only. Waterdrop split/merge, blur-out on expand.
  var locationShown by remember{mutableStateOf(false)}
  val locationAnim=remember{Animatable(0f)}
  val locationTarget=showLocation&&!big
@@ -1071,8 +1071,11 @@ private val LocalVoiceWavePhase=staticCompositionLocalOf{0f}
     val fromExp=glideFrom?.second ?: !shownExpanded
     SharedMediaGlide(morph,presenceWeight,
      mediaDisplayed!!,fromExp,compactW,expandedW)}}}}
-  // Left-side location indicator (outside island only).
+  // Left-side location indicator (outside island only), waterdrop split/merge.
   if(locationShown){
+   DropletNeck(remember(locationAnim){derivedStateOf{locationAnim.value}},wState,hState,indicatorDiameterDp,compactHF,
+    IslandGeom.TOUCH_TOP_DP,IslandGeom.SIDE_GAP_DP,wiggle,hairlineDp,
+    "left",presenceAlphaState,centreOffsetDp,fixedCentreDp)
    val locD=indicatorDiameterDp
    val locBlur=remember{MorphBlurCache()}
    Box(Modifier.layout{measurable,constraints->
@@ -1086,19 +1089,22 @@ private val LocalVoiceWavePhase=staticCompositionLocalOf{0f}
      val y=IslandGeom.TOUCH_TOP_DP.dp.toPx()+compactHF.dp.toPx()/2f-dpx/2f
      layout(rw,rh){placeable.place(x.toInt(),y.toInt())}
     }.size(locD.dp).graphicsLayer{
-     val a=locationAnim.value.coerceIn(0f,1f)
-     alpha=a*presenceAlphaState.value
-     val sc=0.72f+0.28f*a; scaleX=sc; scaleY=sc
-     val blurDp=if(a<=0.01f||a>=0.99f)0f else 8f*(1f-a)
+     val f=locationAnim.value.coerceIn(0f,1f)
+     alpha=(f*4f).coerceIn(0f,1f)*presenceAlphaState.value
+     scaleX=dropletScaleX(f);scaleY=dropletScaleY(f)
+     val blurDp=if(f<=0.01f||f>=0.99f)0f else 8f*(1f-f)
      val step=(blurDp/0.25f).toInt()
      renderEffect=if(step<=0){locBlur.step=-1;locBlur.effect=null;null}
       else{if(locBlur.step!=step){val r=(step*0.25f).dp.toPx();locBlur.step=step
        locBlur.effect=BlurEffect(r,r,TileMode.Decal)};locBlur.effect}
     }
     .drawBehind{
-     drawCircle(Color.Black,size.minDimension/2f,center)
-     val swd=maxOf(1f,hairlineDp.dp.toPx())
-     drawCircle(Color.White.copy(alpha=0.08f),size.minDimension/2f-swd/2f,center,style=Stroke(swd))
+     val f=locationAnim.value.coerceIn(0f,1f)
+     if(f>0.01f){
+      drawCircle(Color.Black,size.minDimension/2f,center)
+      val swd=maxOf(1f,hairlineDp.dp.toPx())
+      drawCircle(Color.White.copy(alpha=0.08f*f),size.minDimension/2f-swd/2f,center,style=Stroke(swd))
+     }
     },contentAlignment=Alignment.Center){
     Canvas(Modifier.size((locD*0.55f).dp)){
      val w=size.width;val h=size.height
