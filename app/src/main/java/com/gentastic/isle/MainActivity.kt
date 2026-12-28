@@ -286,7 +286,10 @@ class MainActivity:ComponentActivity(){
      // launch, not sit on "couldn't reach" for six hours.
      if(r!=null){prefs.lastUpdateCheck=System.currentTimeMillis()
       update=r
-       if(update!=null){updateProgress=0f}}}}
+      updateProgress=0f
+      if(Updater.isNewer(r.version,Updater.currentVersion(this@MainActivity)))
+       IslandStore.showTransient(IslandState.Peek("Isle","Update ${r.version} available",
+        "com.gentastic.isle",null,emptyList(),"update:${r.version}"))}}}
    // Real liquid glass (Kyant recipe): record the pages as a
    // backdrop; the floating tab bar, its blob and the scroll
    // edges refract/blur it. Genuine refraction of pixels behind
