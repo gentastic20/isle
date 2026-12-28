@@ -666,8 +666,9 @@ private val LocalVoiceWavePhase=staticCompositionLocalOf{0f}
  SideEffect{bubbleState?.let{
   if(lastBubble?.key!=it.key||lastBubble?.javaClass!=it.javaClass)
    lastBubble=it}}
- LaunchedEffect(bubbleState){if(bubbleState==null){
-  delay(850);if(bubbleState==null)lastBubble=null}}
+ LaunchedEffect(bubbleState,bubbleFrac.value){
+  if(bubbleState==null && bubbleFrac.value<=0.02f) lastBubble=null
+ }
  val bubbleGlyph=bubbleState?:lastBubble
  // Glyph blur morph when the bubble's activity swaps in place
  // (tap-switch: old primary drops into the bubble) instead of an
