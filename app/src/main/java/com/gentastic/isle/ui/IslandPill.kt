@@ -1534,7 +1534,7 @@ private fun presenceAlpha(dip:Float)=
        fontWeight=FontWeight.SemiBold,maxLines=1,overflow=TextOverflow.Ellipsis)
       if(s.incoming)Text("mobile",color=Color.White.copy(alpha=0.6f),fontSize=13.sp)
       else if(s.startedAtMs>0)ElapsedText(s.startedAtMs)}
-     s.decline?.let{pi->CallButton(IosIconKind.Close,Color(0xFFFF453A),interactive){
+     s.decline?.let{pi->CallButton(IosIconKind.Phone,Color(0xFFFF453A),interactive){
        try{pi.send()}catch(e:Exception){}};Spacer(Modifier.width(14.dp))}
      if(s.incoming)s.answer?.let{pi->
       CallButton(IosIconKind.Phone,Color(0xFF30D158),interactive){
