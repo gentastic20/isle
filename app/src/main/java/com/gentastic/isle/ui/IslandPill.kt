@@ -472,7 +472,7 @@ private val LocalVoiceWavePhase=staticCompositionLocalOf{0f}
    is IslandState.Alert->when{
     !preview&&!alertAllowed(s)->Pair(idleW,idleH)
     s.label=="Charging"||s.label=="Silent"||
-     s.label=="Vibrate"->Pair(IslandGeom.systemPillWidthDp(
+     s.label=="Vibrate"||s.label=="Do Not Disturb"->Pair(IslandGeom.systemPillWidthDp(
       "silent",if(screenWDp>0f)screenWDp else 360f).dp,pillH)
     s.label=="Ring"->Pair(IslandGeom.systemPillWidthDp(
       "ring",if(screenWDp>0f)screenWDp else 360f).dp,pillH)
@@ -496,7 +496,7 @@ private val LocalVoiceWavePhase=staticCompositionLocalOf{0f}
   displayed is IslandState.Hello||displayed is IslandState.Peek||
   displayed is IslandState.Ringing||
   (displayed as? IslandState.Alert)?.let{
-   it.label !in listOf("Charging","Silent","Vibrate","Ring")&&
+   it.label !in listOf("Charging","Silent","Vibrate","Ring","Do Not Disturb")&&
     alertAllowed(it)}==true
  // ONE spring for width/height/radius. Switching specs when
  // `big` flips mid-flight reset velocity and read as jitter;
@@ -1437,9 +1437,11 @@ private fun presenceAlpha(dip:Float)=
     RollingDigits(s.value,Color(0xFF30D158),16.sp)
     Spacer(Modifier.width(7.dp))
     ChargingGlyph(s.value.removeSuffix("%").toIntOrNull()?:0)}}
-  else if(s.label in listOf("Ring","Silent","Vibrate")){
+  else if(s.label in listOf("Ring","Silent","Vibrate","Do Not Disturb")){
    val tint=when(s.label){"Ring"->Color.White
-    "Silent"->Color(0xFFFF453A) else->Color(0xFFFF9F0A)}
+    "Silent"->Color(0xFFFF453A)
+    "Do Not Disturb"->Color(0xFFBF5AF2)
+    else->Color(0xFFFF9F0A)}
    Row(Modifier.fillMaxWidth(),
     verticalAlignment=Alignment.CenterVertically){
     Box(contentAlignment=Alignment.Center){
