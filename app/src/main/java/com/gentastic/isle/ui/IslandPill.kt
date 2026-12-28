@@ -1,4 +1,4 @@
-﻿package com.gentastic.isle.ui
+package com.gentastic.isle.ui
 import android.content.Intent
 import android.graphics.Bitmap
 import android.provider.AlarmClock
@@ -1615,31 +1615,30 @@ private fun presenceAlpha(dip:Float)=
  scaleF:Float=1f,interactive:Boolean=true){
  val red=Color(0xFFFF453A)
  if(expanded&&s.voice){
-  // Banner form: six-bar waveform filling the left half, a
-  // dotted leader line, red tabular elapsed, and stop as a red
-  // rounded square inside a white ring. No pause control.
-  Row(Modifier.fillMaxWidth(),
-   verticalAlignment=Alignment.CenterVertically){
-   VoiceWave(Modifier.weight(1.15f).height(34.dp))
-   Canvas(Modifier.weight(0.55f).height(6.dp)){
-    val n=7;val gap=size.width/n
-    for(i in 0 until n)drawCircle(
-     Color.White.copy(alpha=0.45f),2.2.dp.toPx()/2f,
-     Offset(gap*(i+0.5f),size.height/2f))}
-   if(s.countdown>0)Text("Starting in ${s.countdown}",
-    color=Color.White.copy(alpha=0.6f),fontSize=13.sp,
-    maxLines=1,softWrap=false)
-   else ElapsedClock(s.startedAtMs,red,19.sp)
+  Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+   Box(Modifier.size(44.dp).clip(CircleShape).background(Color(0xFFFF9F0A)),contentAlignment=Alignment.Center){
+    Canvas(Modifier.size(20.dp)){
+     val w=size.width; val h=size.height
+     drawRoundRect(Color.White,Offset(w*0.35f,h*0.1f),Size(w*0.3f,h*0.45f),CornerRadius(w*0.15f,w*0.15f))
+     drawArc(Color.White,20f,140f,false,Offset(w*0.18f,h*0.2f),Size(w*0.64f,h*0.55f),style=Stroke(w*0.08f,cap=StrokeCap.Round))
+     drawLine(Color.White,Offset(w*0.5f,h*0.75f),Offset(w*0.5f,h*0.92f),w*0.08f,StrokeCap.Round)
+     drawLine(Color.White,Offset(w*0.35f,h*0.92f),Offset(w*0.65f,h*0.92f),w*0.08f,StrokeCap.Round)
+    }
+   }
+   Spacer(Modifier.width(12.dp))
+   Column(Modifier.weight(1f)){
+    Text("Voice Memo",color=Color.White,fontSize=15.sp,fontWeight=FontWeight.SemiBold,maxLines=1,softWrap=false)
+    if(s.countdown>0)Text("Starting in ${s.countdown}",color=Color.White.copy(alpha=0.6f),fontSize=13.sp,maxLines=1,softWrap=false)
+    else ElapsedClock(s.startedAtMs,red,14.sp)
+   }
+   Spacer(Modifier.width(10.dp))
+   VoiceWave(Modifier.width(72.dp).height(28.dp))
    Spacer(Modifier.width(14.dp))
-   Box(Modifier.size(46.dp).clip(CircleShape)
-    .border(2.5.dp,Color.White,CircleShape)
-    .clickable(interactionSource=remember{MutableInteractionSource()},
-     indication=null,enabled=interactive&&s.stopAction!=null){
+   Box(Modifier.size(46.dp).clip(CircleShape).border(2.5.dp,Color.White,CircleShape)
+    .clickable(interactionSource=remember{MutableInteractionSource()},indication=null,enabled=interactive&&s.stopAction!=null){
      s.stopAction?.let{try{it.send()}catch(e:Exception){}}
-     IslandStore.endActivity(s.key)},
-    contentAlignment=Alignment.Center){
-    Box(Modifier.size(17.dp).clip(RoundedCornerShape(4.dp))
-     .background(red))}}
+     IslandStore.endActivity(s.key)},contentAlignment=Alignment.Center){
+    Box(Modifier.size(17.dp).clip(RoundedCornerShape(4.dp)).background(red))}}
   return}
  if(expanded){Row(Modifier.fillMaxWidth(),
   verticalAlignment=Alignment.CenterVertically){
@@ -2791,25 +2790,27 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
 @Composable private fun TorchGlyph(on:Boolean,modifier:Modifier,
  lit:Float=if(on)1f else 0f){
  val f=lit.coerceIn(0f,1f)
- val color=Color(
-  1f,1f-(1f-0xD6/255f)*f,1f-(1f-0x0A/255f)*f)
+ val color=Color(1f,1f-(1f-0xD6/255f)*f,1f-(1f-0x0A/255f)*f)
  Canvas(modifier){
   val w=size.width;val h=size.height
-  if(f>0.01f){val ray=Stroke(width=w*0.07f,cap=StrokeCap.Round)
-   val reach=0.34f+0.14f*f
-   listOf(-0.62f to -0.30f,0f to -0.42f,0.62f to -0.30f,
-    -0.78f to 0.05f,0.78f to 0.05f).forEach{(dx,dy)->
-    drawLine(color.copy(alpha=f),
-     Offset(w*(0.5f+dx*0.34f),h*(0.30f+dy*0.34f)),
-     Offset(w*(0.5f+dx*reach),h*(0.30f+dy*reach)),
-     ray.width,StrokeCap.Round)}}
+  if(f>0.01f){
+   val ray=Stroke(width=w*0.065f,cap=StrokeCap.Round)
+   val a=color.copy(alpha=f)
+   drawLine(a,Offset(w*0.5f,h*0.02f),Offset(w*0.5f,h*0.16f),ray.width,StrokeCap.Round)
+   drawLine(a,Offset(w*0.22f,h*0.10f),Offset(w*0.32f,h*0.22f),ray.width,StrokeCap.Round)
+   drawLine(a,Offset(w*0.78f,h*0.10f),Offset(w*0.68f,h*0.22f),ray.width,StrokeCap.Round)
+   drawLine(a,Offset(w*0.10f,h*0.30f),Offset(w*0.24f,h*0.34f),ray.width,StrokeCap.Round)
+   drawLine(a,Offset(w*0.90f,h*0.30f),Offset(w*0.76f,h*0.34f),ray.width,StrokeCap.Round)
+  }
   val head=Path().apply{
-   moveTo(w*0.30f,h*0.16f);lineTo(w*0.70f,h*0.16f)
-   lineTo(w*0.60f,h*0.44f);lineTo(w*0.40f,h*0.44f);close()}
+   moveTo(w*0.30f,h*0.24f);lineTo(w*0.70f,h*0.24f)
+   quadraticBezierTo(w*0.68f,h*0.30f,w*0.62f,h*0.44f)
+   lineTo(w*0.38f,h*0.44f)
+   quadraticBezierTo(w*0.32f,h*0.30f,w*0.30f,h*0.24f);close()}
   drawPath(head,color)
-  drawRoundRect(color,Offset(w*0.41f,h*0.44f),
-   Size(w*0.18f,h*0.48f),CornerRadius(w*0.06f,w*0.06f))
-  drawCircle(Color.Black,w*0.035f,Offset(w*0.5f,h*0.62f))}}
+  drawRoundRect(color,Offset(w*0.40f,h*0.44f),Size(w*0.20f,h*0.46f),CornerRadius(w*0.07f,w*0.07f))
+  drawCircle(Color.Black.copy(alpha=0.35f),w*0.04f,Offset(w*0.5f,h*0.64f))
+ }}
 /** Flashlight presentation. Compact: glyph and label either
  * side of the lens with the live brightness percent trailing
  * (the reference pill: translucent yellow fill proportion,
