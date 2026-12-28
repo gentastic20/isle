@@ -6,8 +6,8 @@ package com.gentastic.isle.ui
  * jump at either end of a morph. */
 internal object MediaSlots {
     const val COMPACT_ART_X = 14f
-    const val COMPACT_ART_Y = 8f
-    const val COMPACT_ART_SIZE = 24f
+    const val COMPACT_ART_Y = 6.5f
+    const val COMPACT_ART_SIZE = 23f
     const val EXPANDED_ART_X = 18f
     const val EXPANDED_ART_Y = 16f
     const val EXPANDED_ART_SIZE = 56f
