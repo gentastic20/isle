@@ -181,7 +181,9 @@ private val LocalVoiceWavePhase=staticCompositionLocalOf{0f}
  val showCamera=!preview&&privacy.camera&&prefs.indCamera
  val showMic=!preview&&privacy.mic&&prefs.indMic
  val showLocation=!preview&&privacy.location&&prefs.indLocation
- val privacyActive=showCamera||showMic||showLocation
+ // Camera/mic use the right-side indicator. Location is always
+ // outside-left (never inside/right).
+ val privacyActive=showCamera||showMic
  // Transient kinds the user switched off never take the shell:
  // the alert still expires on its own schedule underneath, the
  // island simply stays at its idle/compact size meanwhile.
@@ -708,7 +710,7 @@ private val LocalVoiceWavePhase=staticCompositionLocalOf{0f}
  // right edge springs between those anchors on the shell spec,
  // so idle -> activity carries the dot out through the edge
  // instead of popping; the black disc fades in as it leaves.
- val privacyOutside=(privacy.camera||privacy.mic||showLocation)&&displayed !is IslandState.Idle&&
+ val privacyOutside=(privacy.camera||privacy.mic)&&displayed !is IslandState.Idle&&
   !big&&tw<=320.dp&&bubbleState==null
  val privacyOffsetTarget=when{
   privacyOutside->(IslandGeom.rightExtraDp(bubbleWDp,false)+
@@ -1205,7 +1207,7 @@ private val LocalVoiceWavePhase=staticCompositionLocalOf{0f}
      drawCircle(Color.White.copy(alpha=0.08f*d),
       size.minDimension/2f-swd/2f,center,style=Stroke(swd))}},
    contentAlignment=Alignment.Center){
-   PrivacyGlyphs(showCamera,showMic,showLocation,indSize,
+   PrivacyGlyphs(showCamera,showMic,indSize,
     holeWDp)}}}}}
 private class CoordsHolder{var c:LayoutCoordinates?=null}
 /** Shared art/waveform glide between compact and expanded media.
@@ -2704,25 +2706,14 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
  else Box(Modifier.size(iconSize)
   .clip(RoundedCornerShape(iconSize*0.25f)).background(Color.DarkGray))}
 /** Privacy glyphs: one dot (green camera, orange mic, green
- * wins when both are live) and/or a location arrow. Drawn
- * shapes only, static while shown. */
+ * wins when both are live). Location is rendered separately
+ * on the left outside the island. */
 @Composable private fun PrivacyGlyphs(camera:Boolean,mic:Boolean,
- location:Boolean,scale:Float=0.85f,holeDp:Float=19f){
- // Location arrow is at least camera-cutout sized (just under
- // at the smallest indicator scale), never a tiny dot. The
- // camera/mic dot stays small beside it.
+ scale:Float=0.85f,holeDp:Float=19f){
  Row(horizontalArrangement=Arrangement.spacedBy((4f*scale).dp),
   verticalAlignment=Alignment.CenterVertically){
   if(camera||mic)Box(Modifier.size((7.5f*scale).dp).clip(CircleShape)
-   .background(if(camera)Color(0xFF30D158) else Color(0xFFFF9F0A)))
-  if(location)Canvas(Modifier.size(
-   (maxOf(holeDp,19f)*0.98f*scale.coerceAtLeast(0.85f))
-    .coerceIn(18f,27f).dp)){
-   val w=size.width;val h=size.height
-   val arrow=Path().apply{
-    moveTo(w*0.94f,h*0.06f);lineTo(w*0.06f,h*0.47f)
-    lineTo(w*0.41f,h*0.59f);lineTo(w*0.53f,h*0.94f);close()}
-   drawPath(arrow,Color(0xFF0A84FF))}}}
+   .background(if(camera)Color(0xFF30D158) else Color(0xFFFF9F0A)))}}
 /** Drawn torch glyph: head, handle, and rays while lit. */
 @Composable private fun TorchGlyph(on:Boolean,modifier:Modifier,
  lit:Float=if(on)1f else 0f){
