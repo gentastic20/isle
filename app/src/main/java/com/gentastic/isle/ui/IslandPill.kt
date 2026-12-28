@@ -2211,7 +2211,7 @@ private fun navInfo(s:IslandState.Live):NavInfo{
    Text(s.title,color=Color.White,fontSize=16.sp,
     fontWeight=FontWeight.SemiBold,maxLines=1,
     overflow=TextOverflow.Ellipsis)
-   if(s.subText.equals("Stopwatch",true)&&s.startedAtMs>0)ElapsedText(s.startedAtMs)
+   if(s.subText.equals("Stopwatch",true)&&s.startedAtMs>0)ElapsedText(s.startedAtMs,28.sp)
    else if(s.text.isNotBlank())Text(s.text,
     color=Color.White.copy(alpha=0.6f),fontSize=13.sp,maxLines=2,
     overflow=TextOverflow.Ellipsis)
@@ -2276,14 +2276,14 @@ private fun navInfo(s:IslandState.Live):NavInfo{
   .clickable(interactionSource=remember{MutableInteractionSource()},indication=null,
    enabled=interactive){hap(IsleHaptics.Kind.TAP);onClick()},
   contentAlignment=Alignment.Center){IosGlyph(kind,Color.White,Modifier.size(24.dp).graphicsLayer{rotationZ=rotation})}}
-@Composable private fun ElapsedText(startMs:Long){
+@Composable private fun ElapsedText(startMs:Long,size:TextUnit=15.sp){
  var now by remember{mutableLongStateOf(System.currentTimeMillis())}
  LaunchedEffect(startMs){while(true){
   delay(1000L-(System.currentTimeMillis()%1000L)+1L)
   now=System.currentTimeMillis()}}
  val sec=((now-startMs)/1000).coerceAtLeast(0)
  Text(String.format("%d:%02d",sec/60,sec%60),color=Color(0xFF30D158),
-  fontSize=15.sp,fontWeight=FontWeight.SemiBold,style=Tabular)}
+  fontSize=size,fontWeight=FontWeight.SemiBold,style=Tabular)}
 /** Apple expanded Now Playing (371x196): 56dp artwork with
  * title/artist beside it and the waveform trailing, scrubber with
  * elapsed/remaining under its ends, centred transport controls.
