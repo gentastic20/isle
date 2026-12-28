@@ -1559,7 +1559,7 @@ private fun presenceAlpha(dip:Float)=
        fontWeight=FontWeight.SemiBold,maxLines=1,softWrap=false,overflow=TextOverflow.Clip)
       if(s.incoming)Text("mobile",color=Color.White.copy(alpha=0.6f),fontSize=13.sp)
       else if(s.startedAtMs>0)ElapsedText(s.startedAtMs)}
-     s.decline?.let{pi->CallButton(IosIconKind.Phone,Color(0xFFFF453A),interactive){
+     s.decline?.let{pi->CallButton(IosIconKind.Phone,Color(0xFFFF453A),interactive,rotation=135f){
        try{pi.send()}catch(e:Exception){}};Spacer(Modifier.width(14.dp))}
      if(s.incoming)s.answer?.let{pi->
       CallButton(IosIconKind.Phone,Color(0xFF30D158),interactive){
@@ -2247,13 +2247,13 @@ private fun navInfo(s:IslandState.Live):NavInfo{
    Color(0xFF30D158),Modifier.size(diameter*0.5f))
   else AppIcon(s.pkg,diameter*0.78f)
  else->Text("•",color=Color.White,fontSize=14.sp)}}
-@Composable private fun CallButton(kind:IosIconKind,bg:Color,interactive:Boolean,onClick:()->Unit){
+@Composable private fun CallButton(kind:IosIconKind,bg:Color,interactive:Boolean,rotation:Float=0f,onClick:()->Unit){
  val hapCtx=LocalContext.current
  fun hap(k:IsleHaptics.Kind){IsleHaptics.play(hapCtx,k)}
  Box(Modifier.size(48.dp).clip(CircleShape).background(bg)
   .clickable(interactionSource=remember{MutableInteractionSource()},indication=null,
    enabled=interactive){hap(IsleHaptics.Kind.TAP);onClick()},
-  contentAlignment=Alignment.Center){IosGlyph(kind,Color.White,Modifier.size(24.dp))}}
+  contentAlignment=Alignment.Center){IosGlyph(kind,Color.White,Modifier.size(24.dp).graphicsLayer{rotationZ=rotation})}}
 @Composable private fun ElapsedText(startMs:Long){
  var now by remember{mutableLongStateOf(System.currentTimeMillis())}
  LaunchedEffect(startMs){while(true){
