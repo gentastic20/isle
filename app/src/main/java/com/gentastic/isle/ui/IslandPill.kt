@@ -1087,7 +1087,7 @@ private val LocalVoiceWavePhase=staticCompositionLocalOf{0f}
      val centrePx=fixedCentreDp?.dp?.toPx()?:(rw/2f+centreOffsetDp.dp.toPx())
      val shellLeft=centrePx-wState.value.toPx()/2f
      val x=shellLeft-IslandGeom.SIDE_GAP_DP.dp.toPx()-dpx
-     val y=IslandGeom.TOUCH_TOP_DP.dp.toPx()+compactHF.dp.toPx()/2f-dpx/2f
+     val y=(IslandGeom.TOUCH_TOP_DP.dp.toPx()+compactHF.dp.toPx()/2f-dpx/2f).coerceAtLeast(0f)
      layout(rw,rh){placeable.place(x.toInt(),y.toInt())}
     }.size(locD.dp).graphicsLayer{
      val f=locationAnim.value.coerceIn(0f,1f)
@@ -1160,7 +1160,7 @@ private val LocalVoiceWavePhase=staticCompositionLocalOf{0f}
       IslandGeom.SIDE_GAP_DP.dp.toPx(),bubbleFrac.value)
      bubbleFracX[0]=(x-pad)-(x-pad).toInt()
      layout(rw,rh){placeable.place((x-pad).toInt(),
-      IslandGeom.TOUCH_TOP_DP.dp.roundToPx()-pad)}},
+      (IslandGeom.TOUCH_TOP_DP.dp.roundToPx()-pad).coerceAtLeast(0))}},
     contentAlignment=Alignment.Center){
    Box(Modifier.size((bubbleDiameterDp+12f).dp)
     .clickable(interactionSource=remember{MutableInteractionSource()},
