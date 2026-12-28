@@ -41,7 +41,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -77,6 +79,17 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
+/** Quantized cached blur for app microanimations: one effect object
+ * per step, null once settled so no idle offscreen pass survives. */
+private class MicroBlurCache{
+ private var step=-1;private var effect:BlurEffect?=null
+ fun effect(step:Int,radiusPx:Float):BlurEffect?{
+  if(step<=0){this.step=-1;effect=null;return null}
+  if(this.step!=step){
+   this.step=step
+   effect=BlurEffect(step*radiusPx,step*radiusPx,TileMode.Decal)}
+  return effect}
+}
 /**
  * App UI in the iOS Settings design language: black background,
  * large titles, flat search field, inset grouped lists with
@@ -308,11 +321,11 @@ class MainActivity:ComponentActivity(){
     if(!scrubbing&&!pagerState.isScrollInProgress&&
      pagerState.settledPage!=tab)
      pagerState.animateScrollToPage(tab,
-      animationSpec=spring(dampingRatio=0.85f,stiffness=380f))}
+      animationSpec=spring(dampingRatio=0.74f,stiffness=195f))}
    val grow by animateFloatAsState(if(scrubbing)1.10f else 1f,
-    spring(dampingRatio=0.65f,stiffness=350f),label="blobGrow")
+    spring(dampingRatio=0.66f,stiffness=220f),label="blobGrow")
    val squish by animateFloatAsState(if(pressed&&!scrubbing)0.96f else 1f,
-    spring(dampingRatio=0.60f,stiffness=500f),label="blobSquish")
+    spring(dampingRatio=0.62f,stiffness=260f),label="blobSquish")
    // One scroll state per page, kept across tab switches.
    val pageScrolls=remember{List(4){ScrollState(0)}}
    Box(Modifier.fillMaxSize().background(Ios.Bg)){
@@ -421,14 +434,22 @@ class MainActivity:ComponentActivity(){
         items.forEach{(label,kind,i)->
          val sel=(dragIndex?:tab)==i
          val tint by animateColorAsState(
-          if(sel)Ios.Blue else Ios.Secondary,tween(220),label="tabTint")
+          if(sel)Ios.Blue else Ios.Secondary,
+          spring(dampingRatio=0.74f,stiffness=195f),label="tabTint")
          val iconScale by animateFloatAsState(if(sel)1.12f else 1f,
-          spring(dampingRatio=0.65f,stiffness=400f),label="tabIcon")
+          spring(dampingRatio=0.66f,stiffness=210f),label="tabIcon")
+         val iconBlur=remember{MicroBlurCache()}
+         val iconDensity=androidx.compose.ui.platform.LocalDensity.current
          Column(Modifier.weight(1f).fillMaxHeight(),
           horizontalAlignment=Alignment.CenterHorizontally,
           verticalArrangement=Arrangement.Center){
           IosGlyph(kind,tint,Modifier.size(27.dp).graphicsLayer{
-           scaleX=iconScale;scaleY=iconScale})
+           scaleX=iconScale;scaleY=iconScale
+           val t=((iconScale-1f)/0.12f).coerceIn(0f,1f)
+           val b=8f*4f*t*(1f-t)
+           val step=(b/0.5f).toInt()
+           renderEffect=iconBlur.effect(step,
+            with(iconDensity){0.5f.dp.toPx()})})
           Text(label,color=tint,fontFamily=Inter,fontSize=11.sp,
            lineHeight=12.sp,letterSpacing=0.12.sp,
            fontWeight=FontWeight.Medium)}}}
@@ -925,11 +946,11 @@ class MainActivity:ComponentActivity(){
      if(prevIndex!=i){
       val delta=(prevIndex-i)*52f
       prevIndex=i
-      rowOffset.snapTo(delta);rowBlur.snapTo(5f)
+      rowOffset.snapTo(delta);rowBlur.snapTo(10f)
       launch{rowOffset.animateTo(0f,
-       spring(dampingRatio=0.86f,stiffness=210f))}
+       spring(dampingRatio=0.72f,stiffness=195f))}
       rowBlur.animateTo(0f,
-       spring(dampingRatio=0.90f,stiffness=200f))}}
+       spring(dampingRatio=0.74f,stiffness=160f))}}
     Row(Modifier.fillMaxWidth()
      .offset{IntOffset(0,rowOffset.value.dp.roundToPx())}
      .blur(rowBlur.value.dp)
@@ -965,12 +986,12 @@ class MainActivity:ComponentActivity(){
    // Reset appears/disappears with the standard blur animation,
    // never a pop.
    AnimatedVisibility(!PriorityOrder.isDefault(order),
-    enter=fadeIn(tween(420))+expandVertically(
-     spring(dampingRatio=0.88f,stiffness=200f)),
-    exit=fadeOut(tween(300))+shrinkVertically(
-     spring(dampingRatio=0.92f,stiffness=240f))){
+    enter=fadeIn(tween(520))+expandVertically(
+     spring(dampingRatio=0.74f,stiffness=160f)),
+    exit=fadeOut(tween(420))+shrinkVertically(
+     spring(dampingRatio=0.80f,stiffness=205f))){
     Column(Modifier.blur(
-     if(PriorityOrder.isDefault(order))4.dp else 0.dp)){
+     if(PriorityOrder.isDefault(order))8.dp else 0.dp)){
      IosDivider(inset=16.dp)
      IosPlainButton("Reset to Default"){
       apply(PriorityOrder.DEFAULT)}}}

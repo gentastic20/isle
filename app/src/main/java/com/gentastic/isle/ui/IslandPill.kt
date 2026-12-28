@@ -84,6 +84,15 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
  // a state change (Apple cross-blurs both ways; before, tap-expand
  // swapped content instantly inside the resizing shell).
  var previous by remember{mutableStateOf<Triple<IslandState,Boolean,Boolean>?>(null)}
+ // Third (older) layer kept alive for one morph when A->B is
+ // interrupted by C before B settles. Without it A popped out in
+ // a single frame (Gen's "switching activities pops"). Start
+ // alpha/blur are in a plain holder read in the layer phase only.
+ var underPrevious by remember{mutableStateOf<Triple<IslandState,Boolean,Boolean>?>(null)}
+ var underWasStack by remember{mutableStateOf(false)}
+ var underActivities by remember{mutableStateOf<List<IslandState>>(emptyList())}
+ var underStackCount by remember{mutableIntStateOf(0)}
+ val underPresent=remember{floatArrayOf(0f,0f,0f,0f)}
  var shownExpanded by remember{mutableStateOf(false)}
  var shownMinimal by remember{mutableStateOf(false)}
  var shownStack by remember{mutableStateOf(false)}
@@ -94,6 +103,13 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
   mutableStateOf<List<IslandState>>(emptyList())}
  var previousStackCount by remember{mutableIntStateOf(0)}
  val morph=remember{Animatable(1f)}
+ // One phase shared by the shell size spring and the morph clock.
+ val motionPhase=remember{mutableStateOf(MorphMotion.Phase.EXPAND)}
+ // Drop the retained third layer once its morph has fully settled,
+ // so settled frames carry no invisible content layer.
+ LaunchedEffect(underPrevious){
+  if(underPrevious!=null)snapshotFlow{morph.value}.collect{v->
+   if(v>=0.999f){underPrevious=null;underPresent[0]=0f}}}
  // Presence (appear/disappear) envelope weight: 1 while the
  // running morph is an activity arriving/leaving, decaying to
  // 0 if interrupted into an ordinary morph, so the shell
@@ -109,7 +125,9 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
  val shellPresenceRaw by IslandStore.shellPresence.collectAsState()
  val shellPresence=if(preview)1f else shellPresenceRaw
  val shellPresenceAnim=animateFloatAsState(shellPresence,
-  spring(dampingRatio=0.90f,stiffness=150f),label="shellPresence")
+  spring(dampingRatio=MorphMotion.spring(MorphMotion.Phase.EXPAND).damping,
+   stiffness=MorphMotion.spring(MorphMotion.Phase.EXPAND).stiffness),
+  label="shellPresence")
  val allActivitiesRaw by IslandStore.allActivities.collectAsState()
  // Preview renders the real shell from local scene state only:
  // live store flags must not expand, split or stack it, and
@@ -198,8 +216,10 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
   else->s.key}
  val presentation=presentationKey(state)
  LaunchedEffect(presenceMorph){
+  val m=MorphMotion.spring(if(presenceMorph)MorphMotion.Phase.EXPAND
+   else MorphMotion.Phase.COLLAPSE)
   presenceWeight.animateTo(if(presenceMorph)1f else 0f,
-   spring(dampingRatio=1f,stiffness=if(presenceMorph)200f else 140f))}
+   spring(dampingRatio=m.damping,stiffness=m.stiffness))}
  // Shell dissolve alpha as a State for the sibling layers
  // (shadow, neck, bubble, privacy) that must fade with the
  // shell. Gated inside presenceDip: at weight 0 morph is not
@@ -254,13 +274,30 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
    // note above). If one is somehow still up in the same
    // presentation, finish its morph instead of leaving the
    // incoming layer invisible inside the resized shell.
-   if(previous!=null){morph.animateTo(1f,
-    spring(dampingRatio=0.84f,stiffness=255f),
-    initialVelocity=morph.velocity)
-    previous=null;previousWasStack=false;presenceMorph=false}}
-  else{presenceMorph=false // shell never dissolves: alpha=1, blur=0
-   val collapsing=shownExpanded&&!targetExpanded
-   val smallMorph=!shownExpanded&&!targetExpanded&&!stackActive
+   if(previous!=null){val m=MorphMotion.spring(motionPhase.value)
+    morph.animateTo(1f,spring(dampingRatio=m.damping,stiffness=m.stiffness),
+     initialVelocity=morph.velocity)
+    previous=null;underPrevious=null;underPresent[0]=0f
+    previousWasStack=false;presenceMorph=false}}
+  else{
+   val wgt0=presenceWeight.value.coerceIn(0f,1f)
+   // Presence (activity arriving/leaving) drives a deeper content
+   // dissolve on the SAME morph clock; the shell never dissolves
+   // (alpha=1, blur=0 every frame). sin(pi*p) is symmetric, so a
+   // mid-dissolve reversal is continuous.
+   presenceMorph=isPresenceTransition(displayed,state)
+   // A->B->C interruption: keep A alive under B for one morph so
+   // it melts away from its exact last alpha/blur instead of
+   // popping out in a single frame.
+   if(previous!=null&&morph.value<0.99f){
+    val old=MorphMotion.layer(1f-morph.value,wgt0)
+    underPresent[0]=old.alpha;underPresent[1]=old.scale
+    underPresent[2]=old.blurDp;underPresent[3]=old.translationYDp
+    underPrevious=previous
+    underWasStack=previousWasStack
+    underActivities=previousActivities
+    underStackCount=previousStackCount}
+   else{underPrevious=null;underPresent[0]=0f}
    previous=Triple(displayed,shownExpanded,shownMinimal)
    previousWasStack=shownStack
    previousActivities=allActivities
@@ -298,10 +335,8 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
    // instead of snapping between presentations. Same
    // Animatable, so a reversal still resumes at 1-p with the
    // envelope exactly continuous (sin(pi*p) is symmetric).
-   morph.animateTo(1f,when{
-    collapsing->spring(dampingRatio=0.92f,stiffness=340f)
-    smallMorph->spring(dampingRatio=0.78f,stiffness=320f)
-    else->spring(dampingRatio=0.84f,stiffness=255f)},
+   val m=MorphMotion.spring(motionPhase.value)
+   morph.animateTo(1f,spring(dampingRatio=m.damping,stiffness=m.stiffness),
     initialVelocity=-vel)
    previous=null
    // Settled: drop the flag so the weight decays at rest
@@ -452,16 +487,18 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
  // mid-morph glitch. Direction is read against the previous
  // target, held in a plain holder updated only here.
  val lastTarget=remember{mutableListOf<Dp?>(null,null)}
+ // ONE phase and ONE spring for the shell size, the morph clock
+ // and the presence envelope. Remembered alongside the target
+ // size so an in-flight morph is never re-specified mid-flight
+ // by a data tick, and shell/content settle as one body.
  val spec=remember(tw,th){
   val pw=lastTarget[0];val ph=lastTarget[1]
   lastTarget[0]=tw;lastTarget[1]=th
-  when{
-   pw!=null&&tw<=compactW+1.dp&&pw<=compactW+1.dp&&
-    th<=pillH+1.dp&&(ph?:th)<=pillH+1.dp->
-    spring<Dp>(dampingRatio=0.78f,stiffness=320f)
-   pw==null||tw>pw||th>(ph?:th)->
-    spring<Dp>(dampingRatio=0.84f,stiffness=255f)
-   else->spring<Dp>(dampingRatio=0.92f,stiffness=340f)}}
+  val phase=MorphMotion.phase(pw?.value,ph?.value,tw.value,th.value,
+   compactW.value,pillH.value)
+  motionPhase.value=phase
+  val m=MorphMotion.spring(phase)
+  spring<Dp>(dampingRatio=m.damping,stiffness=m.stiffness)}
  // Deferred reads: keep the animation States undelegated and read
  // .value only inside layout/graphicsLayer/draw lambdas below.
  // Delegated `by` reads here subscribed this whole composable to
@@ -587,8 +624,10 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
  lastBubbleW[0]=bubbleDiameterDp
  // Slightly under-damped: the overshoot past 1 is the droplet
  // snap-off recoil, the undershoot on merge pulls it into the shell.
+ val bubbleMotion=MorphMotion.spring(MorphMotion.Phase.SMALL)
  val bubbleFrac=animateFloatAsState(if(bubbleState!=null)1f else 0f,
-  spring(dampingRatio=0.72f,stiffness=300f),label="bubble")
+  spring(dampingRatio=bubbleMotion.damping,
+   stiffness=bubbleMotion.stiffness),label="bubble")
  val bubbleBlurCache=remember{MorphBlurCache()}
  // Glyph kept through the exit merge (it used to pop out the frame
  // the activity ended, leaving an empty black bubble to shrink),
@@ -615,8 +654,9 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
    bubbleState!=null){
    val gv=bubbleGlyphMorph.velocity
    bubbleGlyphMorph.snapTo(0f)
-   bubbleGlyphMorph.animateTo(1f,spring(dampingRatio=0.84f,stiffness=255f),
-    initialVelocity=-gv)}
+   val m=MorphMotion.spring(MorphMotion.Phase.SMALL)
+   bubbleGlyphMorph.animateTo(1f,spring(dampingRatio=m.damping,
+    stiffness=m.stiffness),initialVelocity=-gv)}
   if(k!=null)lastBubbleGlyphKey=k}
  val rootCoords=remember{CoordsHolder()}
  // Shell centre pinned from window LEFT edge (expanded centre),
@@ -649,7 +689,8 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
   else(IslandGeom.TOUCH_TOP_DP+compactHF/2f).dp
  val privacyY=animateDpAsState(privacyYTarget,spec,label="privY")
  val privacyDisc=animateFloatAsState(if(privacyOutside)1f else 0f,
-  spring(dampingRatio=0.86f,stiffness=200f),label="privDisc")
+  spring(dampingRatio=bubbleMotion.damping,
+   stiffness=bubbleMotion.stiffness),label="privDisc")
  // Indicator presence fades/scales on toggle only; composed
  // only while visible, so an idle island with no camera/mic/
  // location in use draws nothing extra.
@@ -657,9 +698,12 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
  val privacyAnim=remember{Animatable(0f)}
  LaunchedEffect(privacyActive){
   if(privacyActive){privacyShown=true
-   privacyAnim.animateTo(1f,spring(dampingRatio=0.82f,stiffness=220f))}
+   privacyAnim.animateTo(1f,spring(dampingRatio=bubbleMotion.damping,
+    stiffness=bubbleMotion.stiffness))}
   else if(privacyShown){delay(1400)
-   if(!privacyActive){privacyAnim.animateTo(0f,tween(220));privacyShown=false}}}
+   if(!privacyActive){val m=MorphMotion.spring(MorphMotion.Phase.COLLAPSE)
+    privacyAnim.animateTo(0f,spring(dampingRatio=m.damping,
+     stiffness=m.stiffness));privacyShown=false}}}
  // Root fills the overlay window and carries the gesture loop,
  // so the hit area is the full shell plus the window's
  // transparent pad (IslandGeom: 30dp sides, 22 top, 34 bottom,
@@ -926,6 +970,22 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
    // its edges at full size. Expanded cards keep full size.
    val glyphScale=(kotlin.math.sqrt(calibScaleX*calibScaleY))
     .coerceIn(0.65f,1.35f)
+   // Third layer for A->B->C interruptions: A melts out from its
+   // exact last alpha/blur while B resolves out and C resolves in.
+   if(underPresent[0]>0.01f)underPrevious?.let{(old,oldExpanded,oldMinimal)->
+    val (pw,ph)=if(underWasStack)
+     Pair(expandedW,IslandGeom.stackHeightDp(
+      maxOf(underActivities.size,underStackCount)).dp)
+     else sizeFor(old,oldExpanded,oldMinimal)
+    MorphLayer(morph,presenceWeight,false,old,oldExpanded,oldMinimal,
+     minOf(pw,if(maxWDp>0f)maxWDp.dp else pw),ph,
+     stack=underWasStack,
+     retainedStart=MorphMotion.Layer(underPresent[0],underPresent[1],
+      underPresent[2],underPresent[3])){
+     if(underWasStack)StackContent(underActivities)
+     else Content(old,oldExpanded,false,oldMinimal,holeGuardDp,
+      alertAllowed=shownAlert(old),scaleF=if(oldExpanded)1f else glyphScale,
+      torchOverride=previewTorchOn)}}
    previous?.let{(old,oldExpanded,oldMinimal)->
     val (pw,ph)=if(previousWasStack)
      Pair(expandedW,IslandGeom.stackHeightDp(
@@ -1036,8 +1096,8 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
      val f=bubbleFrac.value.coerceIn(0f,1f)
      val g=bubbleGlyphMorph.value.coerceIn(0f,1f)
      alpha=0.55f+0.45f*g
-     val splitBlur=if(f<=0.01f||f>=0.99f)0f else 6f*(1f-f)*(1f-f)
-     val blurDp=maxOf(splitBlur,6f*(1f-g)*(1f-g))
+     val splitBlur=if(f<=0.01f||f>=0.99f)0f else 10f*(1f-f)*(1f-f)
+     val blurDp=maxOf(splitBlur,10f*(1f-g)*(1f-g))
      val step=(blurDp/0.25f).toInt()
      renderEffect=if(step<=0){bubbleBlurCache.step=-1
       bubbleBlurCache.effect=null;null}
@@ -1063,14 +1123,25 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
     val exactPx=cx-d/2f;privacyFracX[0]=exactPx-exactPx.toInt()
     layout(rw,rh){placeable.place(exactPx.toInt(),
      privacyY.value.roundToPx()-d/2)}}){
+  val privacyBlurCache=remember{MorphBlurCache()}
   Box(Modifier.fillMaxSize()
    .graphicsLayer{
     val a=privacyAnim.value.coerceIn(0f,1f)
     // Fades with the shell dissolve; otherwise the dot sits
-    // crisp inside a melted capsule.
+    // crisp inside a melted capsule. Arriving/leaving glyphs
+    // unblur through a prominent cached pass on the same spring.
     alpha=a*presenceAlphaState.value
     scaleX=0.7f+0.3f*a;scaleY=0.7f+0.3f*a
-    translationX=wiggle.value.dp.toPx()+privacyFracX[0]}
+    translationX=wiggle.value.dp.toPx()+privacyFracX[0]
+    val blurDp=if(a<=0.01f||a>=0.99f)0f else
+     8f*Math.pow((1f-a).toDouble(),0.9).toFloat()
+    val step=(blurDp/0.25f).toInt()
+    renderEffect=if(step<=0){privacyBlurCache.step=-1
+     privacyBlurCache.effect=null;null}
+     else{if(privacyBlurCache.step!=step){
+      val r=(step*0.25f).dp.toPx();privacyBlurCache.step=step
+      privacyBlurCache.effect=BlurEffect(r,r,TileMode.Decal)}
+      privacyBlurCache.effect}}
    .drawBehind{val d=privacyDisc.value.coerceIn(0f,1f)
     if(d>0.01f){for(i in 3 downTo 1){val grow=i*1.8.dp.toPx()
       drawCircle(Color.Black.copy(alpha=0.0025f*d),
@@ -1143,12 +1214,11 @@ private class MorphBlurCache{var step=-1;var effect:BlurEffect?=null}
  * exactly continuous. Morph is read only while weight > 0,
  * so ordinary morphs never invalidate the shell/shadow. */
 private fun presenceDip(weight:Float,
- morph:Animatable<Float,AnimationVector1D>):Float{
- if(weight<=0.001f)return 0f
- return weight*sin(3.1415927f*morph.value.coerceIn(0f,1f))}
-/** Shell alpha at a given dip: melts to ~0.48 at the midpoint
- * -- clearly gone as a crisp capsule, still a hint of black
- * around the lens, never a hole punched in the status bar. */
+ morph:Animatable<Float,AnimationVector1D>):Float=
+ MorphMotion.presenceDip(weight,morph.value)
+/** Sibling-layer opacity at a given dip: shadow, neck, bubble
+ * and privacy indicators melt with the content dissolve while
+ * the black shell itself stays alpha=1 every frame. */
 private fun presenceAlpha(dip:Float)=
  1f-0.30f*dip.coerceIn(0f,1f)
 /** Apple icon/text blur morph, cheap edition. The v0.9 removal was
@@ -1167,72 +1237,35 @@ private fun presenceAlpha(dip:Float)=
 @Composable private fun MorphLayer(morph:Animatable<Float,AnimationVector1D>,
  presence:Animatable<Float,AnimationVector1D>,
  incoming:Boolean,state:IslandState,expanded:Boolean,minimal:Boolean,
- w:Dp,h:Dp,stack:Boolean=false,trailingPad:Dp=0.dp,content:@Composable ()->Unit){
+ w:Dp,h:Dp,stack:Boolean=false,trailingPad:Dp=0.dp,
+ retainedStart:MorphMotion.Layer?=null,content:@Composable ()->Unit){
  // Plain holder, not snapshot state: written from the layer phase,
  // must never invalidate composition.
  val blurCache=remember{MorphBlurCache()}
  val m:Modifier=Modifier.fillMaxSize().graphicsLayer{
   val p=morph.value.coerceIn(0f,1f)
-  // Apple resolves content before the shell settles: outgoing is
-  // gone by p=0.55, incoming smoothsteps in 0.15..0.75 -- no 50/50
-  // double-exposure ghost at mid-morph.
-  // Incoming waits briefly, then fades in smoothstep while
-  // unblurring and growing 0.90 -> 1.00 -- iOS content resolves
-  // INTO the already-moving shell, never ahead of it. The two
-  // alpha curves OVERLAP (incoming 0.05..0.65, outgoing gone by
-  // 0.60): the old 0.18-delay / gone-by-0.45 pairing dipped
-  // both layers near zero at mid-morph, so every change flashed
-  // an empty wide black shell (Gen: "any change... touching it,
-  // it glitches like this; always has been"). Apple never lets
-  // the island go visually empty mid-transition.
-  // Incoming resolves late (0.20..0.96) so content never
-  // finishes ahead of the shell spring; outgoing holds to
-  // 0.72 so the two curves always overlap and the shell is
-  // never visually empty mid-morph.
-  fun smooth(a:Float,b:Float,x:Float):Float{val t=((x-a)/(b-a)).coerceIn(0f,1f);return t*t*(3f-2f*t)}
-  // The curves overlap through the middle of the morph: the
-  // outgoing layer is still partly present, blurred, while
-  // the incoming layer resolves through it, so the shell is
-  // never an empty black shape mid-transition. Presence
-  // starts the incoming resolve earlier still, while the
-  // shell is growing into place.
-  val wgt0=presence.value.coerceIn(0f,1f)
-  val inStart=0.20f-0.12f*wgt0
-  val a=if(incoming)smooth(inStart,0.82f,p)
-   else 1f-smooth(0.04f,0.64f,p)
-  alpha=a
-  // Scale keeps a whisper of spring overshoot past 1.
-  val pe=morph.value.coerceIn(0f,1.06f)
-  val e=pe*pe*(3f-2f*pe)
-  // Presence deepens the content shrink (0.88 -> 0.81 at the
-  // dissolved end) and removes the vertical drift: an
-  // arriving/leaving activity melts in place about its
-  // centre, no sideways or vertical shift, while the shell
-  // layer above adds its own blur/scale/fade. Weight lerps
-  // every term, so interrupting into/out of presence is
-  // continuous. Ordinary morphs (weight 0) are unchanged.
   val wgt=presence.value.coerceIn(0f,1f)
-  val depth=0.08f
-  val sc=if(incoming)1f-depth+depth*e else 1f-depth*e
-  scaleX=sc;scaleY=sc
+  // Both layers are evaluated with the SAME function of their own
+  // resolve progress r: incoming r=p, outgoing r=1-p. That makes
+  // alpha exactly complementary (never an empty black slab), makes
+  // the blur prominent and slow, and makes a mid-flight reversal
+  // bit-for-bit continuous: when morph mirrors to 1-p the old
+  // incoming layer's r does not change. A third (retained) layer
+  // starts from the exact alpha/blur/scale it had at the cut.
+  val layer=retainedStart?.let{MorphMotion.retainedLayer(p,it)}
+   ?:MorphMotion.layer(if(incoming)p else 1f-p,wgt)
+  alpha=layer.alpha
+  scaleX=layer.scale;scaleY=layer.scale
   // Compact layers scale about their centre so slots stay on
   // the lens line; big cards stay top-anchored under the shell
-  // top edge. Scaling a compact layer from the top shifted its
-  // centre up off the lens for the whole morph. Presence
-  // centre-anchors even big cards (peek in/out melts about
-  // the middle), lerped by weight to avoid an origin pop.
+  // top edge. Presence centre-anchors big cards so peek in/out
+  // melts about the middle, lerped by weight to avoid a pop.
   transformOrigin=TransformOrigin(0.5f,
    if(h>60.dp)0.5f*wgt else 0.5f)
-  translationY=(if(incoming)(1f-e)*5.dp.toPx()
-   else -e*4.dp.toPx())*(1f-wgt)
-  // No blur pass on an invisible layer: incoming is alpha 0 until
-  // p=0.15 (where its blur is near max) and outgoing is alpha 0
-  // from p=0.55 while the spring still settles -- both used to
-  // pay a full offscreen BlurEffect pass for zero visible pixels
-  // on every morph. Visible frames keep the exact same blur.
-  val blurDp=if(a<=0.01f)0f else if(incoming)
-   5f*Math.pow((1f-smooth(inStart,0.94f,p)).toDouble(),1.5).toFloat()
-   else 5f*Math.pow(smooth(0.02f,0.58f,p).toDouble(),1.5).toFloat()
+  translationY=layer.translationYDp.dp.toPx()
+  // No blur pass on an invisible layer; visible frames keep the
+  // full 0.25dp-quantized cached effect, capped at 14dp.
+  val blurDp=if(layer.alpha<=0.01f)0f else layer.blurDp
   val step=(blurDp/0.25f).toInt()
   renderEffect=if(step<=0){blurCache.step=-1;blurCache.effect=null;null}
    else{if(blurCache.step!=step){val r=(step*0.25f).dp.toPx()
@@ -2285,7 +2318,8 @@ private fun fmtRem(rem:Long):String=
   // from the mirrored progress instead of snapping the old
   // digit back to fully opaque for one frame.
   p.snapTo(if(p.value>=0.99f)0f else (1f-p.value).coerceIn(0f,0.6f))
-  p.animateTo(1f,spring(dampingRatio=0.88f,stiffness=260f))
+  val m=MorphMotion.spring(MorphMotion.Phase.SMALL)
+  p.animateTo(1f,spring(dampingRatio=m.damping,stiffness=m.stiffness))
   outgoing=null}}
  val cellH=(size.value*1.34f).dp
  Box(Modifier.width((size.value*0.66f).dp).height(cellH)
@@ -2296,7 +2330,7 @@ private fun fmtRem(rem:Long):String=
     val v=p.value.coerceIn(0f,1f);val e=v*v*(3f-2f*v)
     alpha=1f-e;translationY=e*size.value*0.42f.dp.toPx()
     val sc=1f-0.12f*e;scaleX=sc;scaleY=sc
-    setBlur(outBlur,3.2f*v*v)})}
+    setBlur(outBlur,7f*4f*e*(1f-e))})}
   Text(shown.toString(),color=color,fontSize=size,
    fontWeight=FontWeight.SemiBold,style=Tabular,lineHeight=size,
    maxLines=1,softWrap=false,modifier=Modifier.graphicsLayer{
@@ -2304,7 +2338,7 @@ private fun fmtRem(rem:Long):String=
     alpha=e
     translationY=-(1f-e)*size.value*0.42f.dp.toPx()
     val sc=0.88f+0.12f*e;scaleX=sc;scaleY=sc
-    setBlur(inBlur,3.2f*(1f-v)*(1f-v))})}}
+    setBlur(inBlur,7f*4f*e*(1f-e))})}}
 /** Shared timer-ring total. The state carries no total, so the
  * total is the largest remaining seen for this timer, kept in
  * one place so the compact slot, the detached bubble and any
