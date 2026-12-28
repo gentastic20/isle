@@ -180,7 +180,7 @@ private val LocalVoiceWavePhase=staticCompositionLocalOf{0f}
  val hairlineDp=prefs.hairline.coerceIn(0.5f,2.0f)
  val showCamera=!preview&&privacy.camera&&prefs.indCamera
  val showMic=!preview&&privacy.mic&&prefs.indMic
- val showLocation=!preview&&privacy.location&&prefs.indLocation
+ val showLocation=!preview&&privacy.location&&prefs.indLocation&&state !is IslandState.Locked
  // Camera/mic use the right-side indicator. Location is always
  // outside-left (never inside/right).
  val privacyActive=showCamera||showMic
@@ -630,7 +630,7 @@ private val LocalVoiceWavePhase=staticCompositionLocalOf{0f}
  // wider for a timer countdown). It is placed from the shell
  // centre (see root below), never in a row that could pull the
  // shell off the camera.
- val bubbleState=if(shownMinimal)displayed else secondary?.takeIf{!big&&
+ val bubbleState=if(displayed is IslandState.Locked)null else if(shownMinimal)displayed else secondary?.takeIf{!big&&
   (displayed as? IslandState.Alert)?.label !in
    listOf("Charging","Silent","Vibrate","Ring")}
  // True circle for every kind: width and height are exactly
@@ -982,7 +982,7 @@ private val LocalVoiceWavePhase=staticCompositionLocalOf{0f}
     val sc=0.72f+0.28f*pres
     // Droplet stretch: while the bubble splits/merges the
     // shell elongates a touch toward it, then relaxes.
-    scaleX=sc;scaleY=sc
+    scaleX=sc*(1f+0.028f*kotlin.math.sin(locationAnim.value*3.14159f));scaleY=sc*(1f-0.012f*kotlin.math.sin(locationAnim.value*3.14159f))
     transformOrigin=TransformOrigin(0.5f,0.5f)
     renderEffect=null}
    .padding(24.dp)){
@@ -1472,7 +1472,7 @@ private fun presenceAlpha(dip:Float)=
       color=Color.White.copy(alpha=0.6f),fontSize=13.sp,
       maxLines=if(expanded)3 else 1,
       overflow=TextOverflow.Ellipsis)}
-    Text("â€º",color=Color.White.copy(alpha=0.6f),fontSize=20.sp)}
+    Text("\u203a",color=Color.White.copy(alpha=0.6f),fontSize=20.sp)}
    if(expanded&&s.actions.isNotEmpty()){Spacer(Modifier.height(10.dp))
     Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
      s.actions.forEach{(label,intent)->
@@ -1571,8 +1571,8 @@ private fun presenceAlpha(dip:Float)=
      }
      Spacer(Modifier.width(12.dp))
      Column(Modifier.weight(1f)){
-      Text(s.name.ifBlank{"Call"},color=Color.White,fontSize=17.sp,
-       fontWeight=FontWeight.SemiBold,maxLines=1,softWrap=false,overflow=TextOverflow.Clip)
+      Text(s.name.ifBlank{"Call"},color=Color.White,fontSize=if(s.name.length>18)14.sp else 17.sp,
+       fontWeight=FontWeight.SemiBold,maxLines=1,softWrap=false,overflow=TextOverflow.Ellipsis)
       if(s.incoming)Text("mobile",color=Color.White.copy(alpha=0.6f),fontSize=13.sp)
       else if(s.startedAtMs>0)ElapsedText(s.startedAtMs)}
      s.decline?.let{pi->CallButton(IosIconKind.Phone,Color(0xFFFF453A),interactive,rotation=135f){
@@ -1635,9 +1635,9 @@ private fun presenceAlpha(dip:Float)=
    VoiceWave(Modifier.width(72.dp).height(28.dp))
    Spacer(Modifier.width(14.dp))
    Box(Modifier.size(46.dp).clip(CircleShape).border(2.5.dp,Color.White,CircleShape)
-    .clickable(interactionSource=remember{MutableInteractionSource()},indication=null,enabled=interactive&&s.stopAction!=null){
-     s.stopAction?.let{try{it.send()}catch(e:Exception){}}
-     IslandStore.endActivity(s.key)},contentAlignment=Alignment.Center){
+    .clickable(interactionSource=remember{MutableInteractionSource()},indication=null,enabled=interactive){
+     val pi=s.stopAction?:s.openIntent;try{pi?.send()}catch(e:Exception){}
+     if(s.stopAction!=null)IslandStore.endActivity(s.key)},contentAlignment=Alignment.Center){
     Box(Modifier.size(17.dp).clip(RoundedCornerShape(4.dp)).background(red))}}
   return}
  if(expanded){Row(Modifier.fillMaxWidth(),
@@ -2026,11 +2026,11 @@ private fun presenceAlpha(dip:Float)=
          a.artist.ifBlank{if(a.playing)"Playing" else "Paused"},
          color=Color.White.copy(alpha=0.6f),fontSize=13.sp,
          maxLines=1,overflow=TextOverflow.Ellipsis)
-        is IslandState.Live->Text(a.text,
+        is IslandState.Live->if(a.subText.equals("Stopwatch",true)&&a.startedAtMs>0)ElapsedText(a.startedAtMs) else Text(a.text,
          color=Color.White.copy(alpha=0.6f),fontSize=13.sp,
          maxLines=1,overflow=TextOverflow.Ellipsis)
         else->Text("",fontSize=13.sp)}}
-      Text("â€º",color=Color.White.copy(alpha=0.6f),
+      Text("\u203a",color=Color.White.copy(alpha=0.6f),
        fontSize=22.sp)}}}}}
   if(activities.size>4)Box(Modifier.fillMaxWidth().height(22.dp),
    contentAlignment=Alignment.Center){
@@ -2085,7 +2085,7 @@ private fun isNavLive(s:IslandState.Live):Boolean=
  s.routeProgress>=0||s.pkg.contains("maps",true)||
  s.pkg.contains("waze",true)||s.pkg.contains("navigation",true)
 private val NavLeadDistanceRe=Regex(
- """^\s*(\d+(?:[.,]\d+)?\s*(?:km|mi|m|ft|yd))\s*[Â·â€¢\-â€“:]\s*(.+)$""")
+ """^\s*(\d+(?:[.,]\d+)?\s*(?:km|mi|m|ft|yd))\s*[·•\-–:]\s*(.+)$""")
 private val NavEtaClockRe=Regex(
  """(?i)\b(?:arriv\w*|eta)\b[^0-9]{0,12}(\d{1,2}:\d{2}\s*(?:am|pm)?)""")
 private val NavClockRe=Regex("""\b(\d{1,2}:\d{2}\s*(?:am|pm))\b""",
@@ -2133,7 +2133,8 @@ private fun navInfo(s:IslandState.Live):NavInfo{
   rawInstruction.isBlank()||rawInstruction.equals("Navigation",true)->s.subText.ifBlank{s.text}.ifBlank{rawInstruction}
   else->rawInstruction
  }
- val instruction=instructionRaw.ifBlank{"Directions"}
+ val summary=Regex("(?i)^\\d+\\s*min\\s*[·•-]\\s*\\d+(?:[.,]\\d+)?\\s*(?:km|mi|m).*").matches(instructionRaw)
+ val instruction=if(summary)listOf(s.text,s.subText).firstOrNull{Regex("(?i)\\b(head|turn|continue|merge|exit|keep|bear|roundabout)\\b").containsMatchIn(it)}?:"Directions" else instructionRaw.ifBlank{"Directions"}
  val distance=s.distanceText.ifBlank{
   lead?.groupValues?.get(1)?.trim().orEmpty()}
  val eta=s.etaText.ifBlank{
@@ -2210,7 +2211,8 @@ private fun navInfo(s:IslandState.Live):NavInfo{
    Text(s.title,color=Color.White,fontSize=16.sp,
     fontWeight=FontWeight.SemiBold,maxLines=1,
     overflow=TextOverflow.Ellipsis)
-   if(s.text.isNotBlank())Text(s.text,
+   if(s.subText.equals("Stopwatch",true)&&s.startedAtMs>0)ElapsedText(s.startedAtMs,28.sp)
+   else if(s.text.isNotBlank())Text(s.text,
     color=Color.White.copy(alpha=0.6f),fontSize=13.sp,maxLines=2,
     overflow=TextOverflow.Ellipsis)
    if(s.progress>=0){Spacer(Modifier.height(10.dp))
@@ -2266,7 +2268,7 @@ private fun navInfo(s:IslandState.Live):NavInfo{
   NavArrow(navDirection(s.headingText.ifBlank{s.title}),
    Color(0xFF30D158),Modifier.size(diameter*0.5f))
   else AppIcon(s.pkg,diameter*0.78f)
- else->Text("â€¢",color=Color.White,fontSize=14.sp)}}
+ else->Text("\u2022",color=Color.White,fontSize=14.sp)}}
 @Composable private fun CallButton(kind:IosIconKind,bg:Color,interactive:Boolean,rotation:Float=0f,onClick:()->Unit){
  val hapCtx=LocalContext.current
  fun hap(k:IsleHaptics.Kind){IsleHaptics.play(hapCtx,k)}
@@ -2274,14 +2276,14 @@ private fun navInfo(s:IslandState.Live):NavInfo{
   .clickable(interactionSource=remember{MutableInteractionSource()},indication=null,
    enabled=interactive){hap(IsleHaptics.Kind.TAP);onClick()},
   contentAlignment=Alignment.Center){IosGlyph(kind,Color.White,Modifier.size(24.dp).graphicsLayer{rotationZ=rotation})}}
-@Composable private fun ElapsedText(startMs:Long){
+@Composable private fun ElapsedText(startMs:Long,size:TextUnit=15.sp){
  var now by remember{mutableLongStateOf(System.currentTimeMillis())}
  LaunchedEffect(startMs){while(true){
   delay(1000L-(System.currentTimeMillis()%1000L)+1L)
   now=System.currentTimeMillis()}}
  val sec=((now-startMs)/1000).coerceAtLeast(0)
  Text(String.format("%d:%02d",sec/60,sec%60),color=Color(0xFF30D158),
-  fontSize=15.sp,fontWeight=FontWeight.SemiBold,style=Tabular)}
+  fontSize=size,fontWeight=FontWeight.SemiBold,style=Tabular)}
 /** Apple expanded Now Playing (371x196): 56dp artwork with
  * title/artist beside it and the waveform trailing, scrubber with
  * elapsed/remaining under its ends, centred transport controls.

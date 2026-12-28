@@ -316,7 +316,9 @@ class IsleNotificationListener:NotificationListenerService(){
    isStopwatch->{
     val t=Regex("(\\d{1,2}:\\d{2}(?::\\d{2})?)").find(text)?.value
      ?:Regex("(\\d{1,2}:\\d{2}(?::\\d{2})?)").find(title)?.value.orEmpty()
-    val startMs = if(sbn.postTime>0)sbn.postTime else System.currentTimeMillis()
+    val elapsed=Regex("(\\d{1,2}):(\\d{2})(?::(\\d{2}))?").find(t)?.let{m->val a=m.groupValues[1].toLong();val b=m.groupValues[2].toLong();val c=m.groupValues[3].toLongOrNull();(if(c!=null)a*3600+b*60+c else a*60+b)*1000L}?:0L
+    val prev=IslandStore.activity("live:${sbn.packageName}") as? IslandState.Live
+    val startMs=prev?.takeIf{it.startedAtMs>0&&it.subText.equals("Stopwatch",true)}?.startedAtMs?:(System.currentTimeMillis()-elapsed)
     sources["live:${sbn.packageName}"]=sbn.key
     IslandStore.setActivity(IslandState.Live(
      title=title.ifBlank{"Stopwatch"},text=t.ifBlank{text.ifBlank{"Running"}},
@@ -488,13 +490,15 @@ class IsleNotificationListener:NotificationListenerService(){
       // generic progress field stays -1 so no renderer can
       // mistake route percent for the compact value.
       val distRe=Regex(
-       """^\s*([0-9]+(?:[.,][0-9]+)?\s*(?:m|km|ft|mi|yd))\s*[Â·â€¢\-â€“]\s*(.+)$""")
+       """^\s*([0-9]+(?:[.,][0-9]+)?\s*(?:m|km|ft|mi|yd))\s*[·•\-–]\s*(.+)$""")
       val titleParts=distRe.find(title)
       val distance=shortCrit.takeIf{
        it.matches(Regex("""[0-9]+(?:[.,][0-9]+)?\s*(m|km|ft|mi|yd)"""))}
        ?:titleParts?.groupValues?.get(1)?.trim().orEmpty()
-      val heading=(titleParts?.groupValues?.get(2)?.trim()
-       ?:title).ifBlank{appLabel(sbn.packageName).ifBlank{"Navigation"}}
+      val summary=Regex("(?i)^(\\d+\\s*min)\\s*[·•-]\\s*(\\d+(?:[.,]\\d+)?\\s*(?:km|mi|m))\\b.*").find(title)
+      val instr=listOf(text,sub,title).firstOrNull{Regex("(?i)\\b(head|turn|continue|merge|exit|keep|bear|roundabout)\\b").containsMatchIn(it)&&!it.contains("ETA",true)}
+      val heading=(instr?:titleParts?.groupValues?.get(2)?.trim()
+       ?:if(summary!=null)"Directions" else title).ifBlank{"Directions"}
       // ETA: subText first ("Arrive 7:53 pm"), else an
       // arrive/ETA phrase in text/title. etaText strips the
       // prefix so the compact slot shows "7:53 pm" whole.
@@ -510,7 +514,7 @@ class IsleNotificationListener:NotificationListenerService(){
       // Remaining route distance only for Maps, where progress
       // units are metres; other nav apps may use percent/feet,
       // and inventing a distance from those would be fabrication.
-      val remaining=if(sbn.packageName=="com.google.android.apps.maps"&&
+      val remaining=summary?.groupValues?.get(2)?.trim()?:if(sbn.packageName=="com.google.android.apps.maps"&&
        !indeterminate&&max>prog&&prog>=0){
        val metres=max-prog
        val imperial=distance.endsWith("ft")||distance.endsWith("mi")||
