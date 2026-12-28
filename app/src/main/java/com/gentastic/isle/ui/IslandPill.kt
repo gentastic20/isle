@@ -180,7 +180,7 @@ private val LocalVoiceWavePhase=staticCompositionLocalOf{0f}
  val hairlineDp=prefs.hairline.coerceIn(0.5f,2.0f)
  val showCamera=!preview&&privacy.camera&&prefs.indCamera
  val showMic=!preview&&privacy.mic&&prefs.indMic
- val showLocation=!preview&&privacy.location&&prefs.indLocation
+ val showLocation=!preview&&privacy.location&&prefs.indLocation&&state !is IslandState.Locked
  // Camera/mic use the right-side indicator. Location is always
  // outside-left (never inside/right).
  val privacyActive=showCamera||showMic
@@ -630,7 +630,7 @@ private val LocalVoiceWavePhase=staticCompositionLocalOf{0f}
  // wider for a timer countdown). It is placed from the shell
  // centre (see root below), never in a row that could pull the
  // shell off the camera.
- val bubbleState=if(shownMinimal)displayed else secondary?.takeIf{!big&&
+ val bubbleState=if(displayed is IslandState.Locked)null else if(shownMinimal)displayed else secondary?.takeIf{!big&&
   (displayed as? IslandState.Alert)?.label !in
    listOf("Charging","Silent","Vibrate","Ring")}
  // True circle for every kind: width and height are exactly
@@ -982,7 +982,7 @@ private val LocalVoiceWavePhase=staticCompositionLocalOf{0f}
     val sc=0.72f+0.28f*pres
     // Droplet stretch: while the bubble splits/merges the
     // shell elongates a touch toward it, then relaxes.
-    scaleX=sc;scaleY=sc
+    scaleX=sc*(1f+0.028f*kotlin.math.sin(locationAnim.value*3.14159f));scaleY=sc*(1f-0.012f*kotlin.math.sin(locationAnim.value*3.14159f))
     transformOrigin=TransformOrigin(0.5f,0.5f)
     renderEffect=null}
    .padding(24.dp)){
@@ -1472,7 +1472,7 @@ private fun presenceAlpha(dip:Float)=
       color=Color.White.copy(alpha=0.6f),fontSize=13.sp,
       maxLines=if(expanded)3 else 1,
       overflow=TextOverflow.Ellipsis)}
-    Text("â€º",color=Color.White.copy(alpha=0.6f),fontSize=20.sp)}
+    Text("\u203a",color=Color.White.copy(alpha=0.6f),fontSize=20.sp)}
    if(expanded&&s.actions.isNotEmpty()){Spacer(Modifier.height(10.dp))
     Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
      s.actions.forEach{(label,intent)->
@@ -2026,11 +2026,11 @@ private fun presenceAlpha(dip:Float)=
          a.artist.ifBlank{if(a.playing)"Playing" else "Paused"},
          color=Color.White.copy(alpha=0.6f),fontSize=13.sp,
          maxLines=1,overflow=TextOverflow.Ellipsis)
-        is IslandState.Live->Text(a.text,
+        is IslandState.Live->if(a.subText.equals("Stopwatch",true)&&a.startedAtMs>0)ElapsedText(a.startedAtMs) else Text(a.text,
          color=Color.White.copy(alpha=0.6f),fontSize=13.sp,
          maxLines=1,overflow=TextOverflow.Ellipsis)
         else->Text("",fontSize=13.sp)}}
-      Text("â€º",color=Color.White.copy(alpha=0.6f),
+      Text("\u203a",color=Color.White.copy(alpha=0.6f),
        fontSize=22.sp)}}}}}
   if(activities.size>4)Box(Modifier.fillMaxWidth().height(22.dp),
    contentAlignment=Alignment.Center){
@@ -2085,7 +2085,7 @@ private fun isNavLive(s:IslandState.Live):Boolean=
  s.routeProgress>=0||s.pkg.contains("maps",true)||
  s.pkg.contains("waze",true)||s.pkg.contains("navigation",true)
 private val NavLeadDistanceRe=Regex(
- """^\s*(\d+(?:[.,]\d+)?\s*(?:km|mi|m|ft|yd))\s*[Â·â€¢\-â€“:]\s*(.+)$""")
+ """^\s*(\d+(?:[.,]\d+)?\s*(?:km|mi|m|ft|yd))\s*[\u00b7\u2022\-\u2013:]\s*(.+)$""")
 private val NavEtaClockRe=Regex(
  """(?i)\b(?:arriv\w*|eta)\b[^0-9]{0,12}(\d{1,2}:\d{2}\s*(?:am|pm)?)""")
 private val NavClockRe=Regex("""\b(\d{1,2}:\d{2}\s*(?:am|pm))\b""",
@@ -2133,7 +2133,8 @@ private fun navInfo(s:IslandState.Live):NavInfo{
   rawInstruction.isBlank()||rawInstruction.equals("Navigation",true)->s.subText.ifBlank{s.text}.ifBlank{rawInstruction}
   else->rawInstruction
  }
- val instruction=instructionRaw.ifBlank{"Directions"}
+ val summary=Regex("(?i)^\\d+\\s*min\\s*[\\u00b7\\u2022-]\\s*\\d+(?:[.,]\\d+)?\\s*(?:km|mi|m).*").matches(instructionRaw)
+ val instruction=if(summary)listOf(s.text,s.subText).firstOrNull{Regex("(?i)\\b(head|turn|continue|merge|exit|keep|bear|roundabout)\\b").containsMatchIn(it)}?:"Directions" else instructionRaw.ifBlank{"Directions"}
  val distance=s.distanceText.ifBlank{
   lead?.groupValues?.get(1)?.trim().orEmpty()}
  val eta=s.etaText.ifBlank{
@@ -2210,7 +2211,8 @@ private fun navInfo(s:IslandState.Live):NavInfo{
    Text(s.title,color=Color.White,fontSize=16.sp,
     fontWeight=FontWeight.SemiBold,maxLines=1,
     overflow=TextOverflow.Ellipsis)
-   if(s.text.isNotBlank())Text(s.text,
+   if(s.subText.equals("Stopwatch",true)&&s.startedAtMs>0)ElapsedText(s.startedAtMs)
+   else if(s.text.isNotBlank())Text(s.text,
     color=Color.White.copy(alpha=0.6f),fontSize=13.sp,maxLines=2,
     overflow=TextOverflow.Ellipsis)
    if(s.progress>=0){Spacer(Modifier.height(10.dp))
@@ -2266,7 +2268,7 @@ private fun navInfo(s:IslandState.Live):NavInfo{
   NavArrow(navDirection(s.headingText.ifBlank{s.title}),
    Color(0xFF30D158),Modifier.size(diameter*0.5f))
   else AppIcon(s.pkg,diameter*0.78f)
- else->Text("â€¢",color=Color.White,fontSize=14.sp)}}
+ else->Text("\u2022",color=Color.White,fontSize=14.sp)}}
 @Composable private fun CallButton(kind:IosIconKind,bg:Color,interactive:Boolean,rotation:Float=0f,onClick:()->Unit){
  val hapCtx=LocalContext.current
  fun hap(k:IsleHaptics.Kind){IsleHaptics.play(hapCtx,k)}
@@ -2395,13 +2397,13 @@ private fun fmtMs(ms:Long):String{val sec=ms/1000
   outgoing?.let{old->
    IosGlyph(old,Color.White,Modifier.size(glyph).graphicsLayer{
     val v=p.value.coerceIn(0f,1f)
-    alpha=1f-v;val sc=scale*(1f-0.14f*v);scaleX=sc;scaleY=sc
+    alpha=1f-v;val sc=scale*(1f-0.14f*v);scaleX=sc*(1f+0.028f*kotlin.math.sin(locationAnim.value*3.14159f));scaleY=sc*(1f-0.012f*kotlin.math.sin(locationAnim.value*3.14159f))
     setBlur(outBlur,9f*v*v)})}
   IosGlyph(shown,Color.White,Modifier.size(glyph).graphicsLayer{
    val v=p.value.coerceIn(0f,1f)
    alpha=if(outgoing!=null)v else 1f
    val sc=scale*(if(outgoing!=null)0.86f+0.14f*v else 1f)
-   scaleX=sc;scaleY=sc
+   scaleX=sc*(1f+0.028f*kotlin.math.sin(locationAnim.value*3.14159f));scaleY=sc*(1f-0.012f*kotlin.math.sin(locationAnim.value*3.14159f))
    setBlur(inBlur,if(outgoing!=null)9f*(1f-v)*(1f-v) else 0f)})}}
 @Composable private fun GlassButton(label:String,interactive:Boolean,onClick:()->Unit){
  // Apple expanded-island buttons: flat white-16% capsule, NO border
@@ -2486,7 +2488,7 @@ private fun fmtRem(rem:Long):String=
    maxLines=1,softWrap=false,modifier=Modifier.graphicsLayer{
     val v=p.value.coerceIn(0f,1f);val e=v*v*(3f-2f*v)
     alpha=1f-e;translationY=e*size.value*0.42f.dp.toPx()
-    val sc=1f-0.12f*e;scaleX=sc;scaleY=sc
+    val sc=1f-0.12f*e;scaleX=sc*(1f+0.028f*kotlin.math.sin(locationAnim.value*3.14159f));scaleY=sc*(1f-0.012f*kotlin.math.sin(locationAnim.value*3.14159f))
     setBlur(outBlur,7f*4f*e*(1f-e))})}
   Text(shown.toString(),color=color,fontSize=size,
    fontWeight=FontWeight.SemiBold,style=Tabular,lineHeight=size,
@@ -2494,7 +2496,7 @@ private fun fmtRem(rem:Long):String=
     val v=p.value.coerceIn(0f,1f);val e=v*v*(3f-2f*v)
     alpha=e
     translationY=-(1f-e)*size.value*0.42f.dp.toPx()
-    val sc=0.88f+0.12f*e;scaleX=sc;scaleY=sc
+    val sc=0.88f+0.12f*e;scaleX=sc*(1f+0.028f*kotlin.math.sin(locationAnim.value*3.14159f));scaleY=sc*(1f-0.012f*kotlin.math.sin(locationAnim.value*3.14159f))
     setBlur(inBlur,7f*4f*e*(1f-e))})}}
 /** Shared timer-ring total. The state carries no total, so the
  * total is the largest remaining seen for this timer, kept in
@@ -2669,12 +2671,12 @@ private fun GraphicsLayerScope.setBlur(cache:MorphBlurCache,blurDp:Float){
  Box(Modifier.size(size)){
   if(hasPrev)Box(Modifier.fillMaxSize().graphicsLayer{
     val v=p.value.coerceIn(0f,1f);val e=v*v*(3f-2f*v)
-    alpha=1f-e;val sc=1f+0.07f*e;scaleX=sc;scaleY=sc
+    alpha=1f-e;val sc=1f+0.07f*e;scaleX=sc*(1f+0.028f*kotlin.math.sin(locationAnim.value*3.14159f));scaleY=sc*(1f-0.012f*kotlin.math.sin(locationAnim.value*3.14159f))
     setBlur(outBlur,10f*v*v)}){ArtBitmap(prevArt,size,circle)}
   Box(Modifier.fillMaxSize().graphicsLayer{
     val v=p.value.coerceIn(0f,1f);val e=v*v*(3f-2f*v)
     alpha=if(hasPrev)e else 1f
-    val sc=if(hasPrev)0.93f+0.07f*e else 1f;scaleX=sc;scaleY=sc
+    val sc=if(hasPrev)0.93f+0.07f*e else 1f;scaleX=sc*(1f+0.028f*kotlin.math.sin(locationAnim.value*3.14159f));scaleY=sc*(1f-0.012f*kotlin.math.sin(locationAnim.value*3.14159f))
     setBlur(inBlur,if(hasPrev)10f*(1f-v)*(1f-v) else 0f)}){
    ArtBitmap(shownArt,size,circle)}}}
 /** Title/artist with a subtle blur transition on track change:
@@ -2891,7 +2893,7 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
   // width, lit yellow while on, grey while off.
   HoleSlots(holeGuardDp,
    {TorchGlyph(on,Modifier.size(21.dp).graphicsLayer{
-     val sc=0.92f+0.08f*litState.value;scaleX=sc;scaleY=sc},
+     val sc=0.92f+0.08f*litState.value;scaleX=sc*(1f+0.028f*kotlin.math.sin(locationAnim.value*3.14159f));scaleY=sc*(1f-0.012f*kotlin.math.sin(locationAnim.value*3.14159f))},
      glyphLit)},
    {})
   return}
