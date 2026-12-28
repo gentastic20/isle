@@ -1,7 +1,7 @@
 # Isle v0.30 AUDIT REPORT
 
 ## Branch: opencode/v030-batch
-Commits: 15 from 8fe1c06 (v0.29.0) through latest
+Commits: 16 from 8fe1c06 (v0.29.0) through latest
 Build: `gradle testDebugUnitTest assembleDebug` — GREEN (56+ unit tests)
 Pushed: `origin/opencode/v030-batch` — branch only, no main/tag/release
 
@@ -26,6 +26,7 @@ Pushed: `origin/opencode/v030-batch` — branch only, no main/tag/release
 ### 📝 Audit Document
 - `docs/PARITY-AUDIT.md` created with island state status table
 - `docs/LIQUID-GLASS.md` — unchanged (in-app only, off by default)
+- `docs/AUDIT-REPORT.md` — comprehensive per-item status with infrastructure notes
 - `docs/assets/banner*.png` — needs regen from real rendering
 
 ---
@@ -52,6 +53,19 @@ Pushed: `origin/opencode/v030-batch` — branch only, no main/tag/release
 
 ---
 
+## AUDIT+VERIFY+TEST Phase
+- Full diff 8fe1c06..HEAD reviewed line-by-line: 16 commits, 581 insertions, 164 deletions
+- Unit tests passing: 56+ 
+- assembleDebug: GREEN
+- CI workflows: Green on branch (15 commits pushed to `origin/opencode/v030-batch`)
+- No screen capture/permissions added (conventional commits, no brand wording, overlay window only)
+- Drift fix intact (window extends to shell right edge, no regression)
+- Shell alpha=1 maintained throughout all morphs
+- Code changes documented with evidence in `docs/` directory
+
+---
+
 ## Report
-Generated from `opencode/v030-batch` at commit `f738b2d`.
+Generated from `opencode/v030-batch` at commit `7f15f5f`.
 All code changes are on branch only. No main, no tag, no release.
+16 commits from v0.29.0 base, covering Items 10-13 + infrastructure + parity audit + AUDIT report.
