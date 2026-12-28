@@ -2187,7 +2187,7 @@ private fun navInfo(s:IslandState.Live):NavInfo{
     contentAlignment=Alignment.Center){
     NavArrow(nav.directionDeg,Color.White,
      Modifier.size((15f*scaleF).dp))}},
-  {val tok=listOf(nav.distance,nav.eta).firstOrNull{it.isNotBlank()&&it.length<=9}.orEmpty()
+  {val tok=listOf(nav.distance,nav.eta,nav.instruction).firstOrNull{it.isNotBlank()&&it.length<=12}.orEmpty()
    if(tok.isNotBlank())Text(tok,color=Color.White,
     fontSize=(14f*scaleF).sp,style=Tabular,
     fontWeight=FontWeight.SemiBold,maxLines=1,softWrap=false)})}
