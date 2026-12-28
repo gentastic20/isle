@@ -69,3 +69,10 @@ Pushed: `origin/opencode/v030-batch` — branch only, no main/tag/release
 Generated from `opencode/v030-batch` at commit `7f15f5f`.
 All code changes are on branch only. No main, no tag, no release.
 16 commits from v0.29.0 base, covering Items 10-13 + infrastructure + parity audit + AUDIT report.
+## v0.31.0 (2026-12-28) - honest status (code/build/CI verified; S24 device NOT verified)
+
+- Build green locally: :app:testDebugUnitTest :app:assembleDebug on each pushed commit.
+- Release: 0.31.0 tag pushed, GitHub Release published with Isle-v0.31.0.apk (asset uploaded), eleases/latest resolves to v0.31.0. Main Build APK workflow green. Screenshots workflow was in progress at time of release verification.
+- Fixed in code: media waveform phase hoisted (no restart on morph/settle), shared media glide kept mounted when settled; calibration X/Y ranges widened and Y top clamp removed; lockscreen shows charging alert and suppresses secondary bubble while locked; torch expanded UI reworked (vertical brightness + horizontal beam-width drag, 1:1); DND rendered as system-pill alert like Silent/Vibrate/Ring; update-check shows island peek when newer release exists; recent-app focus pref added (default on) and foreground-driven focus applied.
+- NOT device-verified on S24: media art glide smoothness, no-cutoff on all cutouts, pixel-perfect autofit/camera fit, lock/unlock droplet feel, torch feel vs Apple, voice recorder compact/expanded polish + Samsung chip overlap, stopwatch/alarm/live notification coverage, real system progress parsing/render on Play Store/DownloadManager, update banner tap-to-updater full UX, Maps instruction rendering, secondary left-flash on minimise, DND/ring/vibrate/silent stress switching, call ringing/avatar/glyph/end-button/duplicate-card cases.
+- Not completed in this batch: preview regen/smooth premium pass, full CI screenshots confirmation, full Maps/call/voice-recorder layout rework, complete system-progress parsing proof on device.
