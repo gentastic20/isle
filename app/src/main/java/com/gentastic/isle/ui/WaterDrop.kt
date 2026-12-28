@@ -186,6 +186,7 @@ internal fun DropletNeck(
     gapDp: Float,
     wiggle: Animatable<Float, AnimationVector1D>,
     hairlineDp: Float = 0.75f,
+    dropDir: String = "right",
     // Presence dissolve alpha from IslandPill: the neck fades
     // with the shell/bubble it joins instead of staying an
     // opaque black streak between two melted bodies. Read
@@ -195,6 +196,7 @@ internal fun DropletNeck(
     centreOffsetDp: Float = 0f,
     fixedCentreDp: Float? = null,
 ) {
+    val isLeft = dropDir == "left"
     Canvas(Modifier.fillMaxSize()) {
         val f = frac.value
         if (f <= 0.015f || f >= DROPLET_DETACH) return@Canvas
@@ -202,8 +204,10 @@ internal fun DropletNeck(
         if (pAlpha <= 0.01f) return@Canvas
         val fc = f.coerceIn(0f, 1f)
         val wigglePx = wiggle.value.dp.toPx()
-        val shellRight = (fixedCentreDp?.dp?.toPx() ?: (size.width / 2f + centreOffsetDp.dp.toPx())) +
-            shellWidth.value.toPx() / 2f + wigglePx
+        val centrePx = fixedCentreDp?.dp?.toPx() ?: (size.width / 2f + centreOffsetDp.dp.toPx())
+        val shellRight = centrePx + shellWidth.value.toPx() / 2f + wigglePx
+        val shellLeft = centrePx - shellWidth.value.toPx() / 2f - wigglePx
+        val useShell = if (isLeft) shellLeft else shellRight
         val pillHPx = pillHDp.dp.toPx()
         val bubbleWPx = bubbleWidthDp.dp.toPx()
         val cy = topDp.dp.toPx() + pillHPx / 2f
@@ -211,11 +215,11 @@ internal fun DropletNeck(
         // height (capped, so a shell expanding into a card still
         // reads as an edge the bubble merges into, not a balloon).
         val rA = min(shellHeight.value.toPx(), pillHPx * 1.6f) / 2f
-        val aCx = shellRight - rA
+        val aCx = useShell - rA
         // Bubble left cap circle, from the same left-edge/scale
         // math the bubble layout and layer use.
         val scaleY = dropletScaleY(f)
-        val visualLeft = dropletBubbleLeftPx(shellRight, bubbleWPx, gapDp.dp.toPx(), f) +
+        val visualLeft = dropletBubbleLeftPx(useShell, bubbleWPx, gapDp.dp.toPx(), f) +
             bubbleWPx * (1f - dropletScaleX(f)) / 2f
         val rB = min(bubbleWPx, pillHPx) / 2f * scaleY
         val bCx = visualLeft + rB
