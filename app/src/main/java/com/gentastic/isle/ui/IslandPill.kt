@@ -1044,7 +1044,7 @@ private val LocalHoleShift=staticCompositionLocalOf{0f}
   // reads nothing once detached/absent, so idle redraw stays zero.
   DropletNeck(bubbleFrac,wState,hState,lastBubbleW[0],compactHF,
    IslandGeom.TOUCH_TOP_DP,IslandGeom.SIDE_GAP_DP,wiggle,hairlineDp,
-   "right",presenceAlphaState,centreOffsetDp,fixedCentreDp)
+   if(prefs.indLocation)"left"else"right",presenceAlphaState,centreOffsetDp,fixedCentreDp)
   // Detached bubble beside the shell: the shrunk primary
   // activity, or the secondary activity. It buds out of the
   // shell's right cap and travels to its slot as the neck
