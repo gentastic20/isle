@@ -271,6 +271,7 @@ class IsleNotificationListener:NotificationListenerService(){
    !timeLike.matches(shortCrit))||
    blob.contains("missed",true)||blob.contains("upcoming",true)||
    act(-1,"snooze")!=null
+  val isStopwatch=isClock&&(blob.contains("stopwatch",true)||n.category=="stopwatch")
   val isTimer=((isClock&&(sbn.isOngoing||promoted||chronometer||
    hasOngoingExtras||
    n.category==Notification.CATEGORY_ALARM||
@@ -280,7 +281,7 @@ class IsleNotificationListener:NotificationListenerService(){
    timeLike.matches(primaryInfo)||timeLike.matches(secondaryInfo)||
    e.containsKey(Notification.EXTRA_PROGRESS)))||
    (title.contains("timer",true)&&(chronometer||promoted)))&&
-   !blob.contains("stopwatch",true)&&!alarmOnly
+   !isStopwatch&&!alarmOnly
   // Ringing timer/alarm: category alarm, a full-screen intent
   // from a clock app, snooze/stop actions, or finished wording.
   // This is the auto-expanded focus state, not a timer counting
@@ -312,6 +313,15 @@ class IsleNotificationListener:NotificationListenerService(){
    if(isNoise(sbn,n,title,text))return}
 
   when{
+   isStopwatch->{
+    val t=Regex("(\\d{1,2}:\\d{2}(?::\\d{2})?)").find(text)?.value
+     ?:Regex("(\\d{1,2}:\\d{2}(?::\\d{2})?)").find(title)?.value.orEmpty()
+    sources["live:"]=sbn.key
+    IslandStore.setActivity(IslandState.Live(
+     title=title.ifBlank{"Stopwatch"},text=t.ifBlank{text.ifBlank{"Running"}},
+     pkg=sbn.packageName,progress=-1,openIntent=n.contentIntent,
+     key="live:",subText="Stopwatch"))
+   }
    isCall->{
     val incoming=answer!=null
     val prev=IslandStore.activity("call:${sbn.packageName}") as? IslandState.Call
