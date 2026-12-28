@@ -106,6 +106,12 @@ sealed interface IslandState{
   override val key:String="timer"
   override val priority:Int=80
   override val category:String="timer"}
+  data class Stopwatch(val elapsedMs:Long=0,val label:String="Stopwatch",val pkg:String="",
+    val pauseAction:PendingIntent?=null,val cancelAction:PendingIntent?=null,
+    val openIntent:PendingIntent?=null,val paused:Boolean=false):IslandState{
+    override val key:String="stopwatch"
+    override val priority:Int=75
+    override val category:String="stopwatch"}
  /** Screen recording indicator only: countdown 3..1, then 0 = recording.
   * Isle never captures the screen; detection is notification based. */
  data class Recording(val countdown:Int=0,
