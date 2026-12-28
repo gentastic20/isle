@@ -1552,7 +1552,7 @@ private fun presenceAlpha(dip:Float)=
      AppIcon(s.pkg);Spacer(Modifier.width(12.dp))
      Column(Modifier.weight(1f)){
       Text(s.name.ifBlank{"Call"},color=Color.White,fontSize=17.sp,
-       fontWeight=FontWeight.SemiBold,maxLines=1,overflow=TextOverflow.Ellipsis)
+       fontWeight=FontWeight.SemiBold,maxLines=1,softWrap=false,overflow=TextOverflow.Clip)
       if(s.incoming)Text("mobile",color=Color.White.copy(alpha=0.6f),fontSize=13.sp)
       else if(s.startedAtMs>0)ElapsedText(s.startedAtMs)}
      s.decline?.let{pi->CallButton(IosIconKind.Phone,Color(0xFFFF453A),interactive){
