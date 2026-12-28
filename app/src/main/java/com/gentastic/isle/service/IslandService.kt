@@ -1048,7 +1048,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     @Suppress("UNUSED_EXPRESSION") prefTick
     val key=cut?.let{"_${it.displayId}_${it.rotation}"}?: ""
     val landscape=cut?.rotation==1||cut?.rotation==3
-    val anchor=if(landscape)prefs.calibX(key).coerceIn(-80f,80f)
+    val anchor=if(landscape)prefs.calibX(key).coerceIn(-400f,400f)
      else (cut?.anchorOffsetFromCenterDp?:0f)+prefs.calibX(key)
     val centerY=if(landscape)18f+prefs.calibY(key)
      else (cut?.centerYDp?:18f)+prefs.calibY(key)
@@ -1132,10 +1132,10 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     // Shell centre must sit on the cutout centre: shell top is
     // TOUCH_TOP_DP below the window top and the compact shell
     // is pillHeight tall, so y = centreY - top - pillHeight/2.
-    // Negative y is legal with the no-limits flag; clamping it
-    // pinned the shell below the lens.
+    // Negative y is legal with the no-limits flag; do not clamp
+    // it above the lens (calibration needs beyond-top range).
     val pillH=IslandGeom.pillHeightDp(holeH,scaleY)
-    val shellTopDp=maxOf(centerY-pillH/2f,4f)
+    val shellTopDp=centerY-pillH/2f
     val targetY=((shellTopDp-IslandGeom.TOUCH_TOP_DP)*densityNow)
      .roundToInt()
     // One rounded centre for every tier, from the full display

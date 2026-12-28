@@ -1085,15 +1085,14 @@ class MainActivity:ComponentActivity(){
     IosRow(IosIconKind.Camera,Ios.Gray,"Camera",
      cut?.let{"${it.type} hole ${"%.1f".format(it.widthDp)}×${"%.1f".format(it.heightDp)}dp, centre ${"%.1f".format(it.centerXDp)}, ${"%.1f".format(it.centerYDp)}dp"}
       ?:"Detecting…")
-    BoxWithConstraints(Modifier.fillMaxWidth().height(96.dp)
+    BoxWithConstraints(Modifier.fillMaxWidth().height(140.dp)
      .clip(RoundedCornerShape(12.dp)).background(Color(0xFF101410)),
      contentAlignment=Alignment.Center){
-     // Only the widest settings shrink the whole preview
-     // (ring, pill and offsets together, proportions kept)
-     // so 220% stays inside the card instead of clipping.
+     // Scale only when needed so the pill+offset stays visible;
+     // larger box reduces clipping for wider Y/X calibration.
      val fit=minOf(1f,
-      (maxWidth.value-20f)/maxOf(holeMin,pillW+2f*kotlin.math.abs(cx)),
-      80f/maxOf(holeMin,pillH+2f*kotlin.math.abs(cy)))
+      (maxWidth.value-24f)/maxOf(holeMin,pillW+2f*kotlin.math.abs(cx)),
+      120f/maxOf(holeMin,pillH+2f*kotlin.math.abs(cy)))
      Box(Modifier.size((holeMin*fit).dp).clip(CircleShape)
       .border(2.dp,Color.White,CircleShape))
      val pillShape=RoundedCornerShape((pillH*fit/2f).dp)
@@ -1108,9 +1107,9 @@ class MainActivity:ComponentActivity(){
      if(base==null)"${off.toInt()}dp"
      else "${kotlin.math.round(base+off)}dp"+
       if(off==0f)"" else " (${if(off>0f)"+" else ""}${off.toInt()})"
-    CalibSlider("Centre X",centreLabel(cut?.centerXDp,cx),cx,-80f..80f){
+    CalibSlider("Centre X",centreLabel(cut?.centerXDp,cx),cx,-400f..400f){
      cx=kotlin.math.round(it);prefs.setCalibX(cx,key)}
-    CalibSlider("Centre Y",centreLabel(cut?.centerYDp,cy),cy,-40f..40f){
+    CalibSlider("Centre Y",centreLabel(cut?.centerYDp,cy),cy,-200f..600f){
      cy=kotlin.math.round(it);prefs.setCalibY(cy,key)}
     CalibSlider("Horizontal Size",
      "${kotlin.math.round(pillW)}dp · ${kotlin.math.round(csx*100)}%",
