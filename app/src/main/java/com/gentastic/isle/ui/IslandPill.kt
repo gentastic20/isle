@@ -1178,12 +1178,16 @@ private val LocalVoiceWavePhase=staticCompositionLocalOf{0f}
       drawCircle(Color.Black.copy(alpha=0.0025f*f),
        size.minDimension/2f+grow,
        Offset(size.width/2f,size.height/2f+i*1.0.dp.toPx()))}}
-    .padding(6.dp).clip(CircleShape).background(Color.Black)
-    .drawWithContent{drawContent()
+    .padding(6.dp).clip(CircleShape)
+    .drawWithContent{
      val f=bubbleFrac.value.coerceIn(0f,1f)
-     if(f>0.01f){val swd=maxOf(1f,hairlineDp.dp.toPx())
+     if(f>0.01f){
+      drawCircle(Color.Black,size.minDimension/2f,center)
+      drawContent()
+      val swd=maxOf(1f,hairlineDp.dp.toPx())
       drawCircle(Color.White.copy(alpha=0.08f*f),
-       size.minDimension/2f-swd/2f,center,style=Stroke(swd))}},
+       size.minDimension/2f-swd/2f,center,style=Stroke(swd))
+     }},
     contentAlignment=Alignment.Center){
     // Glyph blur morph as the bubble splits off / merges back /
     // swaps activity: layer-phase reads, 0.5dp-quantized cached
