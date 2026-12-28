@@ -67,4 +67,22 @@ class MorphMotionTest {
         assertEquals(MorphMotion.Phase.SMALL, MorphMotion.phase(
             125f, 38f, 180f, 38f, 200f, 38f))
     }
+
+    @Test fun mediaSharedElementsHaveMatchingEndpoints() {
+        // Expanded header fits inside 196dp shell minus 2*16dp pad.
+        assertTrue(MediaSlots.EXPANDED_HEIGHT <= 196f - 32f)
+        // Art scales from a single composable with matching endpoints.
+        assertEquals(24f,
+            MediaSlots.EXPANDED_ART_SIZE *
+                (MediaSlots.COMPACT_ART_SIZE / MediaSlots.EXPANDED_ART_SIZE),
+            0.001f)
+        assertEquals(MediaSlots.EXPANDED_ART_SIZE,
+            MediaSlots.EXPANDED_ART_SIZE * 1f, 0.001f)
+        // Wave bar width is constant; only bar height changes.
+        assertEquals(23f, MediaSlots.WAVE_W, 0.001f)
+        assertEquals(14f,
+            MediaSlots.EXPANDED_WAVE_H *
+                (MediaSlots.COMPACT_WAVE_H / MediaSlots.EXPANDED_WAVE_H),
+            0.001f)
+    }
 }

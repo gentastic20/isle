@@ -1009,7 +1009,8 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
      scaleF=if(shownExpanded)1f else glyphScale,
      torchOverride=previewTorchOn)}
    glideFrom?.let{(_,fromExpanded,_)->
-    SharedMediaGlide(morph,displayed as IslandState.Media,
+    SharedMediaGlide(morph,presenceWeight,
+     displayed as IslandState.Media,
      fromExpanded,compactW,expandedW)}}}}
   // Metaball neck between shell cap and bubble while the droplet
   // splits/merges (WaterDrop.DropletNeck): drawn after the shell,
@@ -1168,40 +1169,63 @@ private class CoordsHolder{var c:LayoutCoordinates?=null}
  * 24->56 from its top-left corner, waveform travels to the
  * trailing header slot and grows 14->18. */
 @Composable private fun SharedMediaGlide(
- morph:Animatable<Float,AnimationVector1D>,s:IslandState.Media,
+ morph:Animatable<Float,AnimationVector1D>,
+ presence:Animatable<Float,AnimationVector1D>,
+ s:IslandState.Media,
  fromExpanded:Boolean,compactW:Dp,expandedW:Dp=371.dp){
  fun lerp(a:Float,b:Float,t:Float)=a+(b-a)*t
  val artBlur=remember{MorphBlurCache()}
  val waveBlur=remember{MorphBlurCache()}
+ fun setGlideBlur(cache:MorphBlurCache,p:Float,stepPx:Float):BlurEffect?{
+  val blur=(MorphMotion.layer(p,presence.value).blurDp*0.65f)
+   .coerceIn(0f,9f)
+  val step=(blur/0.25f).toInt()
+  return if(step<=0){cache.step=-1;cache.effect=null;null}
+   else{if(cache.step!=step){val r=step*stepPx
+     cache.step=step;cache.effect=BlurEffect(r,r,TileMode.Decal)}
+    cache.effect}}
+ val stepPx=with(androidx.compose.ui.platform.LocalDensity.current){
+  0.25f.dp.toPx()}
  Box(Modifier.fillMaxSize()){
+  // Compact (14,7) 24dp -> expanded (18,16) 56dp: the same
+  // 56dp composable on both endpoints, so scale alone lands
+  // pixel-exact with MediaExpanded's header slot.
   Box(Modifier.layout{measurable,_->
     val p=morph.value.coerceIn(0f,1f);val e=p*p*(3f-2f*p)
     val t=if(fromExpanded)1f-e else e
     val placeable=measurable.measure(Constraints.fixed(
      56.dp.roundToPx(),56.dp.roundToPx()))
     layout(placeable.width,placeable.height){
-     placeable.place(lerp(14f,18f,t).dp.roundToPx(),
-      lerp(6.5f,16f,t).dp.roundToPx())}}
+     placeable.place(lerp(MediaSlots.COMPACT_ART_X,
+      MediaSlots.EXPANDED_ART_X,t).dp.roundToPx(),
+      lerp(MediaSlots.COMPACT_ART_Y,
+       MediaSlots.EXPANDED_ART_Y,t).dp.roundToPx())}}
    .graphicsLayer{val p=morph.value.coerceIn(0f,1f)
     val e=p*p*(3f-2f*p);val t=if(fromExpanded)1f-e else e
-    val sc=lerp(24f/56f,1f,t);scaleX=sc;scaleY=sc
+    val sc=lerp(MediaSlots.COMPACT_ART_SIZE/
+     MediaSlots.EXPANDED_ART_SIZE,1f,t);scaleX=sc;scaleY=sc
     transformOrigin=TransformOrigin(0f,0f)
-    renderEffect=null}){
-   TrackArt(s,64.dp)}
+    renderEffect=setGlideBlur(artBlur,p,stepPx)}){
+   TrackArt(s,56.dp)}
+  // Compact (compactW-37,11) 14dp tall -> expanded
+  // (expandedW-41,35) 18dp tall; bar widths stay 3dp.
   Box(Modifier.layout{measurable,_->
     val p=morph.value.coerceIn(0f,1f);val e=p*p*(3f-2f*p)
     val t=if(fromExpanded)1f-e else e
     val placeable=measurable.measure(Constraints.fixed(
-     18.dp.roundToPx(),18.dp.roundToPx()))
+     23.dp.roundToPx(),18.dp.roundToPx()))
     layout(placeable.width,placeable.height){
      placeable.place(
-      lerp(compactW.value-32f,expandedW.value-36f,t).dp.roundToPx(),
-      lerp(11.5f,35f,t).dp.roundToPx())}}
+      lerp(MediaSlots.compactWaveX(compactW.value),
+       MediaSlots.expandedWaveX(expandedW.value),t).dp.roundToPx(),
+      lerp(MediaSlots.COMPACT_WAVE_Y,
+       MediaSlots.EXPANDED_WAVE_Y,t).dp.roundToPx())}}
    .graphicsLayer{val p=morph.value.coerceIn(0f,1f)
     val e=p*p*(3f-2f*p);val t=if(fromExpanded)1f-e else e
-    val sc=lerp(14f/18f,1f,t);scaleX=sc;scaleY=sc
+    scaleX=1f;scaleY=lerp(MediaSlots.COMPACT_WAVE_H/
+     MediaSlots.EXPANDED_WAVE_H,1f,t)
     transformOrigin=TransformOrigin(0f,0f)
-    renderEffect=null}){
+    renderEffect=setGlideBlur(waveBlur,p,stepPx)}){
    Wave(s.playing,18.dp)}}}
 private class MorphBlurCache{var step=-1;var effect:BlurEffect?=null}
 /** Presence dissolve envelope: 0 at both morph ends, 1 at the
@@ -1286,7 +1310,8 @@ private fun presenceAlpha(dip:Float)=
  // reflowed text, slots and controls every morph frame.
  Box(m,contentAlignment=Alignment.TopCenter){
   Box(Modifier.requiredSize(w,h).padding(start=padH,end=padH+trailingPad,top=padV,bottom=padV),
-   contentAlignment=Alignment.Center){content()}}}
+   contentAlignment=if(bigLayer)Alignment.TopCenter else Alignment.Center){
+   content()}}}
 /** Leading/trailing slots either side of the camera hole: the centre
  * spacer is holeGuardDp wide and always empty, so no content can
  * render under the lens. Slot content is width-constrained to its
@@ -2151,16 +2176,20 @@ private fun navInfo(s:IslandState.Live):NavInfo{
  var scrub by remember(s.title){mutableStateOf<Float?>(null)}
  val pos=if(scrub!=null&&dur>0)(dur*scrub!!).toLong()
   else (s.positionMs+tick).coerceAtLeast(0)
+ // Exact-slotted header: 56dp art at (18,16) and 18dp waveform
+ // at (expandedW-41,35), matching SharedMediaGlide's expanded
+ // endpoint so the shared elements land without a size/position
+ // jump. Total height 156dp fits inside 196 - 2*16 = 164dp,
+ // so nothing is clipped by the shell.
  Column(Modifier.fillMaxWidth()){
-  Spacer(Modifier.height(4.dp))
   Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-   if(hideShared)Spacer(Modifier.size(64.dp)) else TrackArt(s,64.dp)
+   if(hideShared)Spacer(Modifier.size(56.dp)) else TrackArt(s,56.dp)
    Spacer(Modifier.width(14.dp))
    Box(Modifier.weight(1f)){TrackText(s.title,s.artist)}
    Spacer(Modifier.width(12.dp))
    if(hideShared)Spacer(Modifier.width(18.dp).height(18.dp))
    else Wave(s.playing,18.dp)}
-  Spacer(Modifier.height(12.dp))
+  Spacer(Modifier.height(10.dp))
   var barW by remember{mutableFloatStateOf(1f)}
   Box(Modifier.fillMaxWidth().height(16.dp)
    .onSizeChanged{barW=it.width.toFloat().coerceAtLeast(1f)}
@@ -2184,7 +2213,7 @@ private fun navInfo(s:IslandState.Live):NavInfo{
    Text(fmtMs(pos),color=Color.White.copy(alpha=0.6f),fontSize=12.sp,style=Tabular)
    Text(if(dur>0)"-"+fmtMs((dur-pos).coerceAtLeast(0)) else "",
     color=Color.White.copy(alpha=0.6f),fontSize=12.sp,style=Tabular)}
-  Spacer(Modifier.height(6.dp))
+  Spacer(Modifier.height(4.dp))
   val ctx=LocalContext.current
   Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center){
    Row(verticalAlignment=Alignment.CenterVertically){
@@ -2218,7 +2247,9 @@ private fun fmtMs(ms:Long):String{val sec=ms/1000
  val interaction=remember{MutableInteractionSource()}
  val pressed by interaction.collectIsPressedAsState()
  val scale by animateFloatAsState(if(pressed)0.88f else 1f,
-  spring(dampingRatio=0.80f,stiffness=330f),label="press")
+  spring(dampingRatio=MorphMotion.spring(MorphMotion.Phase.SMALL).damping,
+   stiffness=MorphMotion.spring(MorphMotion.Phase.SMALL).stiffness),
+  label="press")
  // Glyph changes (play <-> pause) blur-morph: the outgoing
  // glyph blurs/shrinks away while the incoming resolves,
  // never a hard swap. Same-kind renders are untouched.
@@ -2229,7 +2260,8 @@ private fun fmtMs(ms:Long):String{val sec=ms/1000
  val outBlur=remember{MorphBlurCache()}
  LaunchedEffect(kind){if(kind!=shown){outgoing=shown;shown=kind
   p.snapTo(if(p.value>=0.99f)0f else (1f-p.value).coerceIn(0f,1f))
-  p.animateTo(1f,spring(dampingRatio=0.88f,stiffness=230f))
+  val m=MorphMotion.spring(MorphMotion.Phase.SMALL)
+  p.animateTo(1f,spring(dampingRatio=m.damping,stiffness=m.stiffness))
   outgoing=null}}
  Box(Modifier.size(touch).clip(CircleShape)
   .clickable(interactionSource=interaction,indication=null,
@@ -2239,13 +2271,13 @@ private fun fmtMs(ms:Long):String{val sec=ms/1000
    IosGlyph(old,Color.White,Modifier.size(glyph).graphicsLayer{
     val v=p.value.coerceIn(0f,1f)
     alpha=1f-v;val sc=scale*(1f-0.14f*v);scaleX=sc;scaleY=sc
-    setBlur(outBlur,5f*v*v)})}
+    setBlur(outBlur,9f*v*v)})}
   IosGlyph(shown,Color.White,Modifier.size(glyph).graphicsLayer{
    val v=p.value.coerceIn(0f,1f)
    alpha=if(outgoing!=null)v else 1f
    val sc=scale*(if(outgoing!=null)0.86f+0.14f*v else 1f)
    scaleX=sc;scaleY=sc
-   setBlur(inBlur,if(outgoing!=null)5f*(1f-v)*(1f-v) else 0f)})}}
+   setBlur(inBlur,if(outgoing!=null)9f*(1f-v)*(1f-v) else 0f)})}}
 @Composable private fun GlassButton(label:String,interactive:Boolean,onClick:()->Unit){
  // Apple expanded-island buttons: flat white-16% capsule, NO border
  // (the rim-brush outline was another visible boundary on black).
@@ -2494,28 +2526,31 @@ private fun GraphicsLayerScope.setBlur(cache:MorphBlurCache,blurDp:Float){
    prevArt=shownArt;hasPrev=true
    shownKey=trackKey;shownArt=s.art
    p.snapTo(if(p.value>=0.99f)0f else (1f-p.value).coerceIn(0f,1f))
-   p.animateTo(1f,spring(dampingRatio=0.87f,stiffness=172f))
+   p.animateTo(1f,spring(dampingRatio=MorphMotion.spring(MorphMotion.Phase.SMALL).damping,
+     stiffness=MorphMotion.spring(MorphMotion.Phase.SMALL).stiffness))
    hasPrev=false;prevArt=null}
   else if(s.art!==shownArt){
    if(s.art!=null&&shownArt!=null){prevArt=shownArt;hasPrev=true
     shownArt=s.art;p.snapTo(0f)
-    p.animateTo(1f,spring(dampingRatio=0.87f,stiffness=172f))
+    p.animateTo(1f,spring(dampingRatio=MorphMotion.spring(MorphMotion.Phase.SMALL).damping,
+     stiffness=MorphMotion.spring(MorphMotion.Phase.SMALL).stiffness))
     hasPrev=false;prevArt=null}
    else if(shownArt==null&&s.art!=null){prevArt=null;hasPrev=true
     shownArt=s.art;p.snapTo(0f)
-    p.animateTo(1f,spring(dampingRatio=0.87f,stiffness=172f))
+    p.animateTo(1f,spring(dampingRatio=MorphMotion.spring(MorphMotion.Phase.SMALL).damping,
+     stiffness=MorphMotion.spring(MorphMotion.Phase.SMALL).stiffness))
     hasPrev=false}
    else shownArt=s.art}}
  Box(Modifier.size(size)){
   if(hasPrev)Box(Modifier.fillMaxSize().graphicsLayer{
     val v=p.value.coerceIn(0f,1f);val e=v*v*(3f-2f*v)
     alpha=1f-e;val sc=1f+0.07f*e;scaleX=sc;scaleY=sc
-    setBlur(outBlur,6f*v*v)}){ArtBitmap(prevArt,size,circle)}
+    setBlur(outBlur,10f*v*v)}){ArtBitmap(prevArt,size,circle)}
   Box(Modifier.fillMaxSize().graphicsLayer{
     val v=p.value.coerceIn(0f,1f);val e=v*v*(3f-2f*v)
     alpha=if(hasPrev)e else 1f
     val sc=if(hasPrev)0.93f+0.07f*e else 1f;scaleX=sc;scaleY=sc
-    setBlur(inBlur,if(hasPrev)6f*(1f-v)*(1f-v) else 0f)}){
+    setBlur(inBlur,if(hasPrev)10f*(1f-v)*(1f-v) else 0f)}){
    ArtBitmap(shownArt,size,circle)}}}
 /** Title/artist with a subtle blur transition on track change:
  * fixed height, so the header never jumps while text swaps. */
@@ -2530,18 +2565,19 @@ private fun GraphicsLayerScope.setBlur(cache:MorphBlurCache,blurDp:Float){
  LaunchedEffect(trackKey){if(trackKey!=shownKey){prev=shown
   shownKey=trackKey;shown=title to artist
   p.snapTo(if(p.value>=0.99f)0f else (1f-p.value).coerceIn(0f,1f))
-  p.animateTo(1f,spring(dampingRatio=0.87f,stiffness=172f))
+  p.animateTo(1f,spring(dampingRatio=MorphMotion.spring(MorphMotion.Phase.SMALL).damping,
+     stiffness=MorphMotion.spring(MorphMotion.Phase.SMALL).stiffness))
   prev=null}}
  Box(Modifier.fillMaxWidth().height(46.dp)){
   prev?.let{old->Column(Modifier.fillMaxWidth().graphicsLayer{
     val v=p.value.coerceIn(0f,1f);val e=v*v*(3f-2f*v)
     alpha=1f-e;translationY=-e*5.dp.toPx()
-    setBlur(outBlur,5f*v*v)}){TitleArtist(old.first,old.second)}}
+    setBlur(outBlur,9f*v*v)}){TitleArtist(old.first,old.second)}}
   Column(Modifier.fillMaxWidth().graphicsLayer{
     val v=p.value.coerceIn(0f,1f);val e=v*v*(3f-2f*v)
     alpha=if(prev!=null)e else 1f
     translationY=if(prev!=null)(1f-e)*5.dp.toPx() else 0f
-    setBlur(inBlur,if(prev!=null)5f*(1f-v)*(1f-v) else 0f)}){
+    setBlur(inBlur,if(prev!=null)9f*(1f-v)*(1f-v) else 0f)}){
    TitleArtist(shown.first,shown.second)}}}
 @Composable private fun TitleArtist(title:String,artist:String){
  Text(title.ifBlank{"Now Playing"},color=Color.White,fontSize=17.sp,
@@ -2573,7 +2609,10 @@ private fun GraphicsLayerScope.setBlur(cache:MorphBlurCache,blurDp:Float){
  // draw phase. Paused: amplitude springs to zero and the bars
  // freeze flat and low -- they never keep dancing.
  val amp=animateFloatAsState(if(playing)1f else 0f,
-  spring(dampingRatio=0.88f,stiffness=200f),label="waveAmp")
+  spring(dampingRatio=MorphMotion.spring(MorphMotion.Phase.SMALL).damping,
+   stiffness=MorphMotion.spring(MorphMotion.Phase.SMALL).stiffness),
+  label="waveAmp")
+ val waveBlurCache=remember{MorphBlurCache()}
  val t=rememberInfiniteTransition(label="wave")
  val phase by t.animateFloat(0f,6.2832f,
   infiniteRepeatable(tween(1350,
@@ -2581,7 +2620,16 @@ private fun GraphicsLayerScope.setBlur(cache:MorphBlurCache,blurDp:Float){
    RepeatMode.Reverse),label="phase")
  val profile=listOf(0.45f,0.78f,1f,0.72f,0.42f)
  Row(horizontalArrangement=Arrangement.spacedBy(2.dp),
-  verticalAlignment=Alignment.CenterVertically){
+  verticalAlignment=Alignment.CenterVertically,
+  modifier=Modifier.graphicsLayer{
+   val a=amp.value.coerceIn(0f,1f)
+   val step=((8f*4f*a*(1f-a))/0.25f).toInt()
+   renderEffect=if(step<=0){waveBlurCache.step=-1
+    waveBlurCache.effect=null;null}
+    else{if(waveBlurCache.step!=step){
+     val r=(step*0.25f).dp.toPx();waveBlurCache.step=step
+     waveBlurCache.effect=BlurEffect(r,r,TileMode.Decal)}
+     waveBlurCache.effect}}){
   profile.forEachIndexed{i,f->
    Box(Modifier.width(3.dp).height(barMax)
     .graphicsLayer{
