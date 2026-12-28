@@ -274,8 +274,8 @@ class MainActivity:ComponentActivity(){
    onBackground=Ios.Label,onSurface=Ios.Label)){
    var update by remember{mutableStateOf<ReleaseInfo?>(null)}
    var updateProgress by remember{mutableStateOf(0f)}
-   var downloadProgress by remember{Float(0f)}
-   var showUpdateNotification by remember{Boolean(false)}
+   var downloadProgress by remember{mutableStateOf(0f)}
+   var showUpdateNotification by remember{mutableStateOf(false)}
    LaunchedEffect(Unit){
     // Throttled: unauthenticated GitHub allows 60 checks/hour
     // per IP, so launch + tab entry must not burn it.
