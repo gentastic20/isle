@@ -1,4 +1,4 @@
-﻿package com.gentastic.isle.data
+package com.gentastic.isle.data
 import android.content.Context
 import android.content.SharedPreferences
 class Prefs(c:Context){private val p=c.getSharedPreferences("isle",0)
