@@ -317,11 +317,11 @@ class IsleNotificationListener:NotificationListenerService(){
     val t=Regex("(\\d{1,2}:\\d{2}(?::\\d{2})?)").find(text)?.value
      ?:Regex("(\\d{1,2}:\\d{2}(?::\\d{2})?)").find(title)?.value.orEmpty()
     val startMs = if(sbn.postTime>0)sbn.postTime else System.currentTimeMillis()
-    sources["live:"]=sbn.key
+    sources["live:${sbn.packageName}"]=sbn.key
     IslandStore.setActivity(IslandState.Live(
      title=title.ifBlank{"Stopwatch"},text=t.ifBlank{text.ifBlank{"Running"}},
      pkg=sbn.packageName,progress=-1,openIntent=n.contentIntent,
-     key="live:",subText="Stopwatch",startedAtMs=startMs))
+     key="live:${sbn.packageName}",subText="Stopwatch",startedAtMs=startMs))
    }
    isCall->{
     val incoming=answer!=null
@@ -332,10 +332,11 @@ class IsleNotificationListener:NotificationListenerService(){
      incoming->0L
      prev!=null&&!prev.incoming&&prev.startedAtMs>0->prev.startedAtMs
      else->System.currentTimeMillis()}
+    val avatarPath=saveCallAvatar(n,sbn.packageName).ifBlank{prev?.avatarPath.orEmpty()}
     sources["call:${sbn.packageName}"]=sbn.key
     IslandStore.setActivity(IslandState.Call(
      title.ifBlank{appLabel(sbn.packageName).ifBlank{"Call"}},
-     sbn.packageName,incoming,answer,decline,started))}
+     sbn.packageName,incoming,answer,decline,started,avatarPath))}
    isRinging->{
     sources["ringing"]=sbn.key
     // The countdown activity it replaces must not linger under
@@ -474,20 +475,20 @@ class IsleNotificationListener:NotificationListenerService(){
       sbn.packageName=="com.google.android.apps.maps"
      if(isNav){
       // Google Maps navigation notification, field by field:
-      //  title="100 m · Turn left toward X" (or "Head north",
-      //        "Starting navigation…") -- heading/manoeuvre
+      //  title="100 m Â· Turn left toward X" (or "Head north",
+      //        "Starting navigationâ€¦") -- heading/manoeuvre
       //  text=null; subText="Arrive 7:53 pm" -- ETA
       //  shortCriticalText="100 m" -- distance to next turn
       //  progress/max=metres travelled / route metres, so the
       //        percent is ROUTE progress (~1% at trip start),
       //        never an ETA. Compact showed that "1%", or
-      //        truncated "Arriv…" when progress was 0.
+      //        truncated "Arrivâ€¦" when progress was 0.
       // Decompose once here: compact gets etaText/heading,
       // expanded gets etaLabel + routeProgress bar, and the
       // generic progress field stays -1 so no renderer can
       // mistake route percent for the compact value.
       val distRe=Regex(
-       """^\s*([0-9]+(?:[.,][0-9]+)?\s*(?:m|km|ft|mi|yd))\s*[·•\-–]\s*(.+)$""")
+       """^\s*([0-9]+(?:[.,][0-9]+)?\s*(?:m|km|ft|mi|yd))\s*[Â·â€¢\-â€“]\s*(.+)$""")
       val titleParts=distRe.find(title)
       val distance=shortCrit.takeIf{
        it.matches(Regex("""[0-9]+(?:[.,][0-9]+)?\s*(m|km|ft|mi|yd)"""))}
@@ -584,6 +585,21 @@ class IsleNotificationListener:NotificationListenerService(){
       else->IslandStore.dismissTransient(
        IslandStore.currentTransient())}}
      dismiss=r;handler.postDelayed(r,5000)}}}}
+
+ private fun saveCallAvatar(n:Notification,pkg:String):String{
+  try{
+   val icon = n.getLargeIcon() ?: return ""
+   val d = icon.loadDrawable(this) ?: return ""
+   val size = 128
+   val bmp = android.graphics.Bitmap.createBitmap(size,size,android.graphics.Bitmap.Config.ARGB_8888)
+   val c = android.graphics.Canvas(bmp)
+   d.setBounds(0,0,size,size); d.draw(c)
+   val f = java.io.File(cacheDir,"call_avatar_.png")
+   java.io.FileOutputStream(f).use{ bmp.compress(android.graphics.Bitmap.CompressFormat.PNG,90,it) }
+   bmp.recycle()
+   return f.absolutePath
+  }catch(e:Exception){ return "" }
+ }
 
  private fun appLabel(pkg:String):String=try{
   val ai=packageManager.getApplicationInfo(pkg,0)

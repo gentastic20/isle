@@ -1,4 +1,4 @@
-package com.gentastic.isle.ui
+﻿package com.gentastic.isle.ui
 import android.content.Intent
 import android.graphics.Bitmap
 import android.provider.AlarmClock
@@ -1472,7 +1472,7 @@ private fun presenceAlpha(dip:Float)=
       color=Color.White.copy(alpha=0.6f),fontSize=13.sp,
       maxLines=if(expanded)3 else 1,
       overflow=TextOverflow.Ellipsis)}
-    Text("›",color=Color.White.copy(alpha=0.6f),fontSize=20.sp)}
+    Text("â€º",color=Color.White.copy(alpha=0.6f),fontSize=20.sp)}
    if(expanded&&s.actions.isNotEmpty()){Spacer(Modifier.height(10.dp))
     Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
      s.actions.forEach{(label,intent)->
@@ -1561,8 +1561,13 @@ private fun presenceAlpha(dip:Float)=
     Spacer(Modifier.height(10.dp))
     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
      Box(Modifier.size(42.dp).clip(CircleShape).background(Color(0xFF2C2C2E)),contentAlignment=Alignment.Center){
-      val initial=s.name.trim().firstOrNull()?.uppercaseChar()?.toString()?:"?"
-      Text(initial,color=Color.White,fontSize=18.sp,fontWeight=FontWeight.SemiBold)
+      val bmp=remember(s.avatarPath){ if(s.avatarPath.isBlank()) null else try{ android.graphics.BitmapFactory.decodeFile(s.avatarPath) }catch(e:Exception){null} }
+      if(bmp!=null){
+       androidx.compose.foundation.Image(bitmap=bmp.asImageBitmap(),contentDescription=null,modifier=Modifier.fillMaxSize(),contentScale=androidx.compose.ui.layout.ContentScale.Crop)
+      } else {
+       val initial=s.name.trim().firstOrNull()?.uppercaseChar()?.toString()?:"?"
+       Text(initial,color=Color.White,fontSize=18.sp,fontWeight=FontWeight.SemiBold)
+      }
      }
      Spacer(Modifier.width(12.dp))
      Column(Modifier.weight(1f)){
@@ -2026,7 +2031,7 @@ private fun presenceAlpha(dip:Float)=
          color=Color.White.copy(alpha=0.6f),fontSize=13.sp,
          maxLines=1,overflow=TextOverflow.Ellipsis)
         else->Text("",fontSize=13.sp)}}
-      Text("›",color=Color.White.copy(alpha=0.6f),
+      Text("â€º",color=Color.White.copy(alpha=0.6f),
        fontSize=22.sp)}}}}}
   if(activities.size>4)Box(Modifier.fillMaxWidth().height(22.dp),
    contentAlignment=Alignment.Center){
@@ -2075,13 +2080,13 @@ private fun presenceAlpha(dip:Float)=
  * that arrives without the decomposition still renders as nav
  * (parsed from title/text below) instead of falling back to the
  * generic renderer that showed route progress as "1%" or
- * truncated "Arrive 7:53 pm" to "Arriv…" in the trailing slot. */
+ * truncated "Arrive 7:53 pm" to "Arrivâ€¦" in the trailing slot. */
 private fun isNavLive(s:IslandState.Live):Boolean=
  s.headingText.isNotBlank()||s.etaText.isNotBlank()||
  s.routeProgress>=0||s.pkg.contains("maps",true)||
  s.pkg.contains("waze",true)||s.pkg.contains("navigation",true)
 private val NavLeadDistanceRe=Regex(
- """^\s*(\d+(?:[.,]\d+)?\s*(?:km|mi|m|ft|yd))\s*[·•\-–:]\s*(.+)$""")
+ """^\s*(\d+(?:[.,]\d+)?\s*(?:km|mi|m|ft|yd))\s*[Â·â€¢\-â€“:]\s*(.+)$""")
 private val NavEtaClockRe=Regex(
  """(?i)\b(?:arriv\w*|eta)\b[^0-9]{0,12}(\d{1,2}:\d{2}\s*(?:am|pm)?)""")
 private val NavClockRe=Regex("""\b(\d{1,2}:\d{2}\s*(?:am|pm))\b""",
@@ -2262,7 +2267,7 @@ private fun navInfo(s:IslandState.Live):NavInfo{
   NavArrow(navDirection(s.headingText.ifBlank{s.title}),
    Color(0xFF30D158),Modifier.size(diameter*0.5f))
   else AppIcon(s.pkg,diameter*0.78f)
- else->Text("•",color=Color.White,fontSize=14.sp)}}
+ else->Text("â€¢",color=Color.White,fontSize=14.sp)}}
 @Composable private fun CallButton(kind:IosIconKind,bg:Color,interactive:Boolean,rotation:Float=0f,onClick:()->Unit){
  val hapCtx=LocalContext.current
  fun hap(k:IsleHaptics.Kind){IsleHaptics.play(hapCtx,k)}

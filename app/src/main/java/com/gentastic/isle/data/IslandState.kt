@@ -92,7 +92,7 @@ sealed interface IslandState{
    if(kind=="flashlight")"flashlight" else "alert"}
  data class Call(val name:String,val pkg:String="",val incoming:Boolean=true,
   val answer:PendingIntent?=null,val decline:PendingIntent?=null,
-  val startedAtMs:Long=0):IslandState{
+  val startedAtMs:Long=0,val avatarPath:String=""):IslandState{
   override val key:String="call:$pkg"
   override val priority:Int=100
   override val category:String="call"}
