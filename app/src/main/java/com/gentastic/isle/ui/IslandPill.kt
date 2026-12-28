@@ -1060,6 +1060,33 @@ private val LocalVoiceWavePhase=staticCompositionLocalOf{0f}
     val fromExp=glideFrom?.second ?: !shownExpanded
     SharedMediaGlide(morph,presenceWeight,
      mediaDisplayed!!,fromExp,compactW,expandedW)}}}}
+  // Left-side location indicator (outside island only).
+  if(showLocation){
+   val locD=indicatorDiameterDp
+   Box(Modifier.layout{measurable,constraints->
+     val dpx=locD.dp.roundToPx()
+     val placeable=measurable.measure(Constraints.fixed(dpx,dpx))
+     val rw=if(constraints.maxWidth==Constraints.Infinity)dpx else constraints.maxWidth
+     val rh=if(constraints.maxHeight==Constraints.Infinity)dpx else constraints.maxHeight
+     val centrePx=fixedCentreDp?.dp?.toPx()?:(rw/2f+centreOffsetDp.dp.toPx())
+     val shellLeft=centrePx-wState.value.toPx()/2f
+     val x=shellLeft-IslandGeom.SIDE_GAP_DP.dp.toPx()-dpx
+     val y=IslandGeom.TOUCH_TOP_DP.dp.toPx()+compactHF.dp.toPx()/2f-dpx/2f
+     layout(rw,rh){placeable.place(x.toInt(),y.toInt())}
+    }.size(locD.dp).graphicsLayer{alpha=presenceAlphaState.value}
+    .drawBehind{
+     drawCircle(Color.Black,size.minDimension/2f,center)
+     val swd=maxOf(1f,hairlineDp.dp.toPx())
+     drawCircle(Color.White.copy(alpha=0.08f),size.minDimension/2f-swd/2f,center,style=Stroke(swd))
+    },contentAlignment=Alignment.Center){
+    Canvas(Modifier.size((locD*0.55f).dp)){
+     val w=size.width;val h=size.height
+     val arrow=Path().apply{
+      moveTo(w*0.94f,h*0.06f);lineTo(w*0.06f,h*0.47f)
+      lineTo(w*0.41f,h*0.59f);lineTo(w*0.53f,h*0.94f);close()}
+     drawPath(arrow,Color(0xFF0A84FF))
+    }}
+  }
   // Metaball neck between shell cap and bubble while the droplet
   // splits/merges (WaterDrop.DropletNeck): drawn after the shell,
   // under the bubble, flat opaque black. Draw-phase only, and it
