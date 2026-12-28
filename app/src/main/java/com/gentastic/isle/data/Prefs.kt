@@ -1,4 +1,4 @@
-package com.gentastic.isle.data
+﻿package com.gentastic.isle.data
 import android.content.Context
 import android.content.SharedPreferences
 class Prefs(c:Context){private val p=c.getSharedPreferences("isle",0)
@@ -47,7 +47,7 @@ class Prefs(c:Context){private val p=c.getSharedPreferences("isle",0)
  // so a toggle lands on the island immediately.
  var indMic get()=p.getBoolean("indMic",true); set(v)=p.edit().putBoolean("indMic",v).apply()
  var indCamera get()=p.getBoolean("indCamera",true); set(v)=p.edit().putBoolean("indCamera",v).apply()
- var indLocation get()=p.getBoolean("indLocation",true); set(v)=p.edit().putBoolean("indLocation",v).apply()
+ var indLocation get()=p.getBoolean("indLocation",false); set(v)=p.edit().putBoolean("indLocation",v).apply()
  var indBluetooth get()=p.getBoolean("indBluetooth",true); set(v)=p.edit().putBoolean("indBluetooth",v).apply()
  var indWifi get()=p.getBoolean("indWifi",true); set(v)=p.edit().putBoolean("indWifi",v).apply()
  var indAirplane get()=p.getBoolean("indAirplane",true); set(v)=p.edit().putBoolean("indAirplane",v).apply()
@@ -118,3 +118,4 @@ class Prefs(c:Context){private val p=c.getSharedPreferences("isle",0)
   setCalibScaleY(p.getFloat("preset${slot}SY",1f),k)
   calibShape=p.getString("preset${slot}Shape","circle")?:"circle"
   calibrated=true;return true}}
+
