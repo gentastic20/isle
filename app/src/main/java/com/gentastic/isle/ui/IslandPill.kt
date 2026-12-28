@@ -1635,9 +1635,9 @@ private fun presenceAlpha(dip:Float)=
    VoiceWave(Modifier.width(72.dp).height(28.dp))
    Spacer(Modifier.width(14.dp))
    Box(Modifier.size(46.dp).clip(CircleShape).border(2.5.dp,Color.White,CircleShape)
-    .clickable(interactionSource=remember{MutableInteractionSource()},indication=null,enabled=interactive&&s.stopAction!=null){
-     s.stopAction?.let{try{it.send()}catch(e:Exception){}}
-     IslandStore.endActivity(s.key)},contentAlignment=Alignment.Center){
+    .clickable(interactionSource=remember{MutableInteractionSource()},indication=null,enabled=interactive){
+     val pi=s.stopAction?:s.openIntent;try{pi?.send()}catch(e:Exception){}
+     if(s.stopAction!=null)IslandStore.endActivity(s.key)},contentAlignment=Alignment.Center){
     Box(Modifier.size(17.dp).clip(RoundedCornerShape(4.dp)).background(red))}}
   return}
  if(expanded){Row(Modifier.fillMaxWidth(),
