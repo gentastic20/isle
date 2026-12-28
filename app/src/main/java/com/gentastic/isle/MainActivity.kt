@@ -273,6 +273,7 @@ class MainActivity:ComponentActivity(){
    primary=Ios.Blue,background=Ios.Bg,surface=Ios.Group,
    onBackground=Ios.Label,onSurface=Ios.Label)){
    var update by remember{mutableStateOf<ReleaseInfo?>(null)}
+   var updateProgress by remember{mutableStateOf(0f)}
    LaunchedEffect(Unit){
     // Throttled: unauthenticated GitHub allows 60 checks/hour
     // per IP, so launch + tab entry must not burn it.
@@ -282,7 +283,8 @@ class MainActivity:ComponentActivity(){
      // Cache only success: a failed check must retry next
      // launch, not sit on "couldn't reach" for six hours.
      if(r!=null){prefs.lastUpdateCheck=System.currentTimeMillis()
-      update=r}}}
+      update=r
+       if(update!=null){updateProgress=0f}}}}
    // Real liquid glass (Kyant recipe): record the pages as a
    // backdrop; the floating tab bar, its blob and the scroll
    // edges refract/blur it. Genuine refraction of pixels behind
