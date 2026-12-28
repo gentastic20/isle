@@ -59,6 +59,8 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
  * guard centred on the physical camera even when content is
  * inset asymmetrically for a right-side indicator. */
 private val LocalHoleShift=staticCompositionLocalOf{0f}
+private val LocalMediaWavePhase=staticCompositionLocalOf{0f}
+private val LocalVoiceWavePhase=staticCompositionLocalOf{0f}
 /** Gestures: tap = open app, touch-and-hold = expand (empty
  * island = a small left-right wiggle, no expand), swipe down or
  * from the centre outward = expand, swipe up or from a side
@@ -84,6 +86,16 @@ private val LocalHoleShift=staticCompositionLocalOf{0f}
  // popping in at full size.
  var displayed by remember{mutableStateOf<IslandState>(
   IslandState.Idle)}
+ val mediaWaveT=rememberInfiniteTransition(label="mediaWave")
+ val mediaWavePhase by mediaWaveT.animateFloat(0f,6.2832f,
+  infiniteRepeatable(tween(1350,
+   easing=CubicBezierEasing(0.37f,0f,0.63f,1f)),
+   RepeatMode.Reverse),label="mediaWavePhase")
+ val voiceWaveT=rememberInfiniteTransition(label="voiceWave")
+ val voiceWavePhase by voiceWaveT.animateFloat(0f,6.2832f,
+  infiniteRepeatable(tween(1150,
+   easing=CubicBezierEasing(0.37f,0f,0.63f,1f)),
+   RepeatMode.Reverse),label="voiceWavePhase")
  // Previous presentation kept only while a morph runs, so expand /
  // collapse / minimal tier changes blur-morph icon+text exactly like
  // a state change (Apple cross-blurs both ways; before, tap-expand
@@ -735,6 +747,7 @@ private val LocalHoleShift=staticCompositionLocalOf{0f}
  // fixed 16dp right of centre and let window/root width
  // mismatches coerce the layout and shift it sideways when an
  // activity ended.
+ CompositionLocalProvider(LocalMediaWavePhase provides mediaWavePhase, LocalVoiceWavePhase provides voiceWavePhase){
  Box(Modifier.fillMaxSize()
   .onGloballyPositioned{rootCoords.c=it}
   .pointerInput(Unit){if(preview)return@pointerInput
@@ -981,9 +994,15 @@ private val LocalHoleShift=staticCompositionLocalOf{0f}
    // between slots instead of cross-blurring. During a media
    // expand/collapse both content layers hide their copy and
    // one glide layer moves art/waveform on the morph curve.
+   // Keep the glide mounted after settle too so the waveform
+   // phase/state never restarts on collapse (same composable).
    val glideFrom=previous?.takeIf{(old,oe,om)->
     old is IslandState.Media&&displayed is IslandState.Media&&
     oe!=shownExpanded&&!om&&!shownMinimal}
+   val mediaDisplayed=displayed as? IslandState.Media
+   val settledMediaGlide=mediaDisplayed!=null&&previous==null&&
+    !shownStack&&!shownMinimal
+   val showMediaGlide=glideFrom!=null||settledMediaGlide
    // Glyph scale follows calibration: at 76%/75% the slots
    // shrink and re-centre with the pill instead of crowding
    // its edges at full size. Expanded cards keep full size.
@@ -1029,15 +1048,15 @@ private val LocalHoleShift=staticCompositionLocalOf{0f}
     if(shownStack)StackContent(allActivities)
     else Content(displayed,shownExpanded,!preview,shownMinimal,
      holeGuardDp,
-     hideShared=glideFrom!=null,alertAllowed=shownAlert(displayed),
+     hideShared=showMediaGlide,alertAllowed=shownAlert(displayed),
      minimalPresent=bubbleState!=null&&!shownExpanded,
      scaleF=if(shownExpanded)1f else glyphScale,
      torchOverride=previewTorchOn)}
    underTrailingPad[0]=prevTrailingPad[0];prevTrailingPad[0]=trailingInset
-   glideFrom?.let{(_,fromExpanded,_)->
+   if(showMediaGlide){
+    val fromExp=glideFrom?.second ?: !shownExpanded
     SharedMediaGlide(morph,presenceWeight,
-     displayed as IslandState.Media,
-     fromExpanded,compactW,expandedW)}}}}
+     mediaDisplayed!!,fromExp,compactW,expandedW)}}}}
   // Metaball neck between shell cap and bubble while the droplet
   // splits/merges (WaterDrop.DropletNeck): drawn after the shell,
   // under the bubble, flat opaque black. Draw-phase only, and it
@@ -1186,7 +1205,7 @@ private val LocalHoleShift=staticCompositionLocalOf{0f}
       size.minDimension/2f-swd/2f,center,style=Stroke(swd))}},
    contentAlignment=Alignment.Center){
    PrivacyGlyphs(showCamera,showMic,showLocation,indSize,
-    holeWDp)}}}}
+    holeWDp)}}}}}
 private class CoordsHolder{var c:LayoutCoordinates?=null}
 /** Shared art/waveform glide between compact and expanded media.
  * Positions are shell-absolute dp (compact slots vs expanded
@@ -1604,11 +1623,7 @@ private fun presenceAlpha(dip:Float)=
 /** Six-bar voice waveform, centre-weighted, one phase clock
  * read in the draw phase. Bars are rounded caps, red. */
 @Composable private fun VoiceWave(modifier:Modifier){
- val t=rememberInfiniteTransition(label="voiceWave")
- val phase by t.animateFloat(0f,6.2832f,
-  infiniteRepeatable(tween(1150,
-   easing=CubicBezierEasing(0.37f,0f,0.63f,1f)),
-   RepeatMode.Reverse),label="voicePhase")
+ val phase=LocalVoiceWavePhase.current
  val profile=listOf(0.42f,0.72f,1f,0.86f,0.60f,0.38f)
  Row(modifier,horizontalArrangement=
   Arrangement.spacedBy(3.5.dp,Alignment.CenterHorizontally),
@@ -2646,11 +2661,7 @@ private fun GraphicsLayerScope.setBlur(cache:MorphBlurCache,blurDp:Float){
    stiffness=MorphMotion.spring(MorphMotion.Phase.SMALL).stiffness),
   label="waveAmp")
  val waveBlurCache=remember{MorphBlurCache()}
- val t=rememberInfiniteTransition(label="wave")
- val phase by t.animateFloat(0f,6.2832f,
-  infiniteRepeatable(tween(1350,
-   easing=CubicBezierEasing(0.37f,0f,0.63f,1f)),
-   RepeatMode.Reverse),label="phase")
+ val phase=LocalMediaWavePhase.current
  val profile=listOf(0.45f,0.78f,1f,0.72f,0.42f)
  Row(horizontalArrangement=Arrangement.spacedBy(2.dp),
   verticalAlignment=Alignment.CenterVertically,
