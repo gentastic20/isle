@@ -2763,7 +2763,7 @@ private fun GraphicsLayerScope.setBlur(cache:MorphBlurCache,blurDp:Float){
   if(it.width==it.height)it else Bitmap.createBitmap(it,
    (it.width-side)/2,(it.height-side)/2,side,side)}}
  if(square!=null)Image(square.asImageBitmap(),null,
-  Modifier.size(size).clip(shape).graphicsLayer{scaleX=1.22f;scaleY=1.22f},contentScale=ContentScale.Crop)
+  Modifier.size(size).clip(shape),contentScale=ContentScale.Crop)
  // Placeholder: system grey tile, drawn note glyph.
  else Box(Modifier.size(size).clip(shape)
   .background(Brush.linearGradient(listOf(
