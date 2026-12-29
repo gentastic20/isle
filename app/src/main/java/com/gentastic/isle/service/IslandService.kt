@@ -601,7 +601,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
    var since=System.currentTimeMillis()-Foreground.SEED_LOOKBACK_MS
    var lastReseedMs=0L
    while(true){
-    delay(if(IsleAccessibilityService.connected)2500 else 600)
+    delay(if(IsleAccessibilityService.connected)4000 else 1500)
     val now=System.currentTimeMillis()
     if(locked){
      fg=Foreground.Snapshot(null)
