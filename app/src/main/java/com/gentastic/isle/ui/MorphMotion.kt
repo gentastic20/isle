@@ -89,12 +89,14 @@ internal object MorphMotion {
         val (a, b) = window(w)
         val alpha = smooth(a, b, r)
         val ease = r * r * (3f - 2f * r)
-        val depth = 0.10f + 0.06f * w
+        val depth = 0.05f + 0.03f * w
         val scale = 1f - depth * (1f - ease)
         val baseBlur = maxBlurDp * Math.pow(
             (1f - alpha).toDouble(), 0.85).toFloat()
-        val dip = 3f * w * sin(PI.toFloat() * r)
-        val blur = (baseBlur + dip).coerceIn(0f, 6f)
+        val dip = 1.5f * w * sin(PI.toFloat() * r)
+        // Cap 4dp (was 6): at 6 the expand mid-morph read as a
+        // horizontal smear ghost wider than the content (#9).
+        val blur = (baseBlur + dip).coerceIn(0f, 4f)
         val translationY = (1f - ease) * 3.5f * (1f - w)
         return Layer(alpha, scale, blur, translationY)
     }
@@ -116,8 +118,8 @@ internal object MorphMotion {
         val t = smooth(0f, 0.48f, p.coerceIn(0f, 1f))
         return Layer(
             alpha = (start.alpha * (1f - t)).coerceIn(0f, 1f),
-            scale = start.scale - 0.06f * t,
-            blurDp = (start.blurDp + 3f * t).coerceIn(0f, 6f),
+            scale = start.scale - 0.03f * t,
+            blurDp = (start.blurDp + 1.5f * t).coerceIn(0f, 4f),
             translationYDp = start.translationYDp - 3f * t,
         )
     }
