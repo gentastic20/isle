@@ -2227,7 +2227,7 @@ private fun navInfo(s:IslandState.Live):NavInfo{
    .clickable(interactionSource=remember{MutableInteractionSource()},
     indication=null){
     val end=s.actions.firstOrNull{it.first.contains("exit",true)||it.first.contains("end",true)||it.first.contains("stop",true)}
-    try{(end?.second?:s.openIntent)?.send()}catch(_:Exception){}}},
+    try{(end?.second?:s.openIntent)?.send()}catch(_:Exception){}}
    contentAlignment=Alignment.Center){
    Text("End Route",color=Color(0xFFFF453A),fontSize=17.sp,
     fontWeight=FontWeight.SemiBold)}}}
