@@ -881,7 +881,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     minimal->Pair(idleW,idleH)
     else->Pair(compactW,compactH)}
    is IslandState.Timer->when{
-    expanded->Pair(maxW,92f)
+    expanded->Pair(maxW,88f)
     minimal->Pair(idleW,idleH)
     else->Pair(compactW,compactH)}
    is IslandState.Live->when{
@@ -895,6 +895,8 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     !expanded->Pair(compactW,compactH)
     s.headingText.isNotBlank()||s.etaText.isNotBlank()||
      s.routeProgress>=0->Pair(maxW,152f)
+    s.subText.equals("Stopwatch",true)&&s.startedAtMs>0->
+     Pair(maxW,88f)
     s.progress>=0->Pair(maxW,124f)
     s.text.isBlank()->Pair(maxW,92f)
     else->Pair(maxW,112f)}
@@ -921,11 +923,17 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
       IslandGeom.systemPillWidthDp("silent",maxW+24f),compactH)
     s.label=="Ring"->Pair(
       IslandGeom.systemPillWidthDp("ring",maxW+24f),compactH)
-    s.kind=="flashlight"&&expanded->
-     IslandGeom.flashExpandedSizeDp(maxW)
-    s.kind=="flashlight"->Pair(maxOf(idleW+76f,138f),compactH)
+    // Match IslandPill.isFlash exactly (kind OR label), or a
+    // label-only flashlight gets a banner-height window
+    // around a tall torch card and clips it.
+    (s.kind.equals("flashlight",true)||
+     s.label.contains("flashlight",true))&&expanded->
+     Pair(minOf(maxW*0.44f,156f),168f)
+    s.kind.equals("flashlight",true)||
+     s.label.contains("flashlight",true)->
+     Pair(maxOf(idleW+76f,138f),compactH)
     else->Pair(maxW,84f)}
-   is IslandState.Recording->if(expanded)Pair(maxW,92f)
+   is IslandState.Recording->if(expanded)Pair(maxW,84f)
     else Pair(compactW,compactH)
    is IslandState.Locked->Pair(maxOf(idleW,96f),compactH)
    is IslandState.TimerPicker->Pair(maxW,140f)
