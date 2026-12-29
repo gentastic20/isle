@@ -488,7 +488,7 @@ private val LocalVoiceWavePhase=staticCompositionLocalOf{0f}
    is IslandState.TimerPicker->Pair(expandedW,140.dp)
    else->Pair(idleW,idleH)}}
  val (tw0,th0)=sizeFor(displayed,shownExpanded,shownMinimal)
- val tw=if(stackActive)expandedW else tw0
+ val tw=if(stackActive)expandedW else if(privacyActive&&secondary!=null&&!shownExpanded&&!shownMinimal)tw0+37.dp else tw0
  val th=if(stackActive)
   IslandGeom.stackHeightDp(allActivities.size).dp else th0
  val big=stackActive||shownExpanded||displayed is IslandState.TimerPicker||
