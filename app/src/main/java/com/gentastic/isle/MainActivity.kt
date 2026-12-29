@@ -123,6 +123,7 @@ class MainActivity:ComponentActivity(){
  // Hoisted out of setContent so onNewIntent (screenshot script re-launches
  // with --activity-clear-top --activity-single-top) can switch tabs too.
  private var tab by mutableStateOf(0)
+ private val demoHandler=Handler(Looper.getMainLooper())
  private var showOnboarding by mutableStateOf(false)
  private var showLoading by mutableStateOf(false)
  private fun hasPerm(p:String)=checkSelfPermission(p)==
@@ -240,8 +241,9 @@ class MainActivity:ComponentActivity(){
   // First service start races this: MediaRepo.refresh() with no live
   // session resets Media->Idle. Re-assert once the service has settled
   // (the peek's 4.5s dismiss only fires if it is still the state).
-  Handler(Looper.getMainLooper()).postDelayed({showDemo()},1200)
-  Handler(Looper.getMainLooper()).postDelayed({showDemo()},2600)}
+  demoHandler.removeCallbacksAndMessages(null)
+  demoHandler.postDelayed({showDemo()},1200)
+  demoHandler.postDelayed({showDemo()},2600)}
  // Auto-start whenever we come to foreground with permission granted
  // (covers: grant overlay in Settings -> back to Isle). No manual
  // Start tap needed; service onStartCommand re-attaches overlay.
