@@ -1105,7 +1105,7 @@ private val LocalVoiceWavePhase=staticCompositionLocalOf{0f}
       drawCircle(Color.White.copy(alpha=0.08f*f),size.minDimension/2f-swd/2f,center,style=Stroke(swd))
      }
     },contentAlignment=Alignment.Center){
-    Canvas(Modifier.size((locD*0.55f).dp)){
+    Canvas(Modifier.size((locD*0.68f).dp)){
      val w=size.width;val h=size.height
      val arrow=Path().apply{
       moveTo(w*0.94f,h*0.06f);lineTo(w*0.06f,h*0.47f)
