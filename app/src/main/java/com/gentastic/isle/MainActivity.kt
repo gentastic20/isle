@@ -1057,8 +1057,8 @@ class MainActivity:ComponentActivity(){
    IosToggleRow(IosIconKind.Expand,Ios.Blue,"Outside Tap Swallow",
     "Expanded island: outside tap only collapses, nothing underneath registers",prefs.swallowOutsideTap){prefs.swallowOutsideTap=it}
    IosDivider()
-   IosToggleRow(IosIconKind.Expand,Ios.Teal,"Landscape at Camera",
-    "On: island stays at the physical camera in landscape. Off: top centre of the landscape screen",prefs.landscapeAtCamera){prefs.landscapeAtCamera=it}
+   IosToggleRow(IosIconKind.Expand,Ios.Teal,"Landscape Fixed at Camera",
+    "Default on: island stays fixed at the physical camera in landscape, same place as portrait. Off: top centre of the landscape screen",prefs.landscapeAtCamera){prefs.landscapeAtCamera=it}
    IosDivider(inset=16.dp)
    Column(Modifier.padding(16.dp),
     verticalArrangement=Arrangement.spacedBy(14.dp)){
