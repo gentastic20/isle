@@ -980,7 +980,7 @@ private val LocalVoiceWavePhase=staticCompositionLocalOf{0f}
     val sc=0.72f+0.28f*pres
     // Droplet stretch: while the bubble splits/merges the
     // shell elongates a touch toward it, then relaxes.
-    val morphPulse=kotlin.math.sin(morph.value.coerceIn(0f,1f)*3.14159f);scaleX=sc*(1f+0.028f*kotlin.math.sin(locationAnim.value*3.14159f)+0.018f*morphPulse);scaleY=sc*(1f-0.012f*kotlin.math.sin(locationAnim.value*3.14159f)-0.010f*morphPulse)
+    scaleX=sc*(1f+0.028f*kotlin.math.sin(locationAnim.value*3.14159f));scaleY=sc*(1f-0.012f*kotlin.math.sin(locationAnim.value*3.14159f))
     transformOrigin=TransformOrigin(0.5f,0.5f)
     renderEffect=null}
    .padding(24.dp)){
