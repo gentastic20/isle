@@ -1036,7 +1036,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     val displayWidthPxNow=getSystemService(WindowManager::class.java)
      .maximumWindowMetrics.bounds.width()
     val screenWDp=displayWidthPxNow/densityNow
-    val maxW=IslandGeom.expandedWidthDp(screenWDp)
+    val maxW=IslandGeom.expandedWidthDp(screenWDp)*prefs.expandedScale
     val s by IslandStore.state.collectAsState()
     val expanded by IslandStore.expanded.collectAsState()
     val minimal by IslandStore.minimal.collectAsState()
