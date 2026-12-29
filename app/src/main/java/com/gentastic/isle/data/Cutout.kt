@@ -143,9 +143,15 @@ object IslandGeom{
  fun mapsCompactWidthDp(idleWDp:Float):Float=maxOf(idleWDp+92f,172f)
  fun flashExpandedSizeDp(expandedWDp:Float): Pair<Float, Float> =
   Pair(minOf(expandedWDp*0.48f,168f), minOf(expandedWDp*0.52f,180f))
+ // Empty camera/status-bar row above the first stack card:
+ // the shell top pin sits in the status bar, so a card flush
+ // to the shell top rendered under the clock/icons and across
+ // the lens during stack grow (#13). Renderer pads by this
+ // same inset (MorphLayer), keeping the two in agreement.
+ const val STACK_TOP_INSET_DP=40f
  fun stackHeightDp(count:Int):Float{
   val shown=count.coerceIn(1,4)
-  return shown*76f+(shown-1)*8f+24f+
+  return STACK_TOP_INSET_DP+shown*76f+(shown-1)*8f+24f+
    if(count>4)30f else 0f}}
 object CutoutProbe{
  fun probe(ctx:Context,cutout:DisplayCutout?=null):CutoutInfo{
