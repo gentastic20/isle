@@ -81,7 +81,7 @@ private val LocalVoiceWavePhase=compositionLocalOf<androidx.compose.runtime.Stat
  // Shell centre relative to root centre (asymmetric window:
  // extras room only on the right, so the shell sits left of
  // the window centre). Every placement below adds this.
- centreOffsetDp:Float=0f){
+ centreOffsetDp:Float=0f,landscapeFixed:Boolean=false){
  // Start from the bare idle shell around the camera and morph
  // into whatever state is live: first start, restart and the
  // hello greeting all GROW out of the cutout instead of
@@ -150,8 +150,8 @@ private val LocalVoiceWavePhase=compositionLocalOf<androidx.compose.runtime.Stat
  // live store flags must not expand, split or stack it, and
  // nothing in preview writes back to the store.
  val expanded=if(preview)previewExpanded else expandedRaw
- val minimal=if(preview)false else minimalRaw
- val secondary=if(preview)null else secondaryRaw
+ val minimal=if(preview||landscapeFixed)false else minimalRaw
+ val secondary=if(preview||landscapeFixed)null else secondaryRaw
  val stackShown=if(preview)false else stackShownRaw
  val allActivities=if(preview)emptyList() else allActivitiesRaw
  // The stack only exists while at least two activities remain.
@@ -177,7 +177,7 @@ private val LocalVoiceWavePhase=compositionLocalOf<androidx.compose.runtime.Stat
  val hairlineDp=prefs.hairline.coerceIn(0.5f,2.0f)
  val showCamera=!preview&&privacy.camera&&prefs.indCamera
  val showMic=!preview&&privacy.mic&&prefs.indMic
- val showLocation=!preview&&privacy.location&&prefs.indLocation&&state !is IslandState.Locked
+ val showLocation=!preview&&!landscapeFixed&&privacy.location&&prefs.indLocation&&state !is IslandState.Locked
  // Camera/mic use the right-side indicator. Location is always
  // outside-left (never inside/right).
  val privacyActive=showCamera||showMic
@@ -508,7 +508,7 @@ private val LocalVoiceWavePhase=compositionLocalOf<androidx.compose.runtime.Stat
    is IslandState.TimerPicker->Pair(expandedW,140.dp)
    else->Pair(idleW,idleH)}}
  val (tw0,th0)=sizeFor(displayed,shownExpanded,shownMinimal)
- val tw=if(stackActive)expandedW else if(privacyActive&&secondary!=null&&!shownExpanded&&!shownMinimal)tw0+37.dp else tw0
+ val tw=if(stackActive)expandedW else if(privacyActive&&secondary!=null&&!shownExpanded&&!shownMinimal)tw0+20.dp else tw0
  val th=if(stackActive)
   IslandGeom.stackHeightDp(allActivities.size).dp else th0
  val big=stackActive||shownExpanded||displayed is IslandState.TimerPicker||
@@ -729,7 +729,7 @@ private val LocalVoiceWavePhase=compositionLocalOf<androidx.compose.runtime.Stat
  // right edge springs between those anchors on the shell spec,
  // so idle -> activity carries the dot out through the edge
  // instead of popping; the black disc fades in as it leaves.
- val privacyOutside=(privacy.camera||privacy.mic)&&displayed !is IslandState.Idle&&
+ val privacyOutside=!landscapeFixed&&(privacy.camera||privacy.mic)&&displayed !is IslandState.Idle&&
   !big&&tw<=320.dp&&bubbleState==null
  val privacyOffsetTarget=when{
   privacyOutside->(IslandGeom.rightExtraDp(bubbleWDp,false)+
@@ -1183,6 +1183,7 @@ private val LocalVoiceWavePhase=compositionLocalOf<androidx.compose.runtime.Stat
       wState.value.roundToPx()/2f
      val x=dropletBubbleLeftPx(shellRight,bw.toFloat(),
       IslandGeom.SIDE_GAP_DP.dp.toPx(),bubbleFrac.value)
+      .coerceAtMost((rw-bw-pad).toFloat())
      bubbleFracX[0]=(x-pad)-(x-pad).toInt()
      layout(rw,rh){placeable.place((x-pad).toInt(),
       (IslandGeom.TOUCH_TOP_DP.dp.roundToPx()-pad).coerceAtLeast(0))}},
@@ -1304,7 +1305,7 @@ private class CoordsHolder{var c:LayoutCoordinates?=null}
  morph:Animatable<Float,AnimationVector1D>,
  presence:Animatable<Float,AnimationVector1D>,
  s:IslandState.Media,
- fromExpanded:Boolean,compactW:Dp,expandedW:Dp=371.dp,compactH:Dp=36.7.dp){ val compactArt=minOf(22f,compactH.value-14f).coerceAtLeast(16f);val compactArtY=((compactH.value-compactArt)/2f).coerceAtLeast(7f)
+ fromExpanded:Boolean,compactW:Dp,expandedW:Dp=371.dp,compactH:Dp=36.7.dp){ val compactArt=minOf(27f,compactH.value-10f).coerceAtLeast(20f);val compactArtY=((compactH.value-compactArt)/2f).coerceAtLeast(5f)
  fun lerp(a:Float,b:Float,t:Float)=a+(b-a)*t
  val artBlur=remember{MorphBlurCache()}
  val waveBlur=remember{MorphBlurCache()}
@@ -1336,7 +1337,7 @@ private class CoordsHolder{var c:LayoutCoordinates?=null}
     val e=p*p*(3f-2f*p);val t=if(fromExpanded)1f-e else e
     val sc=lerp(compactArt/
      MediaSlots.EXPANDED_ART_SIZE,1f,t);scaleX=sc;scaleY=sc
-    transformOrigin=TransformOrigin(0f,0f);translationY=(1f-t)*7.dp.toPx()
+    transformOrigin=TransformOrigin(0f,0f)
     renderEffect=setGlideBlur(artBlur,p,stepPx)}){
    TrackArt(s,56.dp)}
   // Compact (compactW-37,11) 14dp tall -> expanded
@@ -1495,9 +1496,9 @@ private fun presenceAlpha(dip:Float)=
   is IslandState.Media->if(minimal)Unit
    else if(expanded)MediaExpanded(s,interactive,holeGuardDp,hideShared)
    else HoleSlots(holeGuardDp,
-    {if(hideShared)Spacer(Modifier.size((24f*scaleF).dp)) else TrackArt(s,(24f*scaleF).dp)},
+    {if(hideShared)Spacer(Modifier.size((27f*scaleF).dp)) else TrackArt(s,(27f*scaleF).dp)},
     {if(hideShared)Spacer(Modifier.width(18.dp).height(14.dp))
-     else Wave(s.playing,(14f*scaleF).dp)})
+     else Wave(s.playing,(18f*scaleF).dp)})
   is IslandState.Timer->if(minimal)Unit
    else if(expanded)TimerExpanded(s,interactive,holeGuardDp)
    else HoleSlots(holeGuardDp,
@@ -2249,13 +2250,13 @@ private fun navInfo(s:IslandState.Live):NavInfo{
    Text(s.title,color=Color.White,fontSize=16.sp,
     fontWeight=FontWeight.SemiBold,maxLines=1,
     overflow=TextOverflow.Ellipsis)
-   if(isSw)ElapsedText(s.startedAtMs,34.sp)
+   if(isSw)ElapsedText(s.startedAtMs,30.sp)
    else if(s.text.isNotBlank())Text(s.text,
     color=Color.White.copy(alpha=0.6f),fontSize=13.sp,maxLines=2,
     overflow=TextOverflow.Ellipsis)
    if(s.progress>=0){Spacer(Modifier.height(10.dp))
     ProgressBar(s.progress)}}
-  if(isSw){Spacer(Modifier.width(14.dp));StopwatchGlyph(54.dp)}}
+  if(isSw){Spacer(Modifier.width(14.dp));StopwatchGlyph(36.dp)}}
   return}
  val nav=navInfo(s)
  val ctx=LocalContext.current
@@ -2524,17 +2525,17 @@ private fun fmtRem(rem:Long):String=
    fontWeight=FontWeight.SemiBold,style=Tabular,lineHeight=size,
    maxLines=1,softWrap=false,modifier=Modifier.graphicsLayer{
     val v=p.value.coerceIn(0f,1f);val e=v*v*(3f-2f*v)
-    alpha=1f-e;translationY=e*size.value*0.42f.dp.toPx()
+    alpha=(1f-e)*0.55f;translationY=e*size.value*0.30f.dp.toPx()
     val sc=1f-0.12f*e;scaleX=sc;scaleY=sc
-    setBlur(outBlur,1.5f*4f*e*(1f-e))})}
+    setBlur(outBlur,0.6f*4f*e*(1f-e))})}
   Text(shown.toString(),color=color,fontSize=size,
    fontWeight=FontWeight.SemiBold,style=Tabular,lineHeight=size,
    maxLines=1,softWrap=false,modifier=Modifier.graphicsLayer{
     val v=p.value.coerceIn(0f,1f);val e=v*v*(3f-2f*v)
-    alpha=maxOf(0.4f,e)
-    translationY=-(1f-e)*size.value*0.42f.dp.toPx()
+    alpha=maxOf(0.78f,e)
+    translationY=-(1f-e)*size.value*0.30f.dp.toPx()
     val sc=0.88f+0.12f*e;scaleX=sc;scaleY=sc
-    setBlur(inBlur,1.5f*4f*e*(1f-e))})}}
+    setBlur(inBlur,0.6f*4f*e*(1f-e))})}}
 /** Shared timer-ring total. The state carries no total, so the
  * total is the largest remaining seen for this timer, kept in
  * one place so the compact slot, the detached bubble and any
@@ -2794,7 +2795,7 @@ private fun GraphicsLayerScope.setBlur(cache:MorphBlurCache,blurDp:Float){
      waveBlurCache.effect=BlurEffect(r,r,TileMode.Decal)}
      waveBlurCache.effect}}){
   profile.forEachIndexed{i,f->
-   Box(Modifier.width(3.dp).height(barMax)
+   Box(Modifier.width(3.5.dp).height(barMax)
     .graphicsLayer{
      val a=amp.value.coerceIn(0f,1f)
      val live=(0.32f+0.68f*abs(sin(phaseState.value+i*1.05f)))*f
@@ -2971,14 +2972,7 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
    val sweep=100f+60f*beamWidth;val start=270f-sweep/2f
    if(on&&brightness>0.01f){
     val glowC=Offset(cx,arcCy-arcR*0.45f);val glowR=arcR*1.15f
-    drawCircle(brush=androidx.compose.ui.graphics.Brush.radialGradient(listOf(Color(0xFFFFE9A8).copy(alpha=0.50f*brightness),Color.White.copy(alpha=0.16f*brightness),Color.Transparent),center=glowC,radius=glowR),radius=glowR,center=glowC)
-    // Beam edges: head corners to arc endpoints.
-    val beam=Color.White.copy(alpha=0.35f*brightness)
-    for(deg in listOf(start,start+sweep)){
-     val rad=deg*0.017453292f
-     drawLine(beam,Offset(cx+if(deg<270f)-10.dp.toPx() else 10.dp.toPx(),arcCy),
-      Offset(cx+cos(rad)*arcR,arcCy+sin(rad)*arcR),
-      1.5.dp.toPx(),StrokeCap.Round)}}
+    drawCircle(brush=androidx.compose.ui.graphics.Brush.radialGradient(listOf(Color.White.copy(alpha=0.38f*brightness),Color.White.copy(alpha=0.12f*brightness),Color.Transparent),center=glowC,radius=glowR),radius=glowR,center=glowC)
    // Track always visible (white, not grey, while off);
    // filled portion = brightness while on.
    drawArc(Color.White.copy(alpha=if(on)0.28f else 0.38f),
@@ -2989,12 +2983,6 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
     Color.White.copy(alpha=0.95f),start,sweep*brightness,
     false,Offset(cx-arcR,arcCy-arcR),Size(arcR*2f,arcR*2f),
     style=Stroke(3.dp.toPx(),cap=StrokeCap.Round))}
-  // Brightness readout fills the card top (was computed
-  // but never shown expanded) and proves the on state.
-  Text(if(on)"$percent%" else "Off",
-   color=Color.White.copy(alpha=if(on)0.95f else 0.75f),
-   fontSize=15.sp,fontWeight=FontWeight.SemiBold,style=Tabular,
-   modifier=Modifier.align(Alignment.TopCenter))
   Box(Modifier.align(Alignment.BottomCenter)
    .padding(bottom=10.dp)){
    TorchGlyph(on,Modifier.size(64.dp),glyphLit)}
