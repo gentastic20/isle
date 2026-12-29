@@ -35,8 +35,8 @@ class PostV023Test {
     @Test fun expandedAndCompactDimensions() {
         assertEquals(328f, IslandGeom.expandedWidthDp(360f), 0.01f)
         assertTrue(IslandGeom.compactWidthDp(19f, 1f, 360f) < 190f)
-        assertEquals(242.64f, IslandGeom.systemPillWidthDp("silent", 360f), 0.1f)
-        assertEquals(150f, IslandGeom.mapsCompactWidthDp(21f), 0.01f)
+        assertEquals(216f, IslandGeom.systemPillWidthDp("silent", 360f), 0.1f)
+        assertEquals(172f, IslandGeom.mapsCompactWidthDp(21f), 0.01f)
     }
 
     @Test fun ringingNeverCollapsesOnOutsideTap() {
