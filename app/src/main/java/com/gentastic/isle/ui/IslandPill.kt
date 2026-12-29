@@ -2791,7 +2791,7 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
 @Composable private fun TorchGlyph(on:Boolean,modifier:Modifier,
  lit:Float=if(on)1f else 0f){
  val f=lit.coerceIn(0f,1f)
- val color=Color(1f,1f-(1f-0xD6/255f)*f,1f-(1f-0x0A/255f)*f)
+ val color=Color.White.copy(alpha=0.45f+0.55f*f)
  Canvas(modifier){
   val w=size.width;val h=size.height
   if(f>0.01f){
@@ -2926,62 +2926,14 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
     onDragCancel={dragging=false})},
   contentAlignment=Alignment.Center){
   Canvas(Modifier.fillMaxSize()){
-   val w=size.width;val h=size.height
-   val cx=w/2f
-   val glyphCy=h*0.82f
-   val arcR=minOf(w,h)*(0.34f+0.06f*beamWidth)
-   val arcCy=h*0.44f
-   // Beam cone: width follows horizontal drag, intensity follows
-   // brightness. Broad cone at wide setting, narrow at tight.
+   val w=size.width;val h=size.height;val cx=w/2f
+   val glyphCy=h*0.82f;val arcR=w*0.36f;val arcCy=h*0.52f
    if(on&&brightness>0.01f){
-    val spread=w*(0.08f+0.30f*beamWidth)
-    val topY=h*(0.18f-0.04f*brightness)
-    val beam=Path().apply{
-     moveTo(cx-8.dp.toPx(),glyphCy-18.dp.toPx())
-     lineTo(cx-spread,topY)
-     quadraticBezierTo(cx,topY-10.dp.toPx(),cx+spread,topY)
-     lineTo(cx+8.dp.toPx(),glyphCy-18.dp.toPx())
-     close()}
-    drawPath(beam,Color(0xFFFFD60A).copy(
-     alpha=0.16f+0.34f*brightness))
-    val core=Path().apply{
-     moveTo(cx-4.dp.toPx(),glyphCy-18.dp.toPx())
-     lineTo(cx-spread*0.42f,topY+6.dp.toPx())
-     quadraticBezierTo(cx,topY-2.dp.toPx(),cx+spread*0.42f,topY+6.dp.toPx())
-     lineTo(cx+4.dp.toPx(),glyphCy-18.dp.toPx())
-     close()}
-    drawPath(core,Color(0xFFFFD60A).copy(
-     alpha=0.24f+0.46f*brightness))}
-   // Arc: dotted remainder then solid brightness fill.
-   val startA=165f;val sweep=210f
-   val dotR=2.2.dp.toPx()
-   var a=startA
-   while(a<=startA+sweep){
-    val rad=a*0.017453292f
-    drawCircle(Color.White.copy(alpha=0.30f),dotR,
-     Offset(cx+arcR*cos(rad),arcCy+arcR*sin(rad)))
-    a+=6f}
-   if(on&&brightness>0.005f)
-    drawArc(Color.White,startA,sweep*brightness,false,
-     Offset(cx-arcR,arcCy-arcR),Size(arcR*2f,arcR*2f),
-     style=Stroke(3.dp.toPx(),cap=StrokeCap.Round))
-   // Small sun marker at arc end.
-   val endRad=(startA+sweep)*0.017453292f
-   val sunC=Offset(cx+arcR*cos(endRad),arcCy+arcR*sin(endRad))
-   drawCircle(Color(0xFFFFD60A),4.dp.toPx(),sunC)
-   for(i in 0 until 8){
-    val rad=i*0.7853982f
-    drawLine(Color(0xFFFFD60A),
-     Offset(sunC.x+cos(rad)*6.5.dp.toPx(),
-      sunC.y+sin(rad)*6.5.dp.toPx()),
-     Offset(sunC.x+cos(rad)*9.5.dp.toPx(),
-      sunC.y+sin(rad)*9.5.dp.toPx()),
-     1.8.dp.toPx(),StrokeCap.Round)}
-   if(!on){
-    drawLine(Color.White.copy(alpha=0.50f),
-     Offset(cx-12.dp.toPx(),glyphCy-30.dp.toPx()),
-     Offset(cx+12.dp.toPx(),glyphCy-30.dp.toPx()),
-     3.dp.toPx(),StrokeCap.Round)}}
+    val glowR=w*(0.22f+0.30f*beamWidth)*(0.6f+0.4f*brightness)
+    drawCircle(brush=androidx.compose.ui.graphics.Brush.radialGradient(listOf(Color.White.copy(alpha=0.95f*brightness),Color.White.copy(alpha=0.35f*brightness),Color.Transparent),center=Offset(cx,h*0.50f),radius=glowR),radius=glowR,center=Offset(cx,h*0.50f))
+    drawCircle(Color.White.copy(alpha=brightness),w*0.075f,Offset(cx,h*0.50f))}
+   drawArc(Color.White.copy(alpha=if(on)0.9f else 0.35f),200f,140f,false,Offset(cx-arcR,arcCy-arcR),Size(arcR*2f,arcR*2f),style=Stroke(2.5.dp.toPx(),cap=StrokeCap.Round))
+   if(!on)drawLine(Color.White.copy(alpha=0.6f),Offset(cx-14.dp.toPx(),h*0.60f),Offset(cx+14.dp.toPx(),h*0.60f),2.5.dp.toPx(),StrokeCap.Round)}
   Box(Modifier.align(Alignment.BottomCenter)
    .padding(bottom=14.dp)){
    TorchGlyph(on,Modifier.size(56.dp),glyphLit)}
