@@ -635,7 +635,7 @@ private val LocalVoiceWavePhase=compositionLocalOf<androidx.compose.runtime.Stat
  // shell off the camera.
  val bubbleState=if(displayed is IslandState.Locked)null else if(shownMinimal)displayed else secondary?.takeIf{!big&&
   (displayed as? IslandState.Alert)?.label !in
-   listOf("Charging","Silent","Vibrate","Ring")}
+   listOf("Charging","Silent","Vibrate","Ring","Do Not Disturb")}
  // True circle for every kind: width and height are exactly
  // the island (pill) height, never a wider oval for a
  // countdown. The detached indicator disc is the smaller
@@ -1003,7 +1003,7 @@ private val LocalVoiceWavePhase=compositionLocalOf<androidx.compose.runtime.Stat
    .drawWithContent{drawContent()
     val swd=maxOf(1f,hairlineDp.dp.toPx())
     val r=minOf(44.dp.toPx(),hState.value.toPx()/2f)
-    drawRoundRect(Color.White.copy(alpha=0.05f),
+    drawRoundRect(Color.White.copy(alpha=if(shownMinimal||displayed is IslandState.Idle)0.16f else 0.05f),
      Offset(swd/2f,swd/2f),Size(size.width-swd,size.height-swd),
      CornerRadius(r,r),style=Stroke(swd))},
    contentAlignment=Alignment.Center){
@@ -1282,7 +1282,7 @@ private class CoordsHolder{var c:LayoutCoordinates?=null}
  morph:Animatable<Float,AnimationVector1D>,
  presence:Animatable<Float,AnimationVector1D>,
  s:IslandState.Media,
- fromExpanded:Boolean,compactW:Dp,expandedW:Dp=371.dp,compactH:Dp=36.7.dp){ val compactArt=minOf(MediaSlots.COMPACT_ART_SIZE,compactH.value-10f).coerceAtLeast(16f);val compactArtY=((compactH.value-compactArt)/2f).coerceAtLeast(3f)
+ fromExpanded:Boolean,compactW:Dp,expandedW:Dp=371.dp,compactH:Dp=36.7.dp){ val compactArt=minOf(22f,compactH.value-14f).coerceAtLeast(16f);val compactArtY=((compactH.value-compactArt)/2f).coerceAtLeast(7f)
  fun lerp(a:Float,b:Float,t:Float)=a+(b-a)*t
  val artBlur=remember{MorphBlurCache()}
  val waveBlur=remember{MorphBlurCache()}
@@ -1410,7 +1410,7 @@ private fun presenceAlpha(dip:Float)=
  val bigLayer=expanded||state is IslandState.Peek||
   state is IslandState.Hello||
   (state is IslandState.Alert&&state.label !in
-   listOf("Charging","Silent","Vibrate","Ring"))||
+   listOf("Charging","Silent","Vibrate","Ring","Do Not Disturb"))||
   (state as? IslandState.Call)?.incoming==true||(state is IslandState.Call&&expanded)
  val padH=when{minimal->0.dp;stack->14.dp;bigLayer->18.dp;else->14.dp}
  val padV=when{minimal->0.dp;stack->12.dp;state is IslandState.Peek->10.dp;bigLayer->16.dp;else->4.dp}
@@ -1578,11 +1578,10 @@ private fun presenceAlpha(dip:Float)=
        fontWeight=FontWeight.SemiBold,maxLines=1,softWrap=false,overflow=TextOverflow.Ellipsis)
       if(s.incoming)Text("mobile",color=Color.White.copy(alpha=0.6f),fontSize=13.sp)
       else if(s.startedAtMs>0)ElapsedText(s.startedAtMs)}
-     s.decline?.let{pi->CallButton(IosIconKind.Phone,Color(0xFFFF453A),interactive,rotation=135f){
-       try{pi.send()}catch(e:Exception){}};Spacer(Modifier.width(14.dp))}
-     if(s.incoming)s.answer?.let{pi->
-      CallButton(IosIconKind.Phone,Color(0xFF30D158),interactive){
-       try{pi.send()}catch(e:Exception){}}}}}}
+     CallButton(IosIconKind.Phone,Color(0xFFFF453A),interactive,rotation=135f){
+       try{s.decline?.send()}catch(e:Exception){}};Spacer(Modifier.width(14.dp))
+     if(s.incoming)CallButton(IosIconKind.Phone,Color(0xFF30D158),interactive){
+       try{s.answer?.send()}catch(e:Exception){}}}}}
    else HoleSlots(holeGuardDp,
     {IosGlyph(IosIconKind.Phone,Color(0xFF30D158),Modifier.size((16f*scaleF).dp))},
     {if(s.startedAtMs>0)ElapsedText(s.startedAtMs)})
