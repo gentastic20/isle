@@ -49,4 +49,4 @@ dependencies{
  // compileSdk 36 / Kotlin 2.3.10 / Compose BOM 2026.02.00 (ui 1.10.3).
  implementation("io.github.kyant0:backdrop:1.0.6")
  testImplementation("junit:junit:4.13.2")
- testImplementation("org.json:json:20.41.03")}
+ testImplementation("org.json:json:20240303")}
