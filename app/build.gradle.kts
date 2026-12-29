@@ -1,6 +1,6 @@
 plugins{id("com.android.application");id("org.jetbrains.kotlin.android");id("org.jetbrains.kotlin.plugin.compose")}
 android{namespace="com.gentastic.isle";compileSdk=36
- defaultConfig{applicationId="com.gentastic.isle";minSdk=31;targetSdk=35;versionCode=54;versionName="0.40.0"}
+ defaultConfig{applicationId="com.gentastic.isle";minSdk=31;targetSdk=35;versionCode=55;versionName="0.41.0"}
  // Sideload signing: stable release keystore from CI secrets when
  // set (ISLE_KEYSTORE_FILE etc., decoded by build.yml from
  // ISLE_KEYSTORE_B64, cert SHA-256 pinned in CI). Without secrets
@@ -49,4 +49,4 @@ dependencies{
  // compileSdk 36 / Kotlin 2.3.10 / Compose BOM 2026.02.00 (ui 1.10.3).
  implementation("io.github.kyant0:backdrop:1.0.6")
  testImplementation("junit:junit:4.13.2")
- testImplementation("org.json:json:20240303")}
+ testImplementation("org.json:json:20.41.03")}
