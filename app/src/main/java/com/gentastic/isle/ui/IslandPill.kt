@@ -458,14 +458,14 @@ private val LocalVoiceWavePhase=compositionLocalOf<androidx.compose.runtime.Stat
      IslandGeom.mapsCompactWidthDp(idleW.value).dp,pillH)
     !exp->Pair(compactW,pillH)
     // Expanded maps/voice are banner capsules, not tall cards.
-    isNavLive(s)->Pair(expandedW,168.dp)
+    isNavLive(s)->Pair(expandedW,190.dp)
     s.progress>=0->Pair(expandedW,124.dp)
     s.text.isBlank()->Pair(expandedW,92.dp)
     else->Pair(expandedW,112.dp)}
    is IslandState.Call->
-    if(s.incoming||exp)Pair(expandedW,108.dp) else Pair(compactW,pillH)
+    if(s.incoming||exp)Pair(expandedW,160.dp) else Pair(compactW,pillH)
    is IslandState.Hello->Pair(minOf(288.dp,expandedW),96.dp)
-   is IslandState.Ringing->Pair(expandedW,104.dp)
+   is IslandState.Ringing->Pair(expandedW,140.dp)
    is IslandState.Peek->Pair(expandedW,when{
     !exp->84.dp
     s.actions.isNotEmpty()->140.dp
@@ -1003,7 +1003,7 @@ private val LocalVoiceWavePhase=compositionLocalOf<androidx.compose.runtime.Stat
    .drawWithContent{drawContent()
     val swd=maxOf(1f,hairlineDp.dp.toPx())
     val r=minOf(44.dp.toPx(),hState.value.toPx()/2f)
-    drawRoundRect(Color.White.copy(alpha=0.08f),
+    drawRoundRect(Color.White.copy(alpha=0.05f),
      Offset(swd/2f,swd/2f),Size(size.width-swd,size.height-swd),
      CornerRadius(r,r),style=Stroke(swd))},
    contentAlignment=Alignment.Center){
@@ -2524,7 +2524,7 @@ private object TimerRingTotal{
    fracAnim.snapTo(TimerRingTotal.fraction(timerKey,rem))
    val u=rem<=10000L;if(u!=urgent)urgent=u
    if(rem<=0L)break
-   withFrameMillis{}}}
+   delay(250)}}
  val color=when{urgent->Color(0xFFFF453A)
   s.paused&&!unknown->Color.White.copy(alpha=0.6f)
   else->Color(0xFFFF9F0A)}
@@ -2912,7 +2912,7 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
    if(!on)drawLine(Color.White.copy(alpha=0.6f),Offset(cx-14.dp.toPx(),h*0.60f),Offset(cx+14.dp.toPx(),h*0.60f),2.5.dp.toPx(),StrokeCap.Round)}
   Box(Modifier.align(Alignment.BottomCenter)
    .padding(bottom=14.dp)){
-   TorchGlyph(on,Modifier.size(44.dp),glyphLit)}
+   TorchGlyph(on,Modifier.size(56.dp),glyphLit)}
   // Tap glyph to toggle; drag elsewhere for brightness/width.
   Box(Modifier.align(Alignment.BottomCenter)
    .padding(bottom=6.dp).size(64.dp).clip(CircleShape)
