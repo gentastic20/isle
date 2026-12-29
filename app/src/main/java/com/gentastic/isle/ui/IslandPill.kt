@@ -1069,7 +1069,7 @@ private val LocalVoiceWavePhase=staticCompositionLocalOf{0f}
    if(showMediaGlide){
     val fromExp=glideFrom?.second ?: !shownExpanded
     SharedMediaGlide(morph,presenceWeight,
-     mediaDisplayed!!,fromExp,compactW,expandedW)}}}}
+     mediaDisplayed!!,fromExp,compactW,expandedW,pillH)}}}}
   // Left-side location indicator (outside island only), waterdrop split/merge.
   if(locationShown){
    DropletNeck(remember(locationAnim){derivedStateOf{locationAnim.value}},wState,hState,indicatorDiameterDp,compactHF,
@@ -1277,7 +1277,7 @@ private class CoordsHolder{var c:LayoutCoordinates?=null}
  morph:Animatable<Float,AnimationVector1D>,
  presence:Animatable<Float,AnimationVector1D>,
  s:IslandState.Media,
- fromExpanded:Boolean,compactW:Dp,expandedW:Dp=371.dp){
+ fromExpanded:Boolean,compactW:Dp,expandedW:Dp=371.dp,compactH:Dp=36.7.dp){ val compactArt=minOf(MediaSlots.COMPACT_ART_SIZE,compactH.value-10f).coerceAtLeast(16f);val compactArtY=((compactH.value-compactArt)/2f).coerceAtLeast(3f)
  fun lerp(a:Float,b:Float,t:Float)=a+(b-a)*t
  val artBlur=remember{MorphBlurCache()}
  val waveBlur=remember{MorphBlurCache()}
@@ -1303,11 +1303,11 @@ private class CoordsHolder{var c:LayoutCoordinates?=null}
     layout(placeable.width,placeable.height){
      placeable.place(lerp(MediaSlots.COMPACT_ART_X,
       MediaSlots.EXPANDED_ART_X,t).dp.roundToPx(),
-      lerp(MediaSlots.COMPACT_ART_Y,
+      lerp(compactArtY,
        MediaSlots.EXPANDED_ART_Y,t).dp.roundToPx())}}
    .graphicsLayer{val p=morph.value.coerceIn(0f,1f)
     val e=p*p*(3f-2f*p);val t=if(fromExpanded)1f-e else e
-    val sc=lerp(MediaSlots.COMPACT_ART_SIZE/
+    val sc=lerp(compactArt/
      MediaSlots.EXPANDED_ART_SIZE,1f,t);scaleX=sc;scaleY=sc
     transformOrigin=TransformOrigin(0f,0f)
     renderEffect=setGlideBlur(artBlur,p,stepPx)}){
