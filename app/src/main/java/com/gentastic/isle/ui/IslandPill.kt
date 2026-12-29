@@ -1621,29 +1621,16 @@ private fun presenceAlpha(dip:Float)=
  val red=Color(0xFFFF453A)
  if(expanded&&s.voice){
   Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-   Box(Modifier.size(44.dp).clip(CircleShape).background(Color(0xFFFF9F0A)),contentAlignment=Alignment.Center){
-    Canvas(Modifier.size(20.dp)){
-     val w=size.width; val h=size.height
-     drawRoundRect(Color.White,Offset(w*0.35f,h*0.1f),Size(w*0.3f,h*0.45f),CornerRadius(w*0.15f,w*0.15f))
-     drawArc(Color.White,20f,140f,false,Offset(w*0.18f,h*0.2f),Size(w*0.64f,h*0.55f),style=Stroke(w*0.08f,cap=StrokeCap.Round))
-     drawLine(Color.White,Offset(w*0.5f,h*0.75f),Offset(w*0.5f,h*0.92f),w*0.08f,StrokeCap.Round)
-     drawLine(Color.White,Offset(w*0.35f,h*0.92f),Offset(w*0.65f,h*0.92f),w*0.08f,StrokeCap.Round)
-    }
-   }
-   Spacer(Modifier.width(12.dp))
-   Column(Modifier.weight(1f)){
-    Text("Voice Memo",color=Color.White,fontSize=15.sp,fontWeight=FontWeight.SemiBold,maxLines=1,softWrap=false)
-    if(s.countdown>0)Text("Starting in ${s.countdown}",color=Color.White.copy(alpha=0.6f),fontSize=13.sp,maxLines=1,softWrap=false)
-    else ElapsedClock(s.startedAtMs,red,14.sp)
-   }
-   Spacer(Modifier.width(10.dp))
-   VoiceWave(Modifier.width(72.dp).height(28.dp))
-   Spacer(Modifier.width(14.dp))
-   Box(Modifier.size(46.dp).clip(CircleShape).border(2.5.dp,Color.White,CircleShape)
+   VoiceWave(Modifier.weight(1f).height(30.dp))
+   Spacer(Modifier.width(16.dp))
+   if(s.countdown>0)Text(s.countdown.toString(),color=red,fontSize=22.sp,fontWeight=FontWeight.SemiBold,style=Tabular)
+   else ElapsedClock(s.startedAtMs,red,22.sp)
+   Spacer(Modifier.width(16.dp))
+   Box(Modifier.size(52.dp).clip(CircleShape).border(3.dp,Color.White,CircleShape)
     .clickable(interactionSource=remember{MutableInteractionSource()},indication=null,enabled=interactive){
      val pi=s.stopAction?:s.openIntent;try{pi?.send()}catch(e:Exception){}
      if(s.stopAction!=null)IslandStore.endActivity(s.key)},contentAlignment=Alignment.Center){
-    Box(Modifier.size(17.dp).clip(RoundedCornerShape(4.dp)).background(red))}}
+    Box(Modifier.size(20.dp).clip(RoundedCornerShape(5.dp)).background(red))}}
   return}
  if(expanded){Row(Modifier.fillMaxWidth(),
   verticalAlignment=Alignment.CenterVertically){
@@ -1700,7 +1687,7 @@ private fun presenceAlpha(dip:Float)=
  * read in the draw phase. Bars are rounded caps, red. */
 @Composable private fun VoiceWave(modifier:Modifier){
  val phase=LocalVoiceWavePhase.current
- val profile=listOf(0.42f,0.72f,1f,0.86f,0.60f,0.38f)
+ val profile=listOf(0.35f,0.5f,0.42f,0.65f,0.9f,1f,0.8f,0.55f,0.7f,0.45f,0.6f,0.38f,0.5f,0.34f)
  Row(modifier,horizontalArrangement=
   Arrangement.spacedBy(3.5.dp,Alignment.CenterHorizontally),
   verticalAlignment=Alignment.CenterVertically){
