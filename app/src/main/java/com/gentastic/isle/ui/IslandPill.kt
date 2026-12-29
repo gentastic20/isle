@@ -536,8 +536,8 @@ private val LocalVoiceWavePhase=staticCompositionLocalOf{0f}
  // spring reached its small target while the shell was still
  // tall and wide, squaring the corners mid-collapse.
  var pressed by remember{mutableStateOf(false)}
- val pressScale by animateFloatAsState(if(pressed&&!big)0.98f else 1f,
-  spring(dampingRatio=0.88f,stiffness=330f),label="press")
+ val pressScale by animateFloatAsState(if(pressed&&!big)0.96f else 1f,
+  spring(dampingRatio=0.55f,stiffness=380f),label="press")
  // Central exclusion zone: physical hole (calibrated) + clearance.
  // No glyph/text may render inside it -- the lens hides it (Gen's
  // S24 photos: title/countdown/label ran under the camera).
@@ -2406,8 +2406,9 @@ private fun fmtMs(ms:Long):String{val sec=ms/1000
 @Composable private fun GlassButton(label:String,interactive:Boolean,onClick:()->Unit){
  // Apple expanded-island buttons: flat white-16% capsule, NO border
  // (the rim-brush outline was another visible boundary on black).
- Box(Modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha=0.16f))
-  .clickable(interactionSource=remember{MutableInteractionSource()},indication=null,
+ val interaction=remember{MutableInteractionSource()};val pressed by interaction.collectIsPressedAsState();val scale by animateFloatAsState(if(pressed)0.92f else 1f,spring(dampingRatio=0.55f,stiffness=380f),label="glassPress")
+ Box(Modifier.graphicsLayer{scaleX=scale;scaleY=scale}.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha=0.16f))
+  .clickable(interactionSource=interaction,indication=null,
    enabled=interactive,onClick=onClick).padding(horizontal=16.dp,vertical=8.dp)){
   Text(label,color=Color.White,fontSize=14.sp,fontWeight=FontWeight.SemiBold,
    maxLines=1,softWrap=false,overflow=TextOverflow.Ellipsis)}}
