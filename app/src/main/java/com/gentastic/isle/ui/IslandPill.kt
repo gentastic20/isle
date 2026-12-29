@@ -1966,6 +1966,7 @@ private fun presenceAlpha(dip:Float)=
      .offset{IntOffset(offsetAnim.value.roundToInt(),0)}
      .clip(RoundedCornerShape(24.dp))
      .background(Color.Black)
+     .border(0.5.dp,Color.White.copy(alpha=0.18f),RoundedCornerShape(24.dp))
      .pointerInput(a.key){detectHorizontalDragGestures(
        onHorizontalDrag={change,drag->
         change.consume()
