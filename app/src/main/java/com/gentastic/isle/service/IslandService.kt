@@ -1043,16 +1043,19 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
      val l=prefs.listen{k->
       if(k==null||k.startsWith("calib")||k=="idleMode"||
        k=="opening"||k.startsWith("ind")||
-       k=="hairline"||k=="swallowOutsideTap")prefTick++}
+       k=="hairline"||k=="swallowOutsideTap"||k=="landscapeAtCamera")prefTick++}
      onDispose{prefs.unlisten(l)}}
     @Suppress("UNUSED_EXPRESSION") prefTick
     IslandStore.recentFocusEnabled=prefs.recentFocus
     IslandStore.setPriorityOrder(prefs.priorityOrder)
     val key=cut?.let{"_${it.displayId}_${it.rotation}"}?: ""
     val landscape=cut?.rotation==1||cut?.rotation==3
-    val anchor=if(landscape)prefs.calibX(key).coerceIn(-400f,400f)
+    val fixedLandscape=landscape&&prefs.landscapeAtCamera
+    val anchor=if(fixedLandscape)(cut?.anchorOffsetFromCenterDp?:0f)+prefs.calibX(key)
+     else if(landscape)prefs.calibX(key).coerceIn(-400f,400f)
      else (cut?.anchorOffsetFromCenterDp?:0f)+prefs.calibX(key)
-    val centerY=if(landscape)18f+prefs.calibY(key)
+    val centerY=if(fixedLandscape)(cut?.centerYDp?:18f)+prefs.calibY(key)
+     else if(landscape)18f+prefs.calibY(key)
      else (cut?.centerYDp?:18f)+prefs.calibY(key)
     val holeW=cut?.widthDp?:18f;val holeH=cut?.heightDp?:18f
     val scaleX=prefs.calibScaleX(key);val scaleY=prefs.calibScaleY(key)
