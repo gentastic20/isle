@@ -460,7 +460,7 @@ private val LocalVoiceWavePhase=compositionLocalOf{0f}
      IslandGeom.mapsCompactWidthDp(idleW.value).dp,pillH)
     !exp->Pair(compactW,pillH)
     // Expanded maps/voice are banner capsules, not tall cards.
-    isNavLive(s)->Pair(expandedW,92.dp)
+    isNavLive(s)->Pair(expandedW,168.dp)
     s.progress>=0->Pair(expandedW,124.dp)
     s.text.isBlank()->Pair(expandedW,92.dp)
     else->Pair(expandedW,112.dp)}
@@ -2191,11 +2191,8 @@ private fun navInfo(s:IslandState.Live):NavInfo{
  // leading, nothing trailing -- no ETA/distance text to cut off.
  val nav=navInfo(s)
  HoleSlots(holeGuardDp,
-  {Box(Modifier.size((27f*scaleF).dp).clip(CircleShape)
-    .border(1.6.dp,Color.White.copy(alpha=0.85f),CircleShape),
-    contentAlignment=Alignment.Center){
-    NavArrow(nav.directionDeg,Color.White,
-     Modifier.size((15f*scaleF).dp))}},
+  {NavArrow(nav.directionDeg,Color(0xFF64D2FF),
+     Modifier.size((24f*scaleF).dp))},
   {val tok=listOf(nav.distance,nav.remaining).firstOrNull{it.isNotBlank()&&it.length<=12}.orEmpty()
    if(tok.isNotBlank())Text(tok,color=Color.White,
     fontSize=(14f*scaleF).sp,style=Tabular,
@@ -2223,35 +2220,30 @@ private fun navInfo(s:IslandState.Live):NavInfo{
     ProgressBar(s.progress)}}
   return}
  val nav=navInfo(s)
- // Banner capsule: arrow-in-ring, instruction + ETA/distance
- // summary on two lines, route progress track under. The ETA
- // token is never replaced by progress and never truncates:
- // it is a fixed trailing token, the instruction yields.
+ val ctx=LocalContext.current
  Column(Modifier.fillMaxWidth()){
-  Row(Modifier.fillMaxWidth(),
-   verticalAlignment=Alignment.CenterVertically){
-   Box(Modifier.size(44.dp).clip(CircleShape)
-    .border(2.dp,Color.White.copy(alpha=0.9f),CircleShape),
-    contentAlignment=Alignment.Center){
-    NavArrow(nav.directionDeg,Color.White,Modifier.size(24.dp))}
-   Spacer(Modifier.width(12.dp))
+  Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+   NavArrow(nav.directionDeg,Color.White,Modifier.size(54.dp))
+   Spacer(Modifier.width(14.dp))
    Column(Modifier.weight(1f)){
-    if(nav.distance.isNotBlank())Text(nav.distance,color=Color.White,fontSize=20.sp,style=Tabular,fontWeight=FontWeight.Bold,maxLines=1,softWrap=false)
-    Text(nav.instruction,color=Color.White.copy(alpha=0.85f),fontSize=15.sp,
-     lineHeight=19.sp,fontWeight=FontWeight.SemiBold,maxLines=2,
+    Text(nav.instruction,color=Color.White,fontSize=27.sp,
+     lineHeight=31.sp,fontWeight=FontWeight.Bold,maxLines=2,
      overflow=TextOverflow.Ellipsis)
-    val sub=listOf(nav.remaining.ifBlank{nav.distance})
+    val sub=listOf(nav.distance,nav.etaLabel)
      .filter{it.isNotBlank()}.distinct().joinToString(" \u00b7 ")
-    if(sub.isNotBlank())Text(sub,
-     color=Color.White.copy(alpha=0.62f),fontSize=13.sp,
-     style=Tabular,maxLines=1,softWrap=false,
-     overflow=TextOverflow.Ellipsis)}
-   if(nav.eta.isNotBlank()){Spacer(Modifier.width(10.dp))
-    Text(nav.eta,color=Color.White.copy(alpha=0.62f),fontSize=14.sp,
-     style=Tabular,fontWeight=FontWeight.SemiBold,maxLines=1,
-     softWrap=false)}}
-  if(s.routeProgress in 0..100){Spacer(Modifier.height(9.dp))
-   ProgressBar(s.routeProgress)}}}
+    if(sub.isNotBlank())Text(sub,color=Color.White.copy(alpha=0.62f),
+     fontSize=14.sp,style=Tabular,maxLines=1,softWrap=false)}}
+  Spacer(Modifier.height(14.dp))
+  Box(Modifier.fillMaxWidth().height(46.dp)
+   .clip(RoundedCornerShape(23.dp))
+   .background(Color(0xFF3A0A0A))
+   .clickable(interactionSource=remember{MutableInteractionSource()},
+    indication=null){
+    val end=s.actions.firstOrNull{it.first.contains("exit",true)||it.first.contains("end",true)||it.first.contains("stop",true)}
+    try{(end?.second?:s.openIntent)?.send()}catch(_:Exception){}}},
+   contentAlignment=Alignment.Center){
+   Text("End Route",color=Color(0xFFFF453A),fontSize=17.sp,
+    fontWeight=FontWeight.SemiBold)}}}
 @Composable private fun ProgressBar(progress:Int){
  Box(Modifier.fillMaxWidth().height(3.5.dp)
   .clip(RoundedCornerShape(2.dp))
