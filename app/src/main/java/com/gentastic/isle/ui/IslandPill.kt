@@ -1091,7 +1091,7 @@ private val LocalVoiceWavePhase=staticCompositionLocalOf{0f}
      val f=locationAnim.value.coerceIn(0f,1f)
      alpha=(f*4f).coerceIn(0f,1f)*presenceAlphaState.value
      scaleX=dropletScaleX(f);scaleY=dropletScaleY(f)
-     val blurDp=if(f<=0.01f||f>=0.99f)0f else 8f*(1f-f)
+     val blurDp=if(f<=0.01f||f>=0.99f)0f else 12f*(1f-f)
      val step=(blurDp/0.25f).toInt()
      renderEffect=if(step<=0){locBlur.step=-1;locBlur.effect=null;null}
       else{if(locBlur.step!=step){val r=(step*0.25f).dp.toPx();locBlur.step=step
@@ -1202,8 +1202,8 @@ private val LocalVoiceWavePhase=staticCompositionLocalOf{0f}
      val f=bubbleFrac.value.coerceIn(0f,1f)
      val g=bubbleGlyphMorph.value.coerceIn(0f,1f)
      alpha=0.55f+0.45f*g
-     val splitBlur=if(f<=0.01f||f>=0.99f)0f else 10f*(1f-f)*(1f-f)
-     val blurDp=maxOf(splitBlur,10f*(1f-g)*(1f-g))
+     val splitBlur=if(f<=0.01f||f>=0.99f)0f else 14f*(1f-f)*(1f-f)
+     val blurDp=maxOf(splitBlur,14f*(1f-g)*(1f-g))
      val step=(blurDp/0.25f).toInt()
      renderEffect=if(step<=0){bubbleBlurCache.step=-1
       bubbleBlurCache.effect=null;null}
@@ -1282,8 +1282,8 @@ private class CoordsHolder{var c:LayoutCoordinates?=null}
  val artBlur=remember{MorphBlurCache()}
  val waveBlur=remember{MorphBlurCache()}
  fun setGlideBlur(cache:MorphBlurCache,p:Float,stepPx:Float):BlurEffect?{
-  val blur=(MorphMotion.layer(p,presence.value).blurDp*0.65f)
-   .coerceIn(0f,9f)
+  val blur=(MorphMotion.layer(p,presence.value).blurDp*0.85f)
+   .coerceIn(0f,14f)
   val step=(blur/0.25f).toInt()
   return if(step<=0){cache.step=-1;cache.effect=null;null}
    else{if(cache.step!=step){val r=step*stepPx
