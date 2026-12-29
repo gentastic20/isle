@@ -878,7 +878,7 @@ class MainActivity:ComponentActivity(){
   IosGroup(header="Appearance",
    footer="Liquid Glass refracts the tab bar and selection blob. Off is the flat dark bar."){
    var iosMode by remember{mutableStateOf(prefs.iosMode)}
-   IosToggleRow(IosIconKind.Drop,Ios.Blue,"iOS",
+   IosToggleRow(IosIconKind.Island,Ios.Blue,"iOS",
     "Apple Dynamic Island defaults: motion, size, priority",iosMode){
     iosMode=it;if(it)prefs.applyIosDefaults() else prefs.iosMode=false}
    IosDivider()
