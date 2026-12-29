@@ -2196,7 +2196,7 @@ private fun navInfo(s:IslandState.Live):NavInfo{
     contentAlignment=Alignment.Center){
     NavArrow(nav.directionDeg,Color.White,
      Modifier.size((15f*scaleF).dp))}},
-  {val tok=listOf(nav.distance,nav.eta,nav.instruction).firstOrNull{it.isNotBlank()&&it.length<=12}.orEmpty()
+  {val tok=listOf(nav.distance,nav.remaining).firstOrNull{it.isNotBlank()&&it.length<=12}.orEmpty()
    if(tok.isNotBlank())Text(tok,color=Color.White,
     fontSize=(14f*scaleF).sp,style=Tabular,
     fontWeight=FontWeight.SemiBold,maxLines=1,softWrap=false)})}
@@ -2236,7 +2236,8 @@ private fun navInfo(s:IslandState.Live):NavInfo{
     NavArrow(nav.directionDeg,Color.White,Modifier.size(24.dp))}
    Spacer(Modifier.width(12.dp))
    Column(Modifier.weight(1f)){
-    Text(nav.instruction,color=Color.White,fontSize=16.sp,
+    if(nav.distance.isNotBlank())Text(nav.distance,color=Color.White,fontSize=20.sp,style=Tabular,fontWeight=FontWeight.Bold,maxLines=1,softWrap=false)
+    Text(nav.instruction,color=Color.White.copy(alpha=0.85f),fontSize=15.sp,
      lineHeight=19.sp,fontWeight=FontWeight.SemiBold,maxLines=2,
      overflow=TextOverflow.Ellipsis)
     val sub=listOf(nav.remaining.ifBlank{nav.distance})
@@ -2246,7 +2247,7 @@ private fun navInfo(s:IslandState.Live):NavInfo{
      style=Tabular,maxLines=1,softWrap=false,
      overflow=TextOverflow.Ellipsis)}
    if(nav.eta.isNotBlank()){Spacer(Modifier.width(10.dp))
-    Text(nav.eta,color=Color(0xFF30D158),fontSize=15.sp,
+    Text(nav.eta,color=Color.White.copy(alpha=0.62f),fontSize=14.sp,
      style=Tabular,fontWeight=FontWeight.SemiBold,maxLines=1,
      softWrap=false)}}
   if(s.routeProgress in 0..100){Spacer(Modifier.height(9.dp))
@@ -2302,7 +2303,7 @@ private fun navInfo(s:IslandState.Live):NavInfo{
   // loop overshoot used to accumulate and the scrubber drifted
   // behind the real position, then jumped on the next post.
   val startMs=System.currentTimeMillis()
-  while(s.playing){delay(250)
+  while(s.playing){delay(500)
    tick=System.currentTimeMillis()-startMs}}
  val dur=s.durationMs
  var scrub by remember(s.title){mutableStateOf<Float?>(null)}
@@ -2801,15 +2802,6 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
  val color=Color.White.copy(alpha=0.45f+0.55f*f)
  Canvas(modifier){
   val w=size.width;val h=size.height
-  if(f>0.01f){
-   val ray=Stroke(width=w*0.065f,cap=StrokeCap.Round)
-   val a=color.copy(alpha=f)
-   drawLine(a,Offset(w*0.5f,h*0.02f),Offset(w*0.5f,h*0.16f),ray.width,StrokeCap.Round)
-   drawLine(a,Offset(w*0.22f,h*0.10f),Offset(w*0.32f,h*0.22f),ray.width,StrokeCap.Round)
-   drawLine(a,Offset(w*0.78f,h*0.10f),Offset(w*0.68f,h*0.22f),ray.width,StrokeCap.Round)
-   drawLine(a,Offset(w*0.10f,h*0.30f),Offset(w*0.24f,h*0.34f),ray.width,StrokeCap.Round)
-   drawLine(a,Offset(w*0.90f,h*0.30f),Offset(w*0.76f,h*0.34f),ray.width,StrokeCap.Round)
-  }
   val head=Path().apply{
    moveTo(w*0.30f,h*0.24f);lineTo(w*0.70f,h*0.24f)
    quadraticBezierTo(w*0.68f,h*0.30f,w*0.62f,h*0.44f)
@@ -2943,7 +2935,7 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
    if(!on)drawLine(Color.White.copy(alpha=0.6f),Offset(cx-14.dp.toPx(),h*0.60f),Offset(cx+14.dp.toPx(),h*0.60f),2.5.dp.toPx(),StrokeCap.Round)}
   Box(Modifier.align(Alignment.BottomCenter)
    .padding(bottom=14.dp)){
-   TorchGlyph(on,Modifier.size(56.dp),glyphLit)}
+   TorchGlyph(on,Modifier.size(44.dp),glyphLit)}
   // Tap glyph to toggle; drag elsewhere for brightness/width.
   Box(Modifier.align(Alignment.BottomCenter)
    .padding(bottom=6.dp).size(64.dp).clip(CircleShape)
