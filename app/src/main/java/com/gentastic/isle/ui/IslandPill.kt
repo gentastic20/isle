@@ -1687,7 +1687,6 @@ private fun presenceAlpha(dip:Float)=
     s.countdown>0->Text(s.countdown.toString(),
      color=Color.White,fontSize=(20f*scaleF).sp,
      fontWeight=FontWeight.SemiBold,style=Tabular)
-    minimalPresent->Spacer(Modifier.size(1.dp))
     else->ElapsedClock(s.startedAtMs,
      if(s.voice)red else Color.White,(14f*scaleF).sp)}})}
 /** Six-bar voice waveform, centre-weighted, one phase clock
