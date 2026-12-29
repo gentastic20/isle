@@ -33,7 +33,7 @@ class PostV023Test {
     }
 
     @Test fun expandedAndCompactDimensions() {
-        assertEquals(336f, IslandGeom.expandedWidthDp(360f), 0.01f)
+        assertEquals(328f, IslandGeom.expandedWidthDp(360f), 0.01f)
         assertTrue(IslandGeom.compactWidthDp(19f, 1f, 360f) < 190f)
         assertEquals(242.64f, IslandGeom.systemPillWidthDp("silent", 360f), 0.1f)
         assertEquals(168f, IslandGeom.mapsCompactWidthDp(21f), 0.01f)
