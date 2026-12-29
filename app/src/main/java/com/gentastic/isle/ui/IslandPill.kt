@@ -2754,7 +2754,7 @@ private fun GraphicsLayerScope.setBlur(cache:MorphBlurCache,blurDp:Float){
      scaleY=0.26f+(live-0.26f)*a
      alpha=0.55f+0.45f*a}
     .clip(RoundedCornerShape(2.dp))
-    .background(Color.White)))}}}
+    .background(Color.White))}}}
 private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
  override fun removeEldestEntry(eldest:MutableMap.MutableEntry<String,Bitmap>)=size>16}
 @Composable private fun AppIcon(pkg:String,iconSize:Dp=32.dp){
