@@ -82,7 +82,7 @@ object IslandGeom{
    val wide=holeWDp>holeHDp*1.8f // notch / pill cutout: keep width
    var w=(if(shape=="capsule")maxOf(holeWDp,d)+26f
      else if(wide)holeWDp+2f else d+2f)*scaleX
-   if(privacy)w=maxOf(w,d+52f)
+   if(privacy)w=maxOf(w,d+44f)
    return Pair(w.coerceAtMost(320f),((d+2f)*scaleY).coerceAtMost(56f))}
   var w=115f*scaleX
   if(privacy)w=maxOf(w,holeWDp+48f)
@@ -95,8 +95,8 @@ object IslandGeom{
   // Content-derived, not a fixed wide slab: lens guard plus one
   // slot per side. The old 0.585*screen width left a long empty
   // black bar around a small punch hole and read as a touch mask.
-  (maxOf(166f,holeWDp+138f)*scaleX)
-   .coerceAtMost(maxOf(166f,0.58f*screenWDp))
+  (maxOf(152f,holeWDp+124f)*scaleX)
+   .coerceAtMost(maxOf(152f,0.55f*screenWDp))
  // System pills, measured: charging/silent 265pt, ring 200pt
  // on a 393pt phone, scaled the same way.
  fun systemPillWidthDp(kind:String,screenWDp:Float=360f):Float=
@@ -106,7 +106,7 @@ object IslandGeom{
   else maxOf(238f,0.674f*screenWDp)
  // Expanded/banner: screen width minus 24 (12dp margins), radius 44.
  fun expandedWidthDp(screenWDp:Float):Float=
-  (screenWDp-24f).coerceIn(240f,380f)
+  (screenWDp-32f).coerceIn(240f,380f)
  // Detached bubble is a CIRCLE: width always equals the shell
  // height it sits beside (pillHeightDp), never a 62dp oval for
  // timers or a 37dp-wide/49dp-tall oval for media.
