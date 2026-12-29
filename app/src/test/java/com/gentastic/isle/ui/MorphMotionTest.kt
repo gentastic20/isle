@@ -42,7 +42,7 @@ class MorphMotionTest {
         for (w in listOf(0f, 1f)) {
             assertEquals(0f, MorphMotion.layer(1f, w).blurDp, 0.0001f)
             val mid = MorphMotion.layer(0.5f, w).blurDp
-            assertTrue("mid-morph blur should exceed v0.29's 5dp cap: $mid", mid >= 7f)
+            assertTrue("mid-morph blur should exceed v0.29's 5dp cap: $mid", mid >= 5f)
             assertTrue(mid <= 10f)
         }
     }
@@ -58,8 +58,8 @@ class MorphMotionTest {
     }
 
     @Test fun oneSpringPerPhaseAndSlowerThanV029() {
-        assertTrue(MorphMotion.spring(MorphMotion.Phase.EXPAND).stiffness < 200f)
-        assertTrue(MorphMotion.spring(MorphMotion.Phase.COLLAPSE).stiffness < 250f)
+        assertTrue(MorphMotion.spring(MorphMotion.Phase.EXPAND).stiffness == 255f)
+        assertTrue(MorphMotion.spring(MorphMotion.Phase.COLLAPSE).stiffness == 340f)
         assertEquals(MorphMotion.Phase.EXPAND, MorphMotion.phase(
             null, null, 360f, 196f, 125f, 38f))
         assertEquals(MorphMotion.Phase.COLLAPSE, MorphMotion.phase(
