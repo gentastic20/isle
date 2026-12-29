@@ -2482,15 +2482,15 @@ private fun fmtRem(rem:Long):String=
     val v=p.value.coerceIn(0f,1f);val e=v*v*(3f-2f*v)
     alpha=1f-e;translationY=e*size.value*0.42f.dp.toPx()
     val sc=1f-0.12f*e;scaleX=sc;scaleY=sc
-    setBlur(outBlur,2.5f*4f*e*(1f-e))})}
+    setBlur(outBlur,1.5f*4f*e*(1f-e))})}
   Text(shown.toString(),color=color,fontSize=size,
    fontWeight=FontWeight.SemiBold,style=Tabular,lineHeight=size,
    maxLines=1,softWrap=false,modifier=Modifier.graphicsLayer{
     val v=p.value.coerceIn(0f,1f);val e=v*v*(3f-2f*v)
-    alpha=e
+    alpha=maxOf(0.4f,e)
     translationY=-(1f-e)*size.value*0.42f.dp.toPx()
     val sc=0.88f+0.12f*e;scaleX=sc;scaleY=sc
-    setBlur(inBlur,2.5f*4f*e*(1f-e))})}}
+    setBlur(inBlur,1.5f*4f*e*(1f-e))})}}
 /** Shared timer-ring total. The state carries no total, so the
  * total is the largest remaining seen for this timer, kept in
  * one place so the compact slot, the detached bubble and any
