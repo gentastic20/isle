@@ -894,15 +894,15 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
      Pair(IslandGeom.mapsCompactWidthDp(idleW),compactH)
     !expanded->Pair(compactW,compactH)
     s.headingText.isNotBlank()||s.etaText.isNotBlank()||
-     s.routeProgress>=0->Pair(maxW,92f)
+     s.routeProgress>=0->Pair(maxW,190f)
     s.progress>=0->Pair(maxW,124f)
     s.text.isBlank()->Pair(maxW,92f)
     else->Pair(maxW,112f)}
    is IslandState.Call->
-    if(s.incoming||expanded)Pair(maxW,108f)
+    if(s.incoming||expanded)Pair(maxW,160f)
     else Pair(compactW,compactH)
    is IslandState.Hello->Pair(minOf(288f,maxW),96f)
-   is IslandState.Ringing->Pair(maxW,104f)
+   is IslandState.Ringing->Pair(maxW,140f)
    is IslandState.Peek->Pair(maxW,when{
     !expanded->84f
     s.actions.isNotEmpty()->140f
@@ -917,7 +917,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
    is IslandState.Alert->when{
     !alertAllowed(s,prefs)->Pair(idleW,idleH)
     s.label=="Charging"||s.label=="Silent"||
-     s.label=="Vibrate"->Pair(
+     s.label=="Vibrate"||s.label=="Do Not Disturb"->Pair(
       IslandGeom.systemPillWidthDp("silent",maxW+24f),compactH)
     s.label=="Ring"->Pair(
       IslandGeom.systemPillWidthDp("ring",maxW+24f),compactH)
@@ -1110,7 +1110,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     val big=effExpanded||shownState is IslandState.TimerPicker||shownState is IslandState.Peek||
      shownState is IslandState.Hello||shownState is IslandState.Ringing||
      (shownState as? IslandState.Alert)?.let{
-      it.label !in listOf("Charging","Silent","Vibrate","Ring")&&
+      it.label !in listOf("Charging","Silent","Vibrate","Ring","Do Not Disturb")&&
        alertAllowed(it,prefs)}==true||
      (shownState as? IslandState.Call)?.incoming==true
     val (presetW,presetH0)=presetDp(shownState,effExpanded,
