@@ -490,7 +490,7 @@ private val LocalVoiceWavePhase=compositionLocalOf<androidx.compose.runtime.Stat
     else->Pair(expandedW,84.dp)}
    is IslandState.Recording->if(exp)Pair(expandedW,92.dp)
     else Pair(compactW,pillH)
-   is IslandState.Locked->Pair(idleW,pillH)
+   is IslandState.Locked->Pair(maxOf(idleW,96.dp),pillH)
    is IslandState.TimerPicker->Pair(expandedW,140.dp)
    else->Pair(idleW,idleH)}}
  val (tw0,th0)=sizeFor(displayed,shownExpanded,shownMinimal)
@@ -2474,7 +2474,7 @@ private fun fmtRem(rem:Long):String=
   p.animateTo(1f,spring(dampingRatio=m.damping,stiffness=m.stiffness))
   outgoing=null}}
  val cellH=(size.value*1.34f).dp
- Box(Modifier.width((size.value*0.66f).dp).height(cellH)
+ Box(Modifier.width((size.value*0.72f).dp).height(cellH)
   .clip(RectangleShape),contentAlignment=Alignment.Center){
   outgoing?.let{old->Text(old.toString(),color=color,fontSize=size,
    fontWeight=FontWeight.SemiBold,style=Tabular,lineHeight=size,
@@ -2482,7 +2482,7 @@ private fun fmtRem(rem:Long):String=
     val v=p.value.coerceIn(0f,1f);val e=v*v*(3f-2f*v)
     alpha=1f-e;translationY=e*size.value*0.42f.dp.toPx()
     val sc=1f-0.12f*e;scaleX=sc;scaleY=sc
-    setBlur(outBlur,7f*4f*e*(1f-e))})}
+    setBlur(outBlur,2.5f*4f*e*(1f-e))})}
   Text(shown.toString(),color=color,fontSize=size,
    fontWeight=FontWeight.SemiBold,style=Tabular,lineHeight=size,
    maxLines=1,softWrap=false,modifier=Modifier.graphicsLayer{
@@ -2490,7 +2490,7 @@ private fun fmtRem(rem:Long):String=
     alpha=e
     translationY=-(1f-e)*size.value*0.42f.dp.toPx()
     val sc=0.88f+0.12f*e;scaleX=sc;scaleY=sc
-    setBlur(inBlur,7f*4f*e*(1f-e))})}}
+    setBlur(inBlur,2.5f*4f*e*(1f-e))})}}
 /** Shared timer-ring total. The state carries no total, so the
  * total is the largest remaining seen for this timer, kept in
  * one place so the compact slot, the detached bubble and any
@@ -2876,7 +2876,7 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
   // Compact: torch glyph only in the leading slot at near-idle
   // width, lit yellow while on, grey while off.
   HoleSlots(holeGuardDp,
-   {TorchGlyph(on,Modifier.size(21.dp).graphicsLayer{
+   {TorchGlyph(on,Modifier.size(24.dp).graphicsLayer{
      val sc=0.92f+0.08f*litState.value;scaleX=sc;scaleY=sc},
      glyphLit)},
    {})
