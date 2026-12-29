@@ -515,7 +515,7 @@ class MainActivity:ComponentActivity(){
   scroll:ScrollState,content:@Composable ColumnScope.()->Unit){
   Column(Modifier.fillMaxSize().verticalScroll(scroll)
    .statusBarsPadding().padding(horizontal=16.dp)
-   .padding(top=18.dp,bottom=122.dp),
+   .padding(top=18.dp,bottom=152.dp),
    verticalArrangement=Arrangement.spacedBy(26.dp),content=content)}
 
  @Composable private fun UpdateBanner(r:ReleaseInfo,onFail:()->Unit){
