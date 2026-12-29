@@ -458,12 +458,12 @@ private val LocalVoiceWavePhase=compositionLocalOf<androidx.compose.runtime.Stat
      IslandGeom.mapsCompactWidthDp(idleW.value).dp,pillH)
     !exp->Pair(compactW,pillH)
     // Expanded maps/voice are banner capsules, not tall cards.
-    isNavLive(s)->Pair(expandedW,190.dp)
+    isNavLive(s)->Pair(expandedW,182.dp)
     s.progress>=0->Pair(expandedW,124.dp)
     s.text.isBlank()->Pair(expandedW,92.dp)
     else->Pair(expandedW,112.dp)}
    is IslandState.Call->
-    if(s.incoming||exp)Pair(expandedW,160.dp) else Pair(compactW,pillH)
+    if(s.incoming||exp)Pair(expandedW,112.dp) else Pair(compactW,pillH)
    is IslandState.Hello->Pair(minOf(288.dp,expandedW),96.dp)
    is IslandState.Ringing->Pair(expandedW,140.dp)
    is IslandState.Peek->Pair(expandedW,when{
@@ -1314,7 +1314,7 @@ private class CoordsHolder{var c:LayoutCoordinates?=null}
     val e=p*p*(3f-2f*p);val t=if(fromExpanded)1f-e else e
     val sc=lerp(compactArt/
      MediaSlots.EXPANDED_ART_SIZE,1f,t);scaleX=sc;scaleY=sc
-    transformOrigin=TransformOrigin(0f,0f)
+    transformOrigin=TransformOrigin(0f,0f);translationY=(1f-t)*7.dp.toPx()
     renderEffect=setGlideBlur(artBlur,p,stepPx)}){
    TrackArt(s,56.dp)}
   // Compact (compactW-37,11) 14dp tall -> expanded
