@@ -49,7 +49,7 @@ class Prefs(c:Context){private val p=c.getSharedPreferences("isle",0)
   e.putFloat("compactScale",1f);e.putFloat("expandedScale",1f)
   e.putFloat("size",1f);e.putString("idleMode","camera")
   e.putBoolean("landscapeAtCamera",true)
-  e.putBoolean("recentFocus",true);e.remove("priorityOrder")
+  e.putBoolean("recentFocus",true);e.remove("priorityOrder");e.putFloat("hairline",0.75f);e.putFloat("indSize",0.85f);e.putBoolean("liquidGlass",false)
   e.apply()}
  var liquidGlass get()=p.getBoolean("liquidGlass",false); set(v)=p.edit().putBoolean("liquidGlass",v).apply()
  // Indicator customisation: one switch per indicator the
