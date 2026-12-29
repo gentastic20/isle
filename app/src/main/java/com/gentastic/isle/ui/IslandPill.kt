@@ -466,7 +466,7 @@ private val LocalVoiceWavePhase=compositionLocalOf<androidx.compose.runtime.Stat
    is IslandState.Call->
     if(s.incoming||exp)Pair(expandedW,112.dp) else Pair(compactW,pillH)
    is IslandState.Hello->Pair(minOf(288.dp,expandedW),96.dp)
-   is IslandState.Ringing->Pair(expandedW,140.dp)
+   is IslandState.Ringing->Pair(expandedW,112.dp)
    is IslandState.Peek->Pair(expandedW,when{
     !exp->84.dp
     s.actions.isNotEmpty()->140.dp
@@ -2195,7 +2195,7 @@ private fun navInfo(s:IslandState.Live):NavInfo{
 @Composable private fun LiveExpanded(s:IslandState.Live,holeGuardDp:Float){
  if(!isNavLive(s)){
   val isSw=s.subText.equals("Stopwatch",true)&&s.startedAtMs>0
-  Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+  Row(Modifier.fillMaxWidth().padding(top=8.dp),verticalAlignment=Alignment.CenterVertically){
   Column(Modifier.weight(1f)){
    if(!isSw)HoleSlots(holeGuardDp,{AppIcon(s.pkg)},
     {if(s.progress>=0)Text("${s.progress}%",
@@ -2917,7 +2917,7 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
     val glowR=w*(0.22f+0.30f*beamWidth)*(0.6f+0.4f*brightness)
     drawCircle(brush=androidx.compose.ui.graphics.Brush.radialGradient(listOf(Color.White.copy(alpha=0.85f*brightness),Color.White.copy(alpha=0.30f*brightness),Color.Transparent),center=Offset(cx,h*0.56f),radius=glowR),radius=glowR,center=Offset(cx,h*0.56f))}
    drawArc(Color.White.copy(alpha=if(on)0.9f else 0.55f),200f,140f,false,Offset(cx-arcR,arcCy-arcR),Size(arcR*2f,arcR*2f),style=Stroke(2.5.dp.toPx(),cap=StrokeCap.Round))
-   if(!on)drawLine(Color.White.copy(alpha=0.6f),Offset(cx-14.dp.toPx(),h*0.60f),Offset(cx+14.dp.toPx(),h*0.60f),2.5.dp.toPx(),StrokeCap.Round)}
+   if(!on)drawLine(Color.White.copy(alpha=0.6f),Offset(cx-14.dp.toPx(),h*0.53f),Offset(cx+14.dp.toPx(),h*0.53f),2.5.dp.toPx(),StrokeCap.Round)}
   Box(Modifier.align(Alignment.BottomCenter)
    .padding(bottom=14.dp)){
    TorchGlyph(on,Modifier.size(64.dp),glyphLit)}
