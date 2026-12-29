@@ -2928,12 +2928,12 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
    val w=size.width;val h=size.height
    val cx=w/2f
    val glyphCy=h*0.82f
-   val arcR=w*(0.30f+0.08f*beamWidth)
-   val arcCy=h*0.32f
+   val arcR=minOf(w,h)*(0.34f+0.06f*beamWidth)
+   val arcCy=h*0.44f
    // Beam cone: width follows horizontal drag, intensity follows
    // brightness. Broad cone at wide setting, narrow at tight.
    if(on&&brightness>0.01f){
-    val spread=w*(0.05f+0.28f*beamWidth)
+    val spread=w*(0.08f+0.30f*beamWidth)
     val topY=h*(0.18f-0.04f*brightness)
     val beam=Path().apply{
      moveTo(cx-8.dp.toPx(),glyphCy-18.dp.toPx())
@@ -2942,7 +2942,7 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
      lineTo(cx+8.dp.toPx(),glyphCy-18.dp.toPx())
      close()}
     drawPath(beam,Color(0xFFFFD60A).copy(
-     alpha=0.05f+0.14f*brightness))
+     alpha=0.16f+0.34f*brightness))
     val core=Path().apply{
      moveTo(cx-4.dp.toPx(),glyphCy-18.dp.toPx())
      lineTo(cx-spread*0.42f,topY+6.dp.toPx())
@@ -2950,9 +2950,9 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
      lineTo(cx+4.dp.toPx(),glyphCy-18.dp.toPx())
      close()}
     drawPath(core,Color(0xFFFFD60A).copy(
-     alpha=0.10f+0.22f*brightness))}
+     alpha=0.24f+0.46f*brightness))}
    // Arc: dotted remainder then solid brightness fill.
-   val startA=150f;val sweep=240f
+   val startA=165f;val sweep=210f
    val dotR=2.2.dp.toPx()
    var a=startA
    while(a<=startA+sweep){
@@ -2983,7 +2983,7 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
      3.dp.toPx(),StrokeCap.Round)}}
   Box(Modifier.align(Alignment.BottomCenter)
    .padding(bottom=14.dp)){
-   TorchGlyph(on,Modifier.size(44.dp),glyphLit)}
+   TorchGlyph(on,Modifier.size(56.dp),glyphLit)}
   // Tap glyph to toggle; drag elsewhere for brightness/width.
   Box(Modifier.align(Alignment.BottomCenter)
    .padding(bottom=6.dp).size(64.dp).clip(CircleShape)
