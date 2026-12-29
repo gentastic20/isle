@@ -459,7 +459,7 @@ private val LocalVoiceWavePhase=compositionLocalOf<androidx.compose.runtime.Stat
      IslandGeom.mapsCompactWidthDp(idleW.value).dp,pillH)
     !exp->Pair(compactW,pillH)
     // Expanded maps/voice are banner capsules, not tall cards.
-    isNavLive(s)->Pair(expandedW,182.dp)
+    isNavLive(s)->Pair(expandedW,152.dp)
     s.progress>=0->Pair(expandedW,124.dp)
     s.text.isBlank()->Pair(expandedW,92.dp)
     else->Pair(expandedW,112.dp)}
@@ -490,7 +490,7 @@ private val LocalVoiceWavePhase=compositionLocalOf<androidx.compose.runtime.Stat
     else->Pair(expandedW,84.dp)}
    is IslandState.Recording->if(exp)Pair(expandedW,92.dp)
     else Pair(compactW,pillH)
-   is IslandState.Locked->Pair(maxOf(idleW,86.dp),pillH)
+   is IslandState.Locked->Pair(idleW,pillH)
    is IslandState.TimerPicker->Pair(expandedW,140.dp)
    else->Pair(idleW,idleH)}}
  val (tw0,th0)=sizeFor(displayed,shownExpanded,shownMinimal)
@@ -1289,7 +1289,7 @@ private class CoordsHolder{var c:LayoutCoordinates?=null}
  val waveBlur=remember{MorphBlurCache()}
  fun setGlideBlur(cache:MorphBlurCache,p:Float,stepPx:Float):BlurEffect?{
   val blur=(MorphMotion.layer(p,presence.value).blurDp*0.85f)
-   .coerceIn(0f,14f)
+   .coerceIn(0f,6f)
   val step=(blur/0.25f).toInt()
   return if(step<=0){cache.step=-1;cache.effect=null;null}
    else{if(cache.step!=step){val r=step*stepPx
@@ -2716,7 +2716,7 @@ private fun GraphicsLayerScope.setBlur(cache:MorphBlurCache,blurDp:Float){
   if(it.width==it.height)it else Bitmap.createBitmap(it,
    (it.width-side)/2,(it.height-side)/2,side,side)}}
  if(square!=null)Image(square.asImageBitmap(),null,
-  Modifier.size(size).clip(shape),contentScale=ContentScale.Crop)
+  Modifier.size(size).clip(shape).graphicsLayer{scaleX=1.22f;scaleY=1.22f},contentScale=ContentScale.Crop)
  // Placeholder: system grey tile, drawn note glyph.
  else Box(Modifier.size(size).clip(shape)
   .background(Brush.linearGradient(listOf(
@@ -2789,12 +2789,12 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
  Canvas(modifier){
   val w=size.width;val h=size.height
   val head=Path().apply{
-   moveTo(w*0.30f,h*0.24f);lineTo(w*0.70f,h*0.24f)
-   quadraticBezierTo(w*0.68f,h*0.30f,w*0.62f,h*0.44f)
-   lineTo(w*0.38f,h*0.44f)
-   quadraticBezierTo(w*0.32f,h*0.30f,w*0.30f,h*0.24f);close()}
+   moveTo(w*0.34f,h*0.24f);lineTo(w*0.66f,h*0.24f)
+   quadraticBezierTo(w*0.64f,h*0.30f,w*0.58f,h*0.44f)
+   lineTo(w*0.42f,h*0.44f)
+   quadraticBezierTo(w*0.36f,h*0.30f,w*0.34f,h*0.24f);close()}
   drawPath(head,color)
-  drawRoundRect(color,Offset(w*0.40f,h*0.44f),Size(w*0.20f,h*0.46f),CornerRadius(w*0.07f,w*0.07f))
+  drawRoundRect(color,Offset(w*0.43f,h*0.44f),Size(w*0.14f,h*0.46f),CornerRadius(w*0.07f,w*0.07f))
   drawCircle(Color.Black.copy(alpha=0.35f),w*0.04f,Offset(w*0.5f,h*0.64f))
  }}
 /** Flashlight presentation. Compact: glyph and label either
@@ -2912,15 +2912,15 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
   contentAlignment=Alignment.Center){
   Canvas(Modifier.fillMaxSize()){
    val w=size.width;val h=size.height;val cx=w/2f
-   val glyphCy=h*0.82f;val arcR=w*0.30f;val arcCy=h*0.58f
+   val glyphCy=h*0.82f;val arcR=w*0.24f;val arcCy=h*0.62f
    if(on&&brightness>0.01f){
-    val glowR=w*(0.22f+0.30f*beamWidth)*(0.6f+0.4f*brightness)
-    drawCircle(brush=androidx.compose.ui.graphics.Brush.radialGradient(listOf(Color.White.copy(alpha=0.85f*brightness),Color.White.copy(alpha=0.30f*brightness),Color.Transparent),center=Offset(cx,h*0.56f),radius=glowR),radius=glowR,center=Offset(cx,h*0.56f))}
+    val glowR=w*(0.16f+0.20f*beamWidth)*(0.6f+0.4f*brightness)
+    drawCircle(brush=androidx.compose.ui.graphics.Brush.radialGradient(listOf(Color.White.copy(alpha=0.55f*brightness),Color.White.copy(alpha=0.18f*brightness),Color.Transparent),center=Offset(cx,h*0.60f),radius=glowR),radius=glowR,center=Offset(cx,h*0.60f))}
    drawArc(Color.White.copy(alpha=if(on)0.9f else 0.55f),200f,140f,false,Offset(cx-arcR,arcCy-arcR),Size(arcR*2f,arcR*2f),style=Stroke(2.5.dp.toPx(),cap=StrokeCap.Round))
    if(!on)drawLine(Color.White.copy(alpha=0.6f),Offset(cx-14.dp.toPx(),h*0.53f),Offset(cx+14.dp.toPx(),h*0.53f),2.5.dp.toPx(),StrokeCap.Round)}
   Box(Modifier.align(Alignment.BottomCenter)
    .padding(bottom=14.dp)){
-   TorchGlyph(on,Modifier.size(64.dp),glyphLit)}
+   TorchGlyph(on,Modifier.size(56.dp),glyphLit)}
   // Tap glyph to toggle; drag elsewhere for brightness/width.
   Box(Modifier.align(Alignment.BottomCenter)
    .padding(bottom=6.dp).size(64.dp).clip(CircleShape)
