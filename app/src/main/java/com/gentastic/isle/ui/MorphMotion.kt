@@ -27,9 +27,9 @@ internal object MorphMotion {
     data class Spring(val damping: Float, val stiffness: Float)
 
     fun spring(phase: Phase): Spring = when (phase) {
-        Phase.EXPAND -> Spring(0.74f, 160f)
-        Phase.COLLAPSE -> Spring(0.80f, 205f)
-        Phase.SMALL -> Spring(0.72f, 195f)
+        Phase.EXPAND -> Spring(0.62f, 175f)
+        Phase.COLLAPSE -> Spring(0.70f, 220f)
+        Phase.SMALL -> Spring(0.60f, 210f)
     }
 
     /** Classify a geometry transition from the previous and new
