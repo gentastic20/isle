@@ -504,7 +504,7 @@ private val LocalVoiceWavePhase=compositionLocalOf<androidx.compose.runtime.Stat
     // 92 top-anchored read as a huge empty shell (#4/#12).
    is IslandState.Recording->if(exp)Pair(expandedW,84.dp)
     else Pair(compactW,pillH)
-   is IslandState.Locked->Pair(idleW,pillH)
+   is IslandState.Locked->Pair(maxOf(idleW,72.dp),pillH)
    is IslandState.TimerPicker->Pair(expandedW,140.dp)
    else->Pair(idleW,idleH)}}
  val (tw0,th0)=sizeFor(displayed,shownExpanded,shownMinimal)
@@ -1304,7 +1304,7 @@ private class CoordsHolder{var c:LayoutCoordinates?=null}
  morph:Animatable<Float,AnimationVector1D>,
  presence:Animatable<Float,AnimationVector1D>,
  s:IslandState.Media,
- fromExpanded:Boolean,compactW:Dp,expandedW:Dp=371.dp,compactH:Dp=36.7.dp){ val compactArt=minOf(27f,compactH.value-10f).coerceAtLeast(20f);val compactArtY=((compactH.value-compactArt)/2f).coerceAtLeast(5f)
+ fromExpanded:Boolean,compactW:Dp,expandedW:Dp=371.dp,compactH:Dp=36.7.dp){ val compactArt=minOf(25f,compactH.value-12f).coerceAtLeast(20f);val compactArtY=((compactH.value-compactArt)/2f).coerceAtLeast(6f)
  fun lerp(a:Float,b:Float,t:Float)=a+(b-a)*t
  val artBlur=remember{MorphBlurCache()}
  val waveBlur=remember{MorphBlurCache()}
@@ -2524,9 +2524,9 @@ private fun fmtRem(rem:Long):String=
    fontWeight=FontWeight.SemiBold,style=Tabular,lineHeight=size,
    maxLines=1,softWrap=false,modifier=Modifier.graphicsLayer{
     val v=p.value.coerceIn(0f,1f);val e=v*v*(3f-2f*v)
-    alpha=(1f-e)*0.55f;translationY=e*size.value*0.30f.dp.toPx()
+    alpha=(1f-e)*0.25f;translationY=e*size.value*0.30f.dp.toPx()
     val sc=1f-0.12f*e;scaleX=sc;scaleY=sc
-    setBlur(outBlur,0.6f*4f*e*(1f-e))})}
+    setBlur(outBlur,0f)})}
   Text(shown.toString(),color=color,fontSize=size,
    fontWeight=FontWeight.SemiBold,style=Tabular,lineHeight=size,
    maxLines=1,softWrap=false,modifier=Modifier.graphicsLayer{
@@ -2534,7 +2534,7 @@ private fun fmtRem(rem:Long):String=
     alpha=maxOf(0.78f,e)
     translationY=-(1f-e)*size.value*0.30f.dp.toPx()
     val sc=0.88f+0.12f*e;scaleX=sc;scaleY=sc
-    setBlur(inBlur,0.6f*4f*e*(1f-e))})}}
+    setBlur(inBlur,0f)})}}
 /** Shared timer-ring total. The state carries no total, so the
  * total is the largest remaining seen for this timer, kept in
  * one place so the compact slot, the detached bubble and any
