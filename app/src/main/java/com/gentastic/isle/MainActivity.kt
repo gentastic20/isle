@@ -176,7 +176,7 @@ class MainActivity:ComponentActivity(){
   fun clearDemo(){IslandStore.dismissTransient();IslandStore.clearFocus()
    IslandStore.removeActivity("media");IslandStore.removeActivity("timer")
    IslandStore.removeActivity("live")
-   IslandStore.removeActivity("call:$packageName");IslandStore.removeActivity("recording");IslandStore.removeActivity("voice-recording");IslandStore.removeActivity("locked");IslandStore.removeActivity("Alert");IslandStore.removeActivity("ringing");IslandStore.stackShown.value=false
+   IslandStore.removeActivity("call:com.google.android.dialer");IslandStore.removeActivity("recording");IslandStore.removeActivity("voice-recording");IslandStore.removeActivity("locked");IslandStore.removeActivity("Alert");IslandStore.removeActivity("ringing");IslandStore.stackShown.value=false
    IslandStore.expanded.value=false;IslandStore.minimal.value=false}
   if(i.getStringExtra("demo")=="onboarding"){clearDemo();showOnboarding=true;return}
   val state:IslandState=when(i.getStringExtra("demo")?.lowercase()){
@@ -188,10 +188,10 @@ class MainActivity:ComponentActivity(){
    "timer-unknown"->IslandState.Timer(0L)
    "charging"->IslandState.Alert("Charging","85%")
    "idle"->IslandState.Idle
-   "call"->IslandState.Call("Santhi",packageName,true)
-   "stopwatch"->IslandState.Live("Stopwatch","4:01",packageName,-1,subText="Stopwatch",startedAtMs=System.currentTimeMillis()-241_000L)
+   "call"->IslandState.Call("Santhi","com.google.android.dialer",true)
+   "stopwatch"->IslandState.Live("Stopwatch","4:01","com.google.android.deskclock",-1,subText="Stopwatch",startedAtMs=System.currentTimeMillis()-241_000L)
    "live"->IslandState.Live("12 min","MG Road · 3.2 km",packageName,42)
-   "maps"->IslandState.Live("Turn left toward MG Road","Arrive 9:12 pm",packageName,-1,headingText="Turn left toward MG Road",etaText="9:12 pm",etaLabel="Arrive 9:12 pm",distanceText="100 m",remainingText="3.2 km",routeProgress=42)
+   "maps"->IslandState.Live("Turn left toward MG Road","Arrive 9:12 pm","com.google.android.apps.maps",-1,headingText="Turn left toward MG Road",etaText="9:12 pm",etaLabel="Arrive 9:12 pm",distanceText="100 m",remainingText="3.2 km",routeProgress=42)
    "ringing"->IslandState.Ringing("Timer",packageName,alarm=false)
    "recording"->IslandState.Recording(0,startedAtMs=System.currentTimeMillis()-42_000L)
    "voice"->IslandState.Recording(0,startedAtMs=System.currentTimeMillis()-65_000L,voice=true)
