@@ -301,6 +301,9 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
  private var lastAirplane=-1
  private var lastDnd=-1
  private var lastFlashKey=""
+ private val coalesceHandler=Handler(Looper.getMainLooper())
+ private var pendingRinger:Runnable?=null
+ private var lastDndChangeMs=0L
  private var lastFlashMs=0L
  /** Transient system indicator: one banner, auto-dismissed,
   * respecting its per-indicator preference and never over
@@ -375,20 +378,26 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
      IslandState.Alert("Low battery","","",kind="battery"),4000)
     AudioManager.RINGER_MODE_CHANGED_ACTION->{
      val mode=getSystemService(AudioManager::class.java).ringerMode
-     if(lastRinger!=-1&&mode!=lastRinger)flashIndicator(when(mode){
-      AudioManager.RINGER_MODE_SILENT->
-       IslandState.Alert("Silent","","",kind="silent")
-      AudioManager.RINGER_MODE_VIBRATE->
-       IslandState.Alert("Vibrate","","",kind="silent")
-      else->IslandState.Alert("Ring","","",kind="silent")})
+     if(lastRinger!=-1&&mode!=lastRinger){
+      // Samsung DND toggles also flip ringer mode; both broadcasts
+      // race and whichever flashed last won randomly. Coalesce:
+      // wait 450ms, DND change in that window suppresses ringer.
+      pendingRinger?.let{coalesceHandler.removeCallbacks(it)}
+      val alert=when(mode){
+       AudioManager.RINGER_MODE_SILENT->IslandState.Alert("Silent","","",kind="silent")
+       AudioManager.RINGER_MODE_VIBRATE->IslandState.Alert("Vibrate","","",kind="silent")
+       else->IslandState.Alert("Ring","","",kind="silent")}
+      val r=Runnable{if(System.currentTimeMillis()-lastDndChangeMs>450L)flashIndicator(alert)}
+      pendingRinger=r;coalesceHandler.postDelayed(r,450L)}
      lastRinger=mode}
     NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED->{
      val f=getSystemService(NotificationManager::class.java)
       .currentInterruptionFilter
      val on=if(f!=NotificationManager.INTERRUPTION_FILTER_ALL)1 else 0
-     if(lastDnd!=-1&&on!=lastDnd)flashIndicator(
-      IslandState.Alert("Do Not Disturb",
-       if(on==1)"On" else "Off","",kind="dnd"))
+     if(lastDnd!=-1&&on!=lastDnd){lastDndChangeMs=System.currentTimeMillis()
+      pendingRinger?.let{coalesceHandler.removeCallbacks(it)};pendingRinger=null
+      flashIndicator(IslandState.Alert("Do Not Disturb",
+       if(on==1)"On" else "Off","",kind="dnd"))}
      lastDnd=on}
     // Bluetooth adapter on/off. State rides the intent, so
     // no bluetooth permission is needed to observe it.
