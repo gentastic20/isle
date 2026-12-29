@@ -1278,9 +1278,9 @@ class MainActivity:ComponentActivity(){
      newer->"Isle ${release!!.tag} is available."
      release!=null->"Isle is up to date."
      else->checkErr?:"Couldn't reach GitHub yet."})}
-  if(newer&&release!!.notes.isNotBlank())
-   IosGroup(header="What's New"){
-    Text(release!!.notes.take(1200),color=Ios.Label,fontSize=15.sp,
+  if(release!=null&&release!!.notes.isNotBlank())
+   IosGroup(header="What's New in ${release!!.tag}"){
+    Text(release!!.notes,color=Ios.Label,fontSize=15.sp,
      lineHeight=21.sp,modifier=Modifier.padding(16.dp))}
   Column(verticalArrangement=Arrangement.spacedBy(12.dp)){
    if(newer&&release!!.apkUrl!=null&&downloaded==null)
