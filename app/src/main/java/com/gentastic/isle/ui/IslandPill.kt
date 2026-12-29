@@ -421,12 +421,11 @@ private val LocalVoiceWavePhase=staticCompositionLocalOf{0f}
  // shared with the service window tiers.
  val (idleWF,idleHF)=IslandGeom.idleSizeDp(idleMode,holeWDp,holeHDp,
   calibScaleX,calibScaleY,calibShape,privacyActive)
- val idleW=idleWF.dp
- val compactW=IslandGeom.compactWidthDp(holeWDp,calibScaleX,
-  if(screenWDp>0f)screenWDp else 360f).dp
+ val idleW=(idleWF*prefs.blankScale).dp
+ val compactW=(IslandGeom.compactWidthDp(holeWDp,calibScaleX,if(screenWDp>0f)screenWDp else 360f)*prefs.compactScale).dp
  val compactHF=IslandGeom.pillHeightDp(holeHDp,calibScaleY)
  val pillH=compactHF.dp
- val idleH=idleHF.dp
+ val idleH=(idleHF*prefs.blankScale).dp
  // Target geometry per presentation, shared by the shell spring
  // and BOTH morph layers: each layer renders at its own final
  // size (see MorphLayer), so content never reflows inside the
@@ -435,8 +434,7 @@ private val LocalVoiceWavePhase=staticCompositionLocalOf{0f}
  // Explicit Pair(...) throughout: `expandedW to if/when{...}` does
  // not parse (a control-structure expression cannot be the right
  // operand of an infix call), which broke CI.
- val expandedW=(if(maxWDp>0f)maxWDp else if(screenWDp>0f)
-  IslandGeom.expandedWidthDp(screenWDp) else 338f).dp
+ val expandedW=((if(maxWDp>0f)maxWDp else if(screenWDp>0f)IslandGeom.expandedWidthDp(screenWDp) else 338f)*prefs.expandedScale).dp
  fun sizeFor(s:IslandState,exp:Boolean,min:Boolean):Pair<Dp,Dp>{
   return when(s){
    is IslandState.Idle->Pair(idleW,idleH)
@@ -1455,7 +1453,7 @@ private fun presenceAlpha(dip:Float)=
    else if(expanded)TimerExpanded(s,interactive,holeGuardDp)
    else HoleSlots(holeGuardDp,
     {TimerClockIcon(s,(20f*scaleF).dp)},
-    {TimerText(s,(14f*scaleF).sp)})
+    {TimerText(s,(13f*scaleF).sp)})
   is IslandState.Peek->Column(Modifier.fillMaxWidth()){
    // Banner form: app icon disc, title/text beside it. The
    // old top-slot row put the icon under the status clock
@@ -1953,8 +1951,7 @@ private fun presenceAlpha(dip:Float)=
    var armed by remember{mutableStateOf(false)}
    Box(Modifier.fillMaxWidth().height(76.dp)){
     // End zone revealed behind the sliding card.
-    Box(Modifier.fillMaxSize().clip(RoundedCornerShape(24.dp))
-     .background(Color(0xFFFF453A)),
+    Box(Modifier.fillMaxSize().graphicsLayer{alpha=if(offsetAnim.value<-1f)1f else 0f}.clip(RoundedCornerShape(24.dp)).background(Color(0xFFFF453A)),
      contentAlignment=Alignment.CenterEnd){
      Text("End",color=Color.White,fontSize=15.sp,
       fontWeight=FontWeight.SemiBold,
@@ -2175,7 +2172,7 @@ private fun navInfo(s:IslandState.Live):NavInfo{
 @Composable private fun LiveCompact(s:IslandState.Live,holeGuardDp:Float,minimalPresent:Boolean=false,scaleF:Float=1f){
  if(!isNavLive(s)){
   val isStopwatch=s.subText.equals("Stopwatch",true)&&s.startedAtMs>0L
-  HoleSlots(holeGuardDp,{AppIcon(s.pkg,(24f*scaleF).dp)},
+  HoleSlots(holeGuardDp,{if(isStopwatch)StopwatchGlyph((24f*scaleF).dp) else AppIcon(s.pkg,(24f*scaleF).dp)},
    {if(isStopwatch)ElapsedText(s.startedAtMs)
     else Text(if(s.progress in 1..100)"${s.progress}%"
      else s.text.ifBlank{s.title},
@@ -2203,7 +2200,7 @@ private fun navInfo(s:IslandState.Live):NavInfo{
 @Composable private fun LiveExpanded(s:IslandState.Live,holeGuardDp:Float){
  if(!isNavLive(s)){
   Column(Modifier.fillMaxWidth()){
-   HoleSlots(holeGuardDp,{AppIcon(s.pkg)},
+   HoleSlots(holeGuardDp,{if(s.subText.equals("Stopwatch",true))StopwatchGlyph(28.dp) else AppIcon(s.pkg)},
     {if(s.progress>=0)Text("${s.progress}%",
       color=Color(0xFF30D158),fontSize=15.sp,
       fontWeight=FontWeight.SemiBold,style=Tabular)})
@@ -2267,7 +2264,7 @@ private fun navInfo(s:IslandState.Live):NavInfo{
  is IslandState.Live->if(isNavLive(s))
   NavArrow(navDirection(s.headingText.ifBlank{s.title}),
    Color(0xFF30D158),Modifier.size(diameter*0.5f))
-  else AppIcon(s.pkg,diameter*0.78f)
+  else if(s.subText.equals("Stopwatch",true))StopwatchGlyph(diameter*0.72f) else AppIcon(s.pkg,diameter*0.78f)
  else->Text("\u2022",color=Color.White,fontSize=14.sp)}}
 @Composable private fun CallButton(kind:IosIconKind,bg:Color,interactive:Boolean,rotation:Float=0f,onClick:()->Unit){
  val hapCtx=LocalContext.current
@@ -2276,6 +2273,7 @@ private fun navInfo(s:IslandState.Live):NavInfo{
   .clickable(interactionSource=remember{MutableInteractionSource()},indication=null,
    enabled=interactive){hap(IsleHaptics.Kind.TAP);onClick()},
   contentAlignment=Alignment.Center){IosGlyph(kind,Color.White,Modifier.size(24.dp).graphicsLayer{rotationZ=rotation})}}
+@Composable private fun StopwatchGlyph(size:Dp=24.dp){Canvas(Modifier.size(size)){val w=this.size.width;val h=this.size.height;val c=Color(0xFFFF9F0A);drawLine(c,Offset(w*0.38f,h*0.08f),Offset(w*0.62f,h*0.08f),w*0.09f,StrokeCap.Round);drawLine(c,Offset(w*0.5f,h*0.08f),Offset(w*0.5f,h*0.22f),w*0.09f,StrokeCap.Round);drawCircle(c,w*0.34f,Offset(w*0.5f,h*0.58f),style=Stroke(w*0.09f));drawLine(c,Offset(w*0.5f,h*0.58f),Offset(w*0.5f,h*0.36f),w*0.08f,StrokeCap.Round);drawCircle(c,w*0.05f,Offset(w*0.5f,h*0.58f))}}
 @Composable private fun ElapsedText(startMs:Long,size:TextUnit=15.sp){
  var now by remember{mutableLongStateOf(System.currentTimeMillis())}
  LaunchedEffect(startMs){while(true){
