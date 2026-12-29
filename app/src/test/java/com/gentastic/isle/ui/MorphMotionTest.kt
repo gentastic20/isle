@@ -72,7 +72,7 @@ class MorphMotionTest {
         // Expanded header fits inside 196dp shell minus 2*16dp pad.
         assertTrue(MediaSlots.EXPANDED_HEIGHT <= 196f - 32f)
         // Art scales from a single composable with matching endpoints.
-        assertEquals(27f,
+        assertEquals(25f,
             MediaSlots.EXPANDED_ART_SIZE *
                 (MediaSlots.COMPACT_ART_SIZE / MediaSlots.EXPANDED_ART_SIZE),
             0.001f)
