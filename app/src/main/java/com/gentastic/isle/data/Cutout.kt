@@ -140,7 +140,7 @@ object IslandGeom{
   * "+n more" row when more activities are waiting. Shared
   * by renderer and window tier so the shell never clips
   * the first or last card. */
- fun mapsCompactWidthDp(idleWDp:Float):Float=maxOf(idleWDp+56f,132f)
+ fun mapsCompactWidthDp(idleWDp:Float):Float=maxOf(idleWDp+74f,150f)
  fun flashExpandedSizeDp(expandedWDp:Float): Pair<Float, Float> =
   Pair(minOf(expandedWDp*0.48f,168f), minOf(expandedWDp*0.52f,180f))
  fun stackHeightDp(count:Int):Float{
