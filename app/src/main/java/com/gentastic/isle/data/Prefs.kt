@@ -30,6 +30,9 @@ class Prefs(c:Context){private val p=c.getSharedPreferences("isle",0)
  fun setCalibScaleX(v:Float,k:String="")=p.edit().putFloat("calibScaleX$k",v.coerceIn(0.05f,2.2f)).apply()
  fun calibScaleY(k:String="")=p.getFloat("calibScaleY$k",p.getFloat("calibScale$k",1f)).coerceIn(0.05f,2.2f)
  fun setCalibScaleY(v:Float,k:String="")=p.edit().putFloat("calibScaleY$k",v.coerceIn(0.05f,2.2f)).apply()
+ var blankScale get()=p.getFloat("blankScale",1f).coerceIn(0.5f,1.8f); set(v)=p.edit().putFloat("blankScale",v.coerceIn(0.5f,1.8f)).apply()
+ var compactScale get()=p.getFloat("compactScale",1f).coerceIn(0.7f,1.4f); set(v)=p.edit().putFloat("compactScale",v.coerceIn(0.7f,1.4f)).apply()
+ var expandedScale get()=p.getFloat("expandedScale",1f).coerceIn(0.8f,1.15f); set(v)=p.edit().putFloat("expandedScale",v.coerceIn(0.8f,1.15f)).apply()
  var calibShape get()=p.getString("calibShape","circle")?:"circle"; set(v)=p.edit().putString("calibShape",v).apply()
  var opening get()=p.getString("opening","auto")?:"auto"; set(v)=p.edit().putString("opening",v).apply()
  var idleVisibility get()=p.getString("idleVisibility","invisible")?:"invisible"; set(v)=p.edit().putString("idleVisibility",v).apply()
@@ -116,13 +119,13 @@ class Prefs(c:Context){private val p=c.getSharedPreferences("isle",0)
   .putFloat("preset${slot}X",calibX(k)).putFloat("preset${slot}Y",calibY(k))
   .putFloat("preset${slot}SX",calibScaleX(k))
   .putFloat("preset${slot}SY",calibScaleY(k))
-  .putString("preset${slot}Shape",calibShape).apply()}
+  .putFloat("preset${slot}Blank",blankScale).putFloat("preset${slot}Compact",compactScale).putFloat("preset${slot}Expanded",expandedScale).putString("preset${slot}Shape",calibShape).apply()}
  fun applyPreset(slot:Int,k:String=""):Boolean{
   if(!hasPreset(slot))return false
   setCalibX(p.getFloat("preset${slot}X",0f),k)
   setCalibY(p.getFloat("preset${slot}Y",0f),k)
   setCalibScaleX(p.getFloat("preset${slot}SX",1f),k)
   setCalibScaleY(p.getFloat("preset${slot}SY",1f),k)
-  calibShape=p.getString("preset${slot}Shape","circle")?:"circle"
+  blankScale=p.getFloat("preset${slot}Blank",1f);compactScale=p.getFloat("preset${slot}Compact",1f);expandedScale=p.getFloat("preset${slot}Expanded",1f);calibShape=p.getString("preset${slot}Shape","circle")?:"circle"
   calibrated=true;return true}}
 

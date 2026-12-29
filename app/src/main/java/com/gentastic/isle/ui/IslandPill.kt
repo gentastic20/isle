@@ -59,9 +59,9 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
  * applied by MorphLayer. HoleSlots reads it to keep the empty lens
  * guard centred on the physical camera even when content is
  * inset asymmetrically for a right-side indicator. */
-private val LocalHoleShift=staticCompositionLocalOf{0f}
-private val LocalMediaWavePhase=staticCompositionLocalOf{0f}
-private val LocalVoiceWavePhase=staticCompositionLocalOf{0f}
+private val LocalHoleShift=compositionLocalOf{0f}
+private val LocalMediaWavePhase=compositionLocalOf{0f}
+private val LocalVoiceWavePhase=compositionLocalOf{0f}
 /** Gestures: tap = open app, touch-and-hold = expand (empty
  * island = a small left-right wiggle, no expand), swipe down or
  * from the centre outward = expand, swipe up or from a side
@@ -87,16 +87,14 @@ private val LocalVoiceWavePhase=staticCompositionLocalOf{0f}
  // popping in at full size.
  var displayed by remember{mutableStateOf<IslandState>(
   IslandState.Idle)}
- val mediaWaveT=rememberInfiniteTransition(label="mediaWave")
- val mediaWavePhase by mediaWaveT.animateFloat(0f,6.2832f,
-  infiniteRepeatable(tween(1350,
-   easing=CubicBezierEasing(0.37f,0f,0.63f,1f)),
-   RepeatMode.Reverse),label="mediaWavePhase")
- val voiceWaveT=rememberInfiniteTransition(label="voiceWave")
- val voiceWavePhase by voiceWaveT.animateFloat(0f,6.2832f,
-  infiniteRepeatable(tween(1150,
-   easing=CubicBezierEasing(0.37f,0f,0.63f,1f)),
-   RepeatMode.Reverse),label="voiceWavePhase")
+ // Wave clocks run ONLY while their activity is live; an always-on
+ // infinite transition kept the frame clock (and, via a static
+ // composition local, the whole pill) recomposing every frame even
+ // idle -- the multi-activity lag and idle battery drain.
+ val mediaWaveAnim=remember{Animatable(0f)}
+ val voiceWaveAnim=remember{Animatable(0f)}
+ val mediaWavePhase=mediaWaveAnim.value
+ val voiceWavePhase=voiceWaveAnim.value
  // Previous presentation kept only while a morph runs, so expand /
  // collapse / minimal tier changes blur-morph icon+text exactly like
  // a state change (Apple cross-blurs both ways; before, tap-expand
@@ -387,6 +385,15 @@ private val LocalVoiceWavePhase=staticCompositionLocalOf{0f}
   (s as? IslandState.Media)?.playing==false||
   (s as? IslandState.Timer)?.paused==true||
   (s as? IslandState.Live)?.let{it.paused||it.progress>=100}==true
+ val mediaLive=(displayed as? IslandState.Media)?.playing==true||
+  (secondary as? IslandState.Media)?.playing==true
+ val voiceLive=displayed is IslandState.Recording||secondary is IslandState.Recording
+ LaunchedEffect(mediaLive){if(mediaLive)while(true){
+  mediaWaveAnim.animateTo(6.2832f,tween(1350,easing=CubicBezierEasing(0.37f,0f,0.63f,1f)))
+  mediaWaveAnim.animateTo(0f,tween(1350,easing=CubicBezierEasing(0.37f,0f,0.63f,1f)))}}
+ LaunchedEffect(voiceLive){if(voiceLive)while(true){
+  voiceWaveAnim.animateTo(6.2832f,tween(1150,easing=CubicBezierEasing(0.37f,0f,0.63f,1f)))
+  voiceWaveAnim.animateTo(0f,tween(1150,easing=CubicBezierEasing(0.37f,0f,0.63f,1f)))}}
  val primaryDormant=isDormant(displayed)
  val dormant=primaryDormant||isDormant(secondary)
  LaunchedEffect(expanded,minimal,displayed::class,secondary?.let{it::class},
@@ -421,12 +428,11 @@ private val LocalVoiceWavePhase=staticCompositionLocalOf{0f}
  // shared with the service window tiers.
  val (idleWF,idleHF)=IslandGeom.idleSizeDp(idleMode,holeWDp,holeHDp,
   calibScaleX,calibScaleY,calibShape,privacyActive)
- val idleW=idleWF.dp
- val compactW=IslandGeom.compactWidthDp(holeWDp,calibScaleX,
-  if(screenWDp>0f)screenWDp else 360f).dp
+ val idleW=(idleWF*prefs.blankScale).dp
+ val compactW=(IslandGeom.compactWidthDp(holeWDp,calibScaleX,if(screenWDp>0f)screenWDp else 360f)*prefs.compactScale).dp
  val compactHF=IslandGeom.pillHeightDp(holeHDp,calibScaleY)
  val pillH=compactHF.dp
- val idleH=idleHF.dp
+ val idleH=(idleHF*prefs.blankScale).dp
  // Target geometry per presentation, shared by the shell spring
  // and BOTH morph layers: each layer renders at its own final
  // size (see MorphLayer), so content never reflows inside the
@@ -435,8 +441,7 @@ private val LocalVoiceWavePhase=staticCompositionLocalOf{0f}
  // Explicit Pair(...) throughout: `expandedW to if/when{...}` does
  // not parse (a control-structure expression cannot be the right
  // operand of an infix call), which broke CI.
- val expandedW=(if(maxWDp>0f)maxWDp else if(screenWDp>0f)
-  IslandGeom.expandedWidthDp(screenWDp) else 338f).dp
+ val expandedW=((if(maxWDp>0f)maxWDp else if(screenWDp>0f)IslandGeom.expandedWidthDp(screenWDp) else 338f)*prefs.expandedScale).dp
  fun sizeFor(s:IslandState,exp:Boolean,min:Boolean):Pair<Dp,Dp>{
   return when(s){
    is IslandState.Idle->Pair(idleW,idleH)
@@ -490,7 +495,7 @@ private val LocalVoiceWavePhase=staticCompositionLocalOf{0f}
    is IslandState.TimerPicker->Pair(expandedW,140.dp)
    else->Pair(idleW,idleH)}}
  val (tw0,th0)=sizeFor(displayed,shownExpanded,shownMinimal)
- val tw=if(stackActive)expandedW else tw0
+ val tw=if(stackActive)expandedW else if(privacyActive&&secondary!=null&&!shownExpanded&&!shownMinimal)tw0+37.dp else tw0
  val th=if(stackActive)
   IslandGeom.stackHeightDp(allActivities.size).dp else th0
  val big=stackActive||shownExpanded||displayed is IslandState.TimerPicker||
@@ -538,8 +543,8 @@ private val LocalVoiceWavePhase=staticCompositionLocalOf{0f}
  // spring reached its small target while the shell was still
  // tall and wide, squaring the corners mid-collapse.
  var pressed by remember{mutableStateOf(false)}
- val pressScale by animateFloatAsState(if(pressed&&!big)0.98f else 1f,
-  spring(dampingRatio=0.88f,stiffness=330f),label="press")
+ val pressScale by animateFloatAsState(if(pressed&&!big)0.96f else 1f,
+  spring(dampingRatio=0.55f,stiffness=380f),label="press")
  // Central exclusion zone: physical hole (calibrated) + clearance.
  // No glyph/text may render inside it -- the lens hides it (Gen's
  // S24 photos: title/countdown/label ran under the camera).
@@ -1071,7 +1076,7 @@ private val LocalVoiceWavePhase=staticCompositionLocalOf{0f}
    if(showMediaGlide){
     val fromExp=glideFrom?.second ?: !shownExpanded
     SharedMediaGlide(morph,presenceWeight,
-     mediaDisplayed!!,fromExp,compactW,expandedW)}}}}
+     mediaDisplayed!!,fromExp,compactW,expandedW,pillH)}}}}
   // Left-side location indicator (outside island only), waterdrop split/merge.
   if(locationShown){
    DropletNeck(remember(locationAnim){derivedStateOf{locationAnim.value}},wState,hState,indicatorDiameterDp,compactHF,
@@ -1093,7 +1098,7 @@ private val LocalVoiceWavePhase=staticCompositionLocalOf{0f}
      val f=locationAnim.value.coerceIn(0f,1f)
      alpha=(f*4f).coerceIn(0f,1f)*presenceAlphaState.value
      scaleX=dropletScaleX(f);scaleY=dropletScaleY(f)
-     val blurDp=if(f<=0.01f||f>=0.99f)0f else 8f*(1f-f)
+     val blurDp=if(f<=0.01f||f>=0.99f)0f else 12f*(1f-f)
      val step=(blurDp/0.25f).toInt()
      renderEffect=if(step<=0){locBlur.step=-1;locBlur.effect=null;null}
       else{if(locBlur.step!=step){val r=(step*0.25f).dp.toPx();locBlur.step=step
@@ -1107,7 +1112,7 @@ private val LocalVoiceWavePhase=staticCompositionLocalOf{0f}
       drawCircle(Color.White.copy(alpha=0.08f*f),size.minDimension/2f-swd/2f,center,style=Stroke(swd))
      }
     },contentAlignment=Alignment.Center){
-    Canvas(Modifier.size((locD*0.55f).dp)){
+    Canvas(Modifier.size((locD*0.68f).dp)){
      val w=size.width;val h=size.height
      val arrow=Path().apply{
       moveTo(w*0.94f,h*0.06f);lineTo(w*0.06f,h*0.47f)
@@ -1204,8 +1209,8 @@ private val LocalVoiceWavePhase=staticCompositionLocalOf{0f}
      val f=bubbleFrac.value.coerceIn(0f,1f)
      val g=bubbleGlyphMorph.value.coerceIn(0f,1f)
      alpha=0.55f+0.45f*g
-     val splitBlur=if(f<=0.01f||f>=0.99f)0f else 10f*(1f-f)*(1f-f)
-     val blurDp=maxOf(splitBlur,10f*(1f-g)*(1f-g))
+     val splitBlur=if(f<=0.01f||f>=0.99f)0f else 14f*(1f-f)*(1f-f)
+     val blurDp=maxOf(splitBlur,14f*(1f-g)*(1f-g))
      val step=(blurDp/0.25f).toInt()
      renderEffect=if(step<=0){bubbleBlurCache.step=-1
       bubbleBlurCache.effect=null;null}
@@ -1279,13 +1284,13 @@ private class CoordsHolder{var c:LayoutCoordinates?=null}
  morph:Animatable<Float,AnimationVector1D>,
  presence:Animatable<Float,AnimationVector1D>,
  s:IslandState.Media,
- fromExpanded:Boolean,compactW:Dp,expandedW:Dp=371.dp){
+ fromExpanded:Boolean,compactW:Dp,expandedW:Dp=371.dp,compactH:Dp=36.7.dp){ val compactArt=minOf(MediaSlots.COMPACT_ART_SIZE,compactH.value-10f).coerceAtLeast(16f);val compactArtY=((compactH.value-compactArt)/2f).coerceAtLeast(3f)
  fun lerp(a:Float,b:Float,t:Float)=a+(b-a)*t
  val artBlur=remember{MorphBlurCache()}
  val waveBlur=remember{MorphBlurCache()}
  fun setGlideBlur(cache:MorphBlurCache,p:Float,stepPx:Float):BlurEffect?{
-  val blur=(MorphMotion.layer(p,presence.value).blurDp*0.65f)
-   .coerceIn(0f,9f)
+  val blur=(MorphMotion.layer(p,presence.value).blurDp*0.85f)
+   .coerceIn(0f,14f)
   val step=(blur/0.25f).toInt()
   return if(step<=0){cache.step=-1;cache.effect=null;null}
    else{if(cache.step!=step){val r=step*stepPx
@@ -1305,11 +1310,11 @@ private class CoordsHolder{var c:LayoutCoordinates?=null}
     layout(placeable.width,placeable.height){
      placeable.place(lerp(MediaSlots.COMPACT_ART_X,
       MediaSlots.EXPANDED_ART_X,t).dp.roundToPx(),
-      lerp(MediaSlots.COMPACT_ART_Y,
+      lerp(compactArtY,
        MediaSlots.EXPANDED_ART_Y,t).dp.roundToPx())}}
    .graphicsLayer{val p=morph.value.coerceIn(0f,1f)
     val e=p*p*(3f-2f*p);val t=if(fromExpanded)1f-e else e
-    val sc=lerp(MediaSlots.COMPACT_ART_SIZE/
+    val sc=lerp(compactArt/
      MediaSlots.EXPANDED_ART_SIZE,1f,t);scaleX=sc;scaleY=sc
     transformOrigin=TransformOrigin(0f,0f)
     renderEffect=setGlideBlur(artBlur,p,stepPx)}){
@@ -1455,7 +1460,7 @@ private fun presenceAlpha(dip:Float)=
    else if(expanded)TimerExpanded(s,interactive,holeGuardDp)
    else HoleSlots(holeGuardDp,
     {TimerClockIcon(s,(20f*scaleF).dp)},
-    {TimerText(s,(14f*scaleF).sp)})
+    {TimerText(s,(13f*scaleF).sp)})
   is IslandState.Peek->Column(Modifier.fillMaxWidth()){
    // Banner form: app icon disc, title/text beside it. The
    // old top-slot row put the icon under the status clock
@@ -1689,7 +1694,6 @@ private fun presenceAlpha(dip:Float)=
     s.countdown>0->Text(s.countdown.toString(),
      color=Color.White,fontSize=(20f*scaleF).sp,
      fontWeight=FontWeight.SemiBold,style=Tabular)
-    minimalPresent->Spacer(Modifier.size(1.dp))
     else->ElapsedClock(s.startedAtMs,
      if(s.voice)red else Color.White,(14f*scaleF).sp)}})}
 /** Six-bar voice waveform, centre-weighted, one phase clock
@@ -1953,8 +1957,7 @@ private fun presenceAlpha(dip:Float)=
    var armed by remember{mutableStateOf(false)}
    Box(Modifier.fillMaxWidth().height(76.dp)){
     // End zone revealed behind the sliding card.
-    Box(Modifier.fillMaxSize().clip(RoundedCornerShape(24.dp))
-     .background(Color(0xFFFF453A)),
+    Box(Modifier.fillMaxSize().graphicsLayer{alpha=if(offsetAnim.value<-1f)1f else 0f}.clip(RoundedCornerShape(24.dp)).background(Color(0xFFFF453A)),
      contentAlignment=Alignment.CenterEnd){
      Text("End",color=Color.White,fontSize=15.sp,
       fontWeight=FontWeight.SemiBold,
@@ -1963,6 +1966,7 @@ private fun presenceAlpha(dip:Float)=
      .offset{IntOffset(offsetAnim.value.roundToInt(),0)}
      .clip(RoundedCornerShape(24.dp))
      .background(Color.Black)
+     .border(0.5.dp,Color.White.copy(alpha=0.18f),RoundedCornerShape(24.dp))
      .pointerInput(a.key){detectHorizontalDragGestures(
        onHorizontalDrag={change,drag->
         change.consume()
@@ -2175,8 +2179,8 @@ private fun navInfo(s:IslandState.Live):NavInfo{
 @Composable private fun LiveCompact(s:IslandState.Live,holeGuardDp:Float,minimalPresent:Boolean=false,scaleF:Float=1f){
  if(!isNavLive(s)){
   val isStopwatch=s.subText.equals("Stopwatch",true)&&s.startedAtMs>0L
-  HoleSlots(holeGuardDp,{AppIcon(s.pkg,(24f*scaleF).dp)},
-   {if(isStopwatch)ElapsedText(s.startedAtMs)
+  HoleSlots(holeGuardDp,{if(isStopwatch)StopwatchGlyph((24f*scaleF).dp) else AppIcon(s.pkg,(24f*scaleF).dp)},
+   {if(isStopwatch)ElapsedText(s.startedAtMs,13.sp)
     else Text(if(s.progress in 1..100)"${s.progress}%"
      else s.text.ifBlank{s.title},
      color=Color(0xFF30D158),fontSize=(15f*scaleF).sp,style=Tabular,
@@ -2203,7 +2207,7 @@ private fun navInfo(s:IslandState.Live):NavInfo{
 @Composable private fun LiveExpanded(s:IslandState.Live,holeGuardDp:Float){
  if(!isNavLive(s)){
   Column(Modifier.fillMaxWidth()){
-   HoleSlots(holeGuardDp,{AppIcon(s.pkg)},
+   HoleSlots(holeGuardDp,{if(s.subText.equals("Stopwatch",true))StopwatchGlyph(28.dp) else AppIcon(s.pkg)},
     {if(s.progress>=0)Text("${s.progress}%",
       color=Color(0xFF30D158),fontSize=15.sp,
       fontWeight=FontWeight.SemiBold,style=Tabular)})
@@ -2267,7 +2271,7 @@ private fun navInfo(s:IslandState.Live):NavInfo{
  is IslandState.Live->if(isNavLive(s))
   NavArrow(navDirection(s.headingText.ifBlank{s.title}),
    Color(0xFF30D158),Modifier.size(diameter*0.5f))
-  else AppIcon(s.pkg,diameter*0.78f)
+  else if(s.subText.equals("Stopwatch",true))StopwatchGlyph(diameter*0.72f) else AppIcon(s.pkg,diameter*0.78f)
  else->Text("\u2022",color=Color.White,fontSize=14.sp)}}
 @Composable private fun CallButton(kind:IosIconKind,bg:Color,interactive:Boolean,rotation:Float=0f,onClick:()->Unit){
  val hapCtx=LocalContext.current
@@ -2276,6 +2280,7 @@ private fun navInfo(s:IslandState.Live):NavInfo{
   .clickable(interactionSource=remember{MutableInteractionSource()},indication=null,
    enabled=interactive){hap(IsleHaptics.Kind.TAP);onClick()},
   contentAlignment=Alignment.Center){IosGlyph(kind,Color.White,Modifier.size(24.dp).graphicsLayer{rotationZ=rotation})}}
+@Composable private fun StopwatchGlyph(size:Dp=24.dp){Canvas(Modifier.size(size)){val w=this.size.width;val h=this.size.height;val c=Color(0xFFFF9F0A);drawLine(c,Offset(w*0.38f,h*0.08f),Offset(w*0.62f,h*0.08f),w*0.09f,StrokeCap.Round);drawLine(c,Offset(w*0.5f,h*0.08f),Offset(w*0.5f,h*0.22f),w*0.09f,StrokeCap.Round);drawCircle(c,w*0.34f,Offset(w*0.5f,h*0.58f),style=Stroke(w*0.09f));drawLine(c,Offset(w*0.5f,h*0.58f),Offset(w*0.5f,h*0.36f),w*0.08f,StrokeCap.Round);drawCircle(c,w*0.05f,Offset(w*0.5f,h*0.58f))}}
 @Composable private fun ElapsedText(startMs:Long,size:TextUnit=15.sp){
  var now by remember{mutableLongStateOf(System.currentTimeMillis())}
  LaunchedEffect(startMs){while(true){
@@ -2283,7 +2288,7 @@ private fun navInfo(s:IslandState.Live):NavInfo{
   now=System.currentTimeMillis()}}
  val sec=((now-startMs)/1000).coerceAtLeast(0)
  Text(String.format("%d:%02d",sec/60,sec%60),color=Color(0xFF30D158),
-  fontSize=size,fontWeight=FontWeight.SemiBold,style=Tabular)}
+  fontSize=size,fontWeight=FontWeight.SemiBold,style=Tabular,maxLines=1,softWrap=false)}
 /** Apple expanded Now Playing (371x196): 56dp artwork with
  * title/artist beside it and the waveform trailing, scrubber with
  * elapsed/remaining under its ends, centred transport controls.
@@ -2408,8 +2413,9 @@ private fun fmtMs(ms:Long):String{val sec=ms/1000
 @Composable private fun GlassButton(label:String,interactive:Boolean,onClick:()->Unit){
  // Apple expanded-island buttons: flat white-16% capsule, NO border
  // (the rim-brush outline was another visible boundary on black).
- Box(Modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha=0.16f))
-  .clickable(interactionSource=remember{MutableInteractionSource()},indication=null,
+ val interaction=remember{MutableInteractionSource()};val pressed by interaction.collectIsPressedAsState();val scale by animateFloatAsState(if(pressed)0.92f else 1f,spring(dampingRatio=0.55f,stiffness=380f),label="glassPress")
+ Box(Modifier.graphicsLayer{scaleX=scale;scaleY=scale}.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha=0.16f))
+  .clickable(interactionSource=interaction,indication=null,
    enabled=interactive,onClick=onClick).padding(horizontal=16.dp,vertical=8.dp)){
   Text(label,color=Color.White,fontSize=14.sp,fontWeight=FontWeight.SemiBold,
    maxLines=1,softWrap=false,overflow=TextOverflow.Ellipsis)}}
@@ -2792,7 +2798,7 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
 @Composable private fun TorchGlyph(on:Boolean,modifier:Modifier,
  lit:Float=if(on)1f else 0f){
  val f=lit.coerceIn(0f,1f)
- val color=Color(1f,1f-(1f-0xD6/255f)*f,1f-(1f-0x0A/255f)*f)
+ val color=Color.White.copy(alpha=0.45f+0.55f*f)
  Canvas(modifier){
   val w=size.width;val h=size.height
   if(f>0.01f){
@@ -2927,65 +2933,17 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
     onDragCancel={dragging=false})},
   contentAlignment=Alignment.Center){
   Canvas(Modifier.fillMaxSize()){
-   val w=size.width;val h=size.height
-   val cx=w/2f
-   val glyphCy=h*0.82f
-   val arcR=w*(0.30f+0.08f*beamWidth)
-   val arcCy=h*0.32f
-   // Beam cone: width follows horizontal drag, intensity follows
-   // brightness. Broad cone at wide setting, narrow at tight.
+   val w=size.width;val h=size.height;val cx=w/2f
+   val glyphCy=h*0.82f;val arcR=w*0.36f;val arcCy=h*0.52f
    if(on&&brightness>0.01f){
-    val spread=w*(0.05f+0.28f*beamWidth)
-    val topY=h*(0.18f-0.04f*brightness)
-    val beam=Path().apply{
-     moveTo(cx-8.dp.toPx(),glyphCy-18.dp.toPx())
-     lineTo(cx-spread,topY)
-     quadraticBezierTo(cx,topY-10.dp.toPx(),cx+spread,topY)
-     lineTo(cx+8.dp.toPx(),glyphCy-18.dp.toPx())
-     close()}
-    drawPath(beam,Color(0xFFFFD60A).copy(
-     alpha=0.05f+0.14f*brightness))
-    val core=Path().apply{
-     moveTo(cx-4.dp.toPx(),glyphCy-18.dp.toPx())
-     lineTo(cx-spread*0.42f,topY+6.dp.toPx())
-     quadraticBezierTo(cx,topY-2.dp.toPx(),cx+spread*0.42f,topY+6.dp.toPx())
-     lineTo(cx+4.dp.toPx(),glyphCy-18.dp.toPx())
-     close()}
-    drawPath(core,Color(0xFFFFD60A).copy(
-     alpha=0.10f+0.22f*brightness))}
-   // Arc: dotted remainder then solid brightness fill.
-   val startA=150f;val sweep=240f
-   val dotR=2.2.dp.toPx()
-   var a=startA
-   while(a<=startA+sweep){
-    val rad=a*0.017453292f
-    drawCircle(Color.White.copy(alpha=0.30f),dotR,
-     Offset(cx+arcR*cos(rad),arcCy+arcR*sin(rad)))
-    a+=6f}
-   if(on&&brightness>0.005f)
-    drawArc(Color.White,startA,sweep*brightness,false,
-     Offset(cx-arcR,arcCy-arcR),Size(arcR*2f,arcR*2f),
-     style=Stroke(3.dp.toPx(),cap=StrokeCap.Round))
-   // Small sun marker at arc end.
-   val endRad=(startA+sweep)*0.017453292f
-   val sunC=Offset(cx+arcR*cos(endRad),arcCy+arcR*sin(endRad))
-   drawCircle(Color(0xFFFFD60A),4.dp.toPx(),sunC)
-   for(i in 0 until 8){
-    val rad=i*0.7853982f
-    drawLine(Color(0xFFFFD60A),
-     Offset(sunC.x+cos(rad)*6.5.dp.toPx(),
-      sunC.y+sin(rad)*6.5.dp.toPx()),
-     Offset(sunC.x+cos(rad)*9.5.dp.toPx(),
-      sunC.y+sin(rad)*9.5.dp.toPx()),
-     1.8.dp.toPx(),StrokeCap.Round)}
-   if(!on){
-    drawLine(Color.White.copy(alpha=0.50f),
-     Offset(cx-12.dp.toPx(),glyphCy-30.dp.toPx()),
-     Offset(cx+12.dp.toPx(),glyphCy-30.dp.toPx()),
-     3.dp.toPx(),StrokeCap.Round)}}
+    val glowR=w*(0.22f+0.30f*beamWidth)*(0.6f+0.4f*brightness)
+    drawCircle(brush=androidx.compose.ui.graphics.Brush.radialGradient(listOf(Color.White.copy(alpha=0.95f*brightness),Color.White.copy(alpha=0.35f*brightness),Color.Transparent),center=Offset(cx,h*0.50f),radius=glowR),radius=glowR,center=Offset(cx,h*0.50f))
+    drawCircle(Color.White.copy(alpha=brightness),w*0.075f,Offset(cx,h*0.50f))}
+   drawArc(Color.White.copy(alpha=if(on)0.9f else 0.35f),200f,140f,false,Offset(cx-arcR,arcCy-arcR),Size(arcR*2f,arcR*2f),style=Stroke(2.5.dp.toPx(),cap=StrokeCap.Round))
+   if(!on)drawLine(Color.White.copy(alpha=0.6f),Offset(cx-14.dp.toPx(),h*0.60f),Offset(cx+14.dp.toPx(),h*0.60f),2.5.dp.toPx(),StrokeCap.Round)}
   Box(Modifier.align(Alignment.BottomCenter)
    .padding(bottom=14.dp)){
-   TorchGlyph(on,Modifier.size(44.dp),glyphLit)}
+   TorchGlyph(on,Modifier.size(56.dp),glyphLit)}
   // Tap glyph to toggle; drag elsewhere for brightness/width.
   Box(Modifier.align(Alignment.BottomCenter)
    .padding(bottom=6.dp).size(64.dp).clip(CircleShape)

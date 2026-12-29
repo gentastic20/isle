@@ -27,9 +27,9 @@ internal object MorphMotion {
     data class Spring(val damping: Float, val stiffness: Float)
 
     fun spring(phase: Phase): Spring = when (phase) {
-        Phase.EXPAND -> Spring(0.74f, 160f)
-        Phase.COLLAPSE -> Spring(0.80f, 205f)
-        Phase.SMALL -> Spring(0.72f, 195f)
+        Phase.EXPAND -> Spring(0.84f, 255f)
+        Phase.COLLAPSE -> Spring(0.92f, 340f)
+        Phase.SMALL -> Spring(0.78f, 320f)
     }
 
     /** Classify a geometry transition from the previous and new
@@ -83,7 +83,7 @@ internal object MorphMotion {
      * peaks near the midpoint, then resolves to zero (no offscreen
      * pass survives a settled morph). Content-only; the shell stays
      * flat black alpha 1 every frame. */
-    fun layer(r0: Float, presence: Float, maxBlurDp: Float = 14f): Layer {
+    fun layer(r0: Float, presence: Float, maxBlurDp: Float = 10f): Layer {
         val w = presence.coerceIn(0f, 1f)
         val r = r0.coerceIn(0f, 1f)
         val (a, b) = window(w)
@@ -93,8 +93,8 @@ internal object MorphMotion {
         val scale = 1f - depth * (1f - ease)
         val baseBlur = maxBlurDp * Math.pow(
             (1f - alpha).toDouble(), 0.85).toFloat()
-        val dip = 6f * w * sin(PI.toFloat() * r)
-        val blur = (baseBlur + dip).coerceIn(0f, 14f)
+        val dip = 8f * w * sin(PI.toFloat() * r)
+        val blur = (baseBlur + dip).coerceIn(0f, 10f)
         val translationY = (1f - ease) * 3.5f * (1f - w)
         return Layer(alpha, scale, blur, translationY)
     }
@@ -117,7 +117,7 @@ internal object MorphMotion {
         return Layer(
             alpha = (start.alpha * (1f - t)).coerceIn(0f, 1f),
             scale = start.scale - 0.06f * t,
-            blurDp = (start.blurDp + 6f * t).coerceIn(0f, 14f),
+            blurDp = (start.blurDp + 6f * t).coerceIn(0f, 10f),
             translationYDp = start.translationYDp - 3f * t,
         )
     }
