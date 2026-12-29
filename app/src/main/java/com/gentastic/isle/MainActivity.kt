@@ -1130,6 +1130,12 @@ class MainActivity:ComponentActivity(){
      "${kotlin.math.round(pillH)}dp · ${kotlin.math.round(csy*100)}%",
      csy,0.05f..2.2f){
      csy=it.coerceIn(0.05f,2.2f);prefs.setCalibScaleY(csy,key)}
+    var blankS by remember{mutableStateOf(prefs.blankScale)}
+    var compactS by remember{mutableStateOf(prefs.compactScale)}
+    var expandedS by remember{mutableStateOf(prefs.expandedScale)}
+    CalibSlider("Blank Island Size","${kotlin.math.round(blankS*100)}%",blankS,0.5f..1.8f){blankS=it;prefs.blankScale=it}
+    CalibSlider("Collapsed Size","${kotlin.math.round(compactS*100)}%",compactS,0.7f..1.4f){compactS=it;prefs.compactScale=it}
+    CalibSlider("Enlarged Size","${kotlin.math.round(expandedS*100)}%",expandedS,0.8f..1.15f){expandedS=it;prefs.expandedScale=it}
     Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
      Text("Shape",color=Ios.Label,fontSize=17.sp)
      IosSegmented(listOf("Circle","Capsule"),if(shape=="circle")0 else 1){i->
@@ -1183,9 +1189,14 @@ class MainActivity:ComponentActivity(){
  @Composable private fun CalibSlider(label:String,value:String,v:Float,
   range:ClosedFloatingPointRange<Float>,onChange:(Float)->Unit){
   Column{
-   Row(Modifier.fillMaxWidth()){
+   Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
     Text(label,color=Ios.Label,fontSize=17.sp,modifier=Modifier.weight(1f))
-    Text(value,color=Ios.Secondary,fontSize=17.sp)}
+    Text(value,color=Ios.Secondary,fontSize=15.sp)
+    Spacer(Modifier.width(8.dp))
+    val step=(range.endInclusive-range.start)/200f
+    Box(Modifier.size(32.dp).clip(CircleShape).background(Ios.Group).clickable{onChange((v-step).coerceIn(range.start,range.endInclusive))},contentAlignment=Alignment.Center){Text("-",color=Ios.Label,fontSize=20.sp)}
+    Spacer(Modifier.width(6.dp))
+    Box(Modifier.size(32.dp).clip(CircleShape).background(Ios.Group).clickable{onChange((v+step).coerceIn(range.start,range.endInclusive))},contentAlignment=Alignment.Center){Text("+",color=Ios.Label,fontSize=20.sp)}}
    IosSlider(v,range,onChange)}}
 
  /** Status text that blurs out and blurs back in slowly on
