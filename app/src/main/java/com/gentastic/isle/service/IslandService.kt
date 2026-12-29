@@ -869,7 +869,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
   val (idleW,idleH)=IslandGeom.idleSizeDp(prefs.idleMode,holeW,holeH,
    scaleX,scaleY,prefs.calibShape,privacy)
   val compactW=IslandGeom.compactWidthDp(holeW,scaleX,
-   maxW+24f)
+   maxW+32f)
   val compactH=IslandGeom.pillHeightDp(holeH,scaleY)
   // Explicit Pair(...) throughout, same as IslandPill.sizeFor:
   // `371f to if/when{...}` does not parse (a control-structure
@@ -902,7 +902,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     if(s.incoming||expanded)Pair(maxW,112f)
     else Pair(compactW,compactH)
    is IslandState.Hello->Pair(minOf(288f,maxW),96f)
-   is IslandState.Ringing->Pair(maxW,140f)
+   is IslandState.Ringing->Pair(maxW,112f)
    is IslandState.Peek->Pair(maxW,when{
     !expanded->84f
     s.actions.isNotEmpty()->140f
