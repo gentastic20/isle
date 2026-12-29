@@ -894,7 +894,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
      Pair(IslandGeom.mapsCompactWidthDp(idleW),compactH)
     !expanded->Pair(compactW,compactH)
     s.headingText.isNotBlank()||s.etaText.isNotBlank()||
-     s.routeProgress>=0->Pair(maxW,182f)
+     s.routeProgress>=0->Pair(maxW,152f)
     s.progress>=0->Pair(maxW,124f)
     s.text.isBlank()->Pair(maxW,92f)
     else->Pair(maxW,112f)}
@@ -927,7 +927,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     else->Pair(maxW,84f)}
    is IslandState.Recording->if(expanded)Pair(maxW,92f)
     else Pair(compactW,compactH)
-   is IslandState.Locked->Pair(compactW,compactH)
+   is IslandState.Locked->Pair(idleW,compactH)
    is IslandState.TimerPicker->Pair(maxW,140f)
    else->Pair(idleW,idleH)}
   return minOf(w,maxW) to h}
