@@ -60,8 +60,8 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
  * guard centred on the physical camera even when content is
  * inset asymmetrically for a right-side indicator. */
 private val LocalHoleShift=compositionLocalOf{0f}
-private val LocalMediaWavePhase=compositionLocalOf{0f}
-private val LocalVoiceWavePhase=compositionLocalOf{0f}
+private val LocalMediaWavePhase=compositionLocalOf<androidx.compose.runtime.State<Float>>{androidx.compose.runtime.mutableFloatStateOf(0f)}
+private val LocalVoiceWavePhase=compositionLocalOf<androidx.compose.runtime.State<Float>>{androidx.compose.runtime.mutableFloatStateOf(0f)}
 /** Gestures: tap = open app, touch-and-hold = expand (empty
  * island = a small left-right wiggle, no expand), swipe down or
  * from the centre outward = expand, swipe up or from a side
@@ -93,8 +93,6 @@ private val LocalVoiceWavePhase=compositionLocalOf{0f}
  // idle -- the multi-activity lag and idle battery drain.
  val mediaWaveAnim=remember{Animatable(0f)}
  val voiceWaveAnim=remember{Animatable(0f)}
- val mediaWavePhase=mediaWaveAnim.value
- val voiceWavePhase=voiceWaveAnim.value
  // Previous presentation kept only while a morph runs, so expand /
  // collapse / minimal tier changes blur-morph icon+text exactly like
  // a state change (Apple cross-blurs both ways; before, tap-expand
@@ -767,7 +765,7 @@ private val LocalVoiceWavePhase=compositionLocalOf{0f}
  // fixed 16dp right of centre and let window/root width
  // mismatches coerce the layout and shift it sideways when an
  // activity ended.
- CompositionLocalProvider(LocalMediaWavePhase provides mediaWavePhase, LocalVoiceWavePhase provides voiceWavePhase){
+ CompositionLocalProvider(LocalMediaWavePhase provides mediaWaveAnim.asState(), LocalVoiceWavePhase provides voiceWaveAnim.asState()){
  Box(Modifier.fillMaxSize()
   .onGloballyPositioned{rootCoords.c=it}
   .pointerInput(Unit){if(preview)return@pointerInput
@@ -1686,7 +1684,7 @@ private fun presenceAlpha(dip:Float)=
 /** Six-bar voice waveform, centre-weighted, one phase clock
  * read in the draw phase. Bars are rounded caps, red. */
 @Composable private fun VoiceWave(modifier:Modifier){
- val phase=LocalVoiceWavePhase.current
+ val phaseState=LocalVoiceWavePhase.current
  val profile=listOf(0.35f,0.5f,0.42f,0.65f,0.9f,1f,0.8f,0.55f,0.7f,0.45f,0.6f,0.38f,0.5f,0.34f)
  Row(modifier,horizontalArrangement=
   Arrangement.spacedBy(3.5.dp,Alignment.CenterHorizontally),
@@ -1694,7 +1692,7 @@ private fun presenceAlpha(dip:Float)=
   profile.forEachIndexed{i,f->
    Box(Modifier.width(4.dp).fillMaxHeight()
     .graphicsLayer{
-     scaleY=(0.30f+0.70f*abs(sin(phase+i*0.95f)))*f
+     scaleY=(0.30f+0.70f*abs(sin(phaseState.value+i*0.95f)))*f
      transformOrigin=TransformOrigin(0.5f,0.5f)}
     .clip(RoundedCornerShape(2.dp))
     .background(Color(0xFFFF453A)))}}}
@@ -2726,7 +2724,7 @@ private fun GraphicsLayerScope.setBlur(cache:MorphBlurCache,blurDp:Float){
    stiffness=MorphMotion.spring(MorphMotion.Phase.SMALL).stiffness),
   label="waveAmp")
  val waveBlurCache=remember{MorphBlurCache()}
- val phase=LocalMediaWavePhase.current
+ val phaseState=LocalMediaWavePhase.current
  val profile=listOf(0.45f,0.78f,1f,0.72f,0.42f)
  Row(horizontalArrangement=Arrangement.spacedBy(2.dp),
   verticalAlignment=Alignment.CenterVertically,
@@ -2743,7 +2741,7 @@ private fun GraphicsLayerScope.setBlur(cache:MorphBlurCache,blurDp:Float){
    Box(Modifier.width(3.dp).height(barMax)
     .graphicsLayer{
      val a=amp.value.coerceIn(0f,1f)
-     val live=(0.32f+0.68f*abs(sin(phase+i*1.05f)))*f
+     val live=(0.32f+0.68f*abs(sin(phaseState.value+i*1.05f)))*f
      scaleY=0.26f+(live-0.26f)*a
      alpha=0.55f+0.45f*a}
     .clip(RoundedCornerShape(2.dp))
