@@ -935,7 +935,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     else->Pair(maxW,84f)}
    is IslandState.Recording->if(expanded)Pair(maxW,84f)
     else Pair(compactW,compactH)
-   is IslandState.Locked->Pair(maxOf(idleW,96f),compactH)
+   is IslandState.Locked->Pair(idleW,compactH)
    is IslandState.TimerPicker->Pair(maxW,140f)
    else->Pair(idleW,idleH)}
   return minOf(w,maxW) to h}
@@ -1138,8 +1138,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     val bubbleW=if(bubbleKind!=null&&!big)
      IslandGeom.bubbleWidthDp(bubbleKind is IslandState.Timer,scaleX,holeH,scaleY)
      else null
-    val privacyOutside=!fixedLandscape&&(privacy.camera||privacy.mic||privacy.location)&&
-     shownState !is IslandState.Idle&&!big&&presetW<=320f&&bubbleW==null
+    val privacyOutside=false
     val rightExtra=IslandGeom.rightExtraDp(bubbleW,privacyOutside)
     // Window = shell preset + touch pad + symmetric room for
     // right-side extras. Anything outside the window falls
