@@ -1131,14 +1131,14 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     // activity. Room is reserved symmetrically (IslandGeom) so
     // the shell centre stays on the cutout; the left half of
     // the extra width is touch pad.
-    val bubbleKind=if(locked)null
+    val bubbleKind=if(locked||fixedLandscape)null
      else if(effMinimal)shownState
      else secondary?.takeIf{
       (shownState as? IslandState.Alert)?.label!="Charging"}
     val bubbleW=if(bubbleKind!=null&&!big)
      IslandGeom.bubbleWidthDp(bubbleKind is IslandState.Timer,scaleX,holeH,scaleY)
      else null
-    val privacyOutside=(privacy.camera||privacy.mic||privacy.location)&&
+    val privacyOutside=!fixedLandscape&&(privacy.camera||privacy.mic||privacy.location)&&
      shownState !is IslandState.Idle&&!big&&presetW<=320f&&bubbleW==null
     val rightExtra=IslandGeom.rightExtraDp(bubbleW,privacyOutside)
     // Window = shell preset + touch pad + symmetric room for
@@ -1224,7 +1224,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
        densityNow,centreOffsetPx)}}
     Box(Modifier.fillMaxSize(),contentAlignment=Alignment.TopCenter){
      IslandPill(shownState,prefs.idleMode,holeW,holeH,scaleX,scaleY,maxW,prefs.calibShape,
-      anchor,centerY,screenWDp,centreOffsetDp=centreOffsetDp)}
+      anchor,centerY,screenWDp,centreOffsetDp=centreOffsetDp,landscapeFixed=fixedLandscape)}
     LaunchedEffect(s){if(s is IslandState.Idle)media?.refresh()}}}
   if(canHost())
    try{wm.addView(view,params);attached=true}catch(e:Exception){attached=false}}
