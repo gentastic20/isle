@@ -2172,7 +2172,7 @@ private fun navInfo(s:IslandState.Live):NavInfo{
  if(!isNavLive(s)){
   val isStopwatch=s.subText.equals("Stopwatch",true)&&s.startedAtMs>0L
   HoleSlots(holeGuardDp,{if(isStopwatch)StopwatchGlyph((24f*scaleF).dp) else AppIcon(s.pkg,(24f*scaleF).dp)},
-   {if(isStopwatch)ElapsedText(s.startedAtMs)
+   {if(isStopwatch)ElapsedText(s.startedAtMs,13.sp)
     else Text(if(s.progress in 1..100)"${s.progress}%"
      else s.text.ifBlank{s.title},
      color=Color(0xFF30D158),fontSize=(15f*scaleF).sp,style=Tabular,
@@ -2280,7 +2280,7 @@ private fun navInfo(s:IslandState.Live):NavInfo{
   now=System.currentTimeMillis()}}
  val sec=((now-startMs)/1000).coerceAtLeast(0)
  Text(String.format("%d:%02d",sec/60,sec%60),color=Color(0xFF30D158),
-  fontSize=size,fontWeight=FontWeight.SemiBold,style=Tabular)}
+  fontSize=size,fontWeight=FontWeight.SemiBold,style=Tabular,maxLines=1,softWrap=false)}
 /** Apple expanded Now Playing (371x196): 56dp artwork with
  * title/artist beside it and the waveform trailing, scrubber with
  * elapsed/remaining under its ends, centred transport controls.
