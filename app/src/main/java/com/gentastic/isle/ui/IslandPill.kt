@@ -59,9 +59,9 @@ private val Tabular=TextStyle(fontFeatureSettings="tnum")
  * applied by MorphLayer. HoleSlots reads it to keep the empty lens
  * guard centred on the physical camera even when content is
  * inset asymmetrically for a right-side indicator. */
-private val LocalHoleShift=staticCompositionLocalOf{0f}
-private val LocalMediaWavePhase=staticCompositionLocalOf{0f}
-private val LocalVoiceWavePhase=staticCompositionLocalOf{0f}
+private val LocalHoleShift=compositionLocalOf{0f}
+private val LocalMediaWavePhase=compositionLocalOf{0f}
+private val LocalVoiceWavePhase=compositionLocalOf{0f}
 /** Gestures: tap = open app, touch-and-hold = expand (empty
  * island = a small left-right wiggle, no expand), swipe down or
  * from the centre outward = expand, swipe up or from a side
@@ -87,16 +87,14 @@ private val LocalVoiceWavePhase=staticCompositionLocalOf{0f}
  // popping in at full size.
  var displayed by remember{mutableStateOf<IslandState>(
   IslandState.Idle)}
- val mediaWaveT=rememberInfiniteTransition(label="mediaWave")
- val mediaWavePhase by mediaWaveT.animateFloat(0f,6.2832f,
-  infiniteRepeatable(tween(1350,
-   easing=CubicBezierEasing(0.37f,0f,0.63f,1f)),
-   RepeatMode.Reverse),label="mediaWavePhase")
- val voiceWaveT=rememberInfiniteTransition(label="voiceWave")
- val voiceWavePhase by voiceWaveT.animateFloat(0f,6.2832f,
-  infiniteRepeatable(tween(1150,
-   easing=CubicBezierEasing(0.37f,0f,0.63f,1f)),
-   RepeatMode.Reverse),label="voiceWavePhase")
+ // Wave clocks run ONLY while their activity is live; an always-on
+ // infinite transition kept the frame clock (and, via a static
+ // composition local, the whole pill) recomposing every frame even
+ // idle -- the multi-activity lag and idle battery drain.
+ val mediaWaveAnim=remember{Animatable(0f)}
+ val voiceWaveAnim=remember{Animatable(0f)}
+ val mediaWavePhase=mediaWaveAnim.value
+ val voiceWavePhase=voiceWaveAnim.value
  // Previous presentation kept only while a morph runs, so expand /
  // collapse / minimal tier changes blur-morph icon+text exactly like
  // a state change (Apple cross-blurs both ways; before, tap-expand
@@ -387,6 +385,15 @@ private val LocalVoiceWavePhase=staticCompositionLocalOf{0f}
   (s as? IslandState.Media)?.playing==false||
   (s as? IslandState.Timer)?.paused==true||
   (s as? IslandState.Live)?.let{it.paused||it.progress>=100}==true
+ val mediaLive=(displayed as? IslandState.Media)?.playing==true||
+  (secondary as? IslandState.Media)?.playing==true
+ val voiceLive=displayed is IslandState.Recording||secondary is IslandState.Recording
+ LaunchedEffect(mediaLive){if(mediaLive)while(true){
+  mediaWaveAnim.animateTo(6.2832f,tween(1350,easing=CubicBezierEasing(0.37f,0f,0.63f,1f)))
+  mediaWaveAnim.animateTo(0f,tween(1350,easing=CubicBezierEasing(0.37f,0f,0.63f,1f)))}}
+ LaunchedEffect(voiceLive){if(voiceLive)while(true){
+  voiceWaveAnim.animateTo(6.2832f,tween(1150,easing=CubicBezierEasing(0.37f,0f,0.63f,1f)))
+  voiceWaveAnim.animateTo(0f,tween(1150,easing=CubicBezierEasing(0.37f,0f,0.63f,1f)))}}
  val primaryDormant=isDormant(displayed)
  val dormant=primaryDormant||isDormant(secondary)
  LaunchedEffect(expanded,minimal,displayed::class,secondary?.let{it::class},
