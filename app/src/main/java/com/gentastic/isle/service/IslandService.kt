@@ -894,12 +894,12 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
      Pair(IslandGeom.mapsCompactWidthDp(idleW),compactH)
     !expanded->Pair(compactW,compactH)
     s.headingText.isNotBlank()||s.etaText.isNotBlank()||
-     s.routeProgress>=0->Pair(maxW,190f)
+     s.routeProgress>=0->Pair(maxW,182f)
     s.progress>=0->Pair(maxW,124f)
     s.text.isBlank()->Pair(maxW,92f)
     else->Pair(maxW,112f)}
    is IslandState.Call->
-    if(s.incoming||expanded)Pair(maxW,160f)
+    if(s.incoming||expanded)Pair(maxW,112f)
     else Pair(compactW,compactH)
    is IslandState.Hello->Pair(minOf(288f,maxW),96f)
    is IslandState.Ringing->Pair(maxW,140f)
