@@ -449,7 +449,10 @@ private val LocalVoiceWavePhase=compositionLocalOf<androidx.compose.runtime.Stat
     min->Pair(idleW,idleH)
     else->Pair(compactW,pillH)}
    is IslandState.Timer->when{
-    exp->Pair(expandedW,92.dp)
+    // 88 = 12+12 MorphLayer pad + 64 content (label + 36sp
+    // digits); 92 with top-anchored content left a black
+    // empty bottom third (FRAME-BUGS #12).
+    exp->Pair(expandedW,88.dp)
     min->Pair(idleW,idleH)
     else->Pair(compactW,pillH)}
    is IslandState.Live->when{
@@ -460,6 +463,11 @@ private val LocalVoiceWavePhase=compositionLocalOf<androidx.compose.runtime.Stat
     !exp->Pair(compactW,pillH)
     // Expanded maps/voice are banner capsules, not tall cards.
     isNavLive(s)->Pair(expandedW,152.dp)
+    // Stopwatch is a single centred row (title + elapsed +
+    // glyph), not a generic text card: 112 left its lower
+    // half empty (#12). Same 88 as the timer row.
+    s.subText.equals("Stopwatch",true)&&s.startedAtMs>0->
+     Pair(expandedW,88.dp)
     s.progress>=0->Pair(expandedW,124.dp)
     s.text.isBlank()->Pair(expandedW,92.dp)
     else->Pair(expandedW,112.dp)}
@@ -482,13 +490,19 @@ private val LocalVoiceWavePhase=compositionLocalOf<androidx.compose.runtime.Stat
       "silent",if(screenWDp>0f)screenWDp else 360f).dp,pillH)
     s.label=="Ring"->Pair(IslandGeom.systemPillWidthDp(
       "ring",if(screenWDp>0f)screenWDp else 360f).dp,pillH)
-    // Flashlight expanded: tall squircle, ~0.62 of banner
-    // width and ~1.3x as tall as wide.
-    isFlash(s)&&exp->IslandGeom.flashExpandedSizeDp(expandedW.value).let{Pair(it.first.dp,it.second.dp)}
+    // Flashlight expanded: narrow tall card sized to its
+    // content (percent + arc + 64dp glyph). The old
+    // flashExpandedSizeDp (~168x180) left a large empty
+    // grey card around a tiny detached arc (#11). Keep in
+    // sync with IslandService.presetDp.
+    isFlash(s)&&exp->Pair(
+     minOf(expandedW.value*0.44f,156f).dp,168.dp)
     // Flashlight compact: torch glyph only beside the lens.
     isFlash(s)->Pair(maxOf(idleW+76.dp,138.dp),pillH)
     else->Pair(expandedW,84.dp)}
-   is IslandState.Recording->if(exp)Pair(expandedW,92.dp)
+   // 84 = 12+12 pad + 60 row (52-54dp stop control);
+    // 92 top-anchored read as a huge empty shell (#4/#12).
+   is IslandState.Recording->if(exp)Pair(expandedW,84.dp)
     else Pair(compactW,pillH)
    is IslandState.Locked->Pair(maxOf(idleW,96.dp),pillH)
    is IslandState.TimerPicker->Pair(expandedW,140.dp)
@@ -1004,7 +1018,14 @@ private val LocalVoiceWavePhase=compositionLocalOf<androidx.compose.runtime.Stat
    .drawWithContent{drawContent()
     val swd=maxOf(1f,hairlineDp.dp.toPx())
     val r=minOf(44.dp.toPx(),hState.value.toPx()/2f)
-    drawRoundRect(Color.White.copy(alpha=if(shownMinimal||displayed is IslandState.Idle)0.16f else 0.03f),
+    // Hairline tiers (#8/#10): 0.03 was invisible on black --
+    // compact slots floated with no shell shape and the minimal
+    // main pill vanished beside its bubble. Small shells get
+    // the strongest rim, big cards the faintest.
+    drawRoundRect(Color.White.copy(alpha=when{
+     shownMinimal||displayed is IslandState.Idle->0.30f
+     shownExpanded||shownStack->0.09f
+     else->0.15f}),
      Offset(swd/2f,swd/2f),Size(size.width-swd,size.height-swd),
      CornerRadius(r,r),style=Stroke(swd))},
    contentAlignment=Alignment.Center){
@@ -1108,7 +1129,7 @@ private val LocalVoiceWavePhase=compositionLocalOf<androidx.compose.runtime.Stat
      if(f>0.01f){
       drawCircle(Color.Black,size.minDimension/2f,center)
       val swd=maxOf(1f,hairlineDp.dp.toPx())
-      drawCircle(Color.White.copy(alpha=0.08f*f),size.minDimension/2f-swd/2f,center,style=Stroke(swd))
+      drawCircle(Color.White.copy(alpha=0.16f*f),size.minDimension/2f-swd/2f,center,style=Stroke(swd))
      }
     },contentAlignment=Alignment.Center){
     Canvas(Modifier.size((locD*0.68f).dp)){
@@ -1196,7 +1217,7 @@ private val LocalVoiceWavePhase=compositionLocalOf<androidx.compose.runtime.Stat
       drawCircle(Color.Black,size.minDimension/2f,center)
       drawContent()
       val swd=maxOf(1f,hairlineDp.dp.toPx())
-      drawCircle(Color.White.copy(alpha=0.08f*f),
+      drawCircle(Color.White.copy(alpha=0.16f*f),
        size.minDimension/2f-swd/2f,center,style=Stroke(swd))
      }},
     contentAlignment=Alignment.Center){
@@ -1399,12 +1420,16 @@ private fun presenceAlpha(dip:Float)=
    if(h>60.dp)0.5f*wgt else 0.5f)
   translationY=layer.translationYDp.dp.toPx()
   // No blur pass on an invisible layer; visible frames keep the
-  // full 0.25dp-quantized cached effect, capped at 14dp.
+  // full 0.25dp-quantized cached effect, capped at 4dp in
+  // MorphMotion. Horizontal radius is 0.6x vertical: isotropic
+  // blur smeared controls sideways past the shell outline on
+  // expand (#9); the cross-blur read survives on the Y axis.
   val blurDp=if(layer.alpha<=0.01f)0f else layer.blurDp
   val step=(blurDp/0.25f).toInt()
   renderEffect=if(step<=0){blurCache.step=-1;blurCache.effect=null;null}
    else{if(blurCache.step!=step){val r=(step*0.25f).dp.toPx()
-     blurCache.step=step;blurCache.effect=BlurEffect(r,r,TileMode.Decal)}
+     blurCache.step=step
+     blurCache.effect=BlurEffect(r*0.6f,r,TileMode.Decal)}
     blurCache.effect}}
  // Compact/minimal: slim padding so slots clear the hole guard;
  // big cards: roomier, content starts below the top slot row.
@@ -1413,14 +1438,32 @@ private fun presenceAlpha(dip:Float)=
   (state is IslandState.Alert&&state.label !in
    listOf("Charging","Silent","Vibrate","Ring","Do Not Disturb"))||
   (state as? IslandState.Call)?.incoming==true||(state is IslandState.Call&&expanded)
- val padH=when{minimal->0.dp;stack->14.dp;bigLayer->18.dp;else->14.dp}
- val padV=when{minimal->0.dp;stack->12.dp;state is IslandState.Peek->10.dp;bigLayer->16.dp;else->4.dp}
+ // Single-row expanded cards (timer/recording/stopwatch and
+ // generic Live) are sized as content + 24 in sizeFor, and
+ // their rows centre themselves with fillMaxHeight; the
+ // generic 16+16 big-card pad top-anchored them and left
+ // the lower half black (#4/#12). Torch card is sized to
+ // its arc+glyph, so it takes a slim 10 pad all round (#11).
+ val flashExp=expanded&&state is IslandState.Alert&&
+  (state.kind.equals("flashlight",true)||
+   state.label.contains("flashlight",true))
+ val singleRowExp=expanded&&(state is IslandState.Timer||
+  state is IslandState.Recording||
+  (state is IslandState.Live&&!isNavLive(state)))
+ val padH=when{minimal->0.dp;stack->14.dp;flashExp->10.dp;
+  bigLayer->18.dp;else->14.dp}
+ val padV=when{minimal->0.dp;stack->12.dp;flashExp->10.dp;
+  singleRowExp->12.dp;state is IslandState.Peek->10.dp;
+  bigLayer->16.dp;else->4.dp}
+ // Stack only: empty camera/status-bar row above card one,
+ // matching IslandGeom.stackHeightDp (#13).
+ val padTop=if(stack)padV+IslandGeom.STACK_TOP_INSET_DP.dp else padV
  // Content measured ONCE at its final size, top-anchored and
  // clipped by the springing shell (Apple: content resolves,
  // shell reveals it). Measuring at the animated shell size
  // reflowed text, slots and controls every morph frame.
  Box(m,contentAlignment=Alignment.TopCenter){
-  Box(Modifier.requiredSize(w,h).padding(start=padH,end=padH+trailingPad,top=padV,bottom=padV),
+  Box(Modifier.requiredSize(w,h).padding(start=padH,end=padH+trailingPad,top=padTop,bottom=padV),
    contentAlignment=if(bigLayer)Alignment.TopCenter else Alignment.Center){
    CompositionLocalProvider(LocalHoleShift provides trailingPad.value){
     content()}}}}
@@ -1621,8 +1664,9 @@ private fun presenceAlpha(dip:Float)=
  scaleF:Float=1f,interactive:Boolean=true){
  val red=Color(0xFFFF453A)
  if(expanded&&s.voice){
-  Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-   VoiceWave(Modifier.weight(1f).height(30.dp),trail=true)
+  Row(Modifier.fillMaxWidth().fillMaxHeight(),
+   verticalAlignment=Alignment.CenterVertically){
+   VoiceWave(Modifier.weight(1f).height(36.dp),trail=true)
    Spacer(Modifier.width(16.dp))
    if(s.countdown>0)Text(s.countdown.toString(),color=red,fontSize=22.sp,fontWeight=FontWeight.SemiBold,style=Tabular)
    else ElapsedClock(s.startedAtMs,red,22.sp)
@@ -1633,9 +1677,9 @@ private fun presenceAlpha(dip:Float)=
      if(s.stopAction!=null)IslandStore.endActivity(s.key)},contentAlignment=Alignment.Center){
     Box(Modifier.size(20.dp).clip(RoundedCornerShape(5.dp)).background(red))}}
   return}
- if(expanded){Row(Modifier.fillMaxWidth(),
+ if(expanded){Row(Modifier.fillMaxWidth().fillMaxHeight(),
   verticalAlignment=Alignment.CenterVertically){
-  Box(Modifier.size(48.dp).clip(CircleShape)
+  Box(Modifier.size(52.dp).clip(CircleShape)
    .background(red.copy(alpha=0.22f)),
    contentAlignment=Alignment.Center){
    Box(Modifier.size(15.dp).clip(CircleShape).background(red))}
@@ -2195,7 +2239,7 @@ private fun navInfo(s:IslandState.Live):NavInfo{
 @Composable private fun LiveExpanded(s:IslandState.Live,holeGuardDp:Float){
  if(!isNavLive(s)){
   val isSw=s.subText.equals("Stopwatch",true)&&s.startedAtMs>0
-  Row(Modifier.fillMaxWidth().padding(top=8.dp),verticalAlignment=Alignment.CenterVertically){
+  Row(Modifier.fillMaxWidth().fillMaxHeight(),verticalAlignment=Alignment.CenterVertically){
   Column(Modifier.weight(1f)){
    if(!isSw)HoleSlots(holeGuardDp,{AppIcon(s.pkg)},
     {if(s.progress>=0)Text("${s.progress}%",
@@ -2567,7 +2611,8 @@ private object TimerRingTotal{
  val unknown=(s.paused&&s.remainingMs<=0)||(!s.paused&&s.endsAtMs<=0)
  val label=when{s.label.isNotBlank()&&!(unknown&&s.label=="Timer")->s.label
   s.paused->"Paused";else->"Timer"}
- Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+ Row(Modifier.fillMaxWidth().fillMaxHeight(),
+  verticalAlignment=Alignment.CenterVertically){
   CircleControl(if(s.paused)IosIconKind.Play else IosIconKind.Pause,
    Color.White.copy(alpha=0.16f),Color(0xFFFF9F0A),interactive,48.dp){
    val pi=s.pauseAction
@@ -2584,7 +2629,9 @@ private object TimerRingTotal{
    if(label!="Timer")Text(label,color=Color.White.copy(alpha=0.6f),
     fontSize=13.sp,maxLines=1,overflow=TextOverflow.Ellipsis,
     modifier=Modifier.widthIn(max=160.dp))
-   TimerText(s,40.sp,forceOrange=true)}}}
+   // 36sp: label (15) + digit cell (36*1.34=48) fits the
+   // 64dp inner row; 40sp overflowed it and clipped.
+   TimerText(s,36.sp,forceOrange=true)}}}
 /** Filled circle control with a press shrink. */
 @Composable private fun CircleControl(kind:IosIconKind,bg:Color,
  glyphColor:Color,interactive:Boolean,size:Dp=54.dp,onClick:()->Unit){
@@ -2785,7 +2832,9 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
 @Composable private fun TorchGlyph(on:Boolean,modifier:Modifier,
  lit:Float=if(on)1f else 0f){
  val f=lit.coerceIn(0f,1f)
- val color=Color.White.copy(alpha=0.72f+0.28f*f)
+ // White even while off (Apple); 0.72 alpha read as a grey
+ // speck on the black card (#11). Lit warms to full white.
+ val color=Color.White.copy(alpha=0.92f+0.08f*f)
  Canvas(modifier){
   val w=size.width;val h=size.height
   val head=Path().apply{
@@ -2874,7 +2923,7 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
  val glyphLit=litState.value*(0.35f+0.65f*brightness)
  if(!expanded){
   // Compact: torch glyph only in the leading slot at near-idle
-  // width, lit yellow while on, grey while off.
+  // width, white while off, warming/full while on.
   HoleSlots(holeGuardDp,
    {TorchGlyph(on,Modifier.size(24.dp).graphicsLayer{
      val sc=0.92f+0.08f*litState.value;scaleX=sc;scaleY=sc},
@@ -2883,8 +2932,8 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
   return}
  // Expanded: beam cone fans up from the torch glyph. Vertical
  // drag = brightness (1:1). Horizontal drag = beam width (1:1
- // visual, Apple-like). Arc scales with width and fills with
- // brightness; dotted remainder shows remaining range.
+ // visual, Apple-like). Arc is centred on the glyph head,
+ // scales with beam width and fills with brightness.
  var boxH by remember{mutableFloatStateOf(1f)}
  var boxW by remember{mutableFloatStateOf(1f)}
  var beamWidth by remember{mutableFloatStateOf(0.62f)}
@@ -2912,18 +2961,46 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
   contentAlignment=Alignment.Center){
   Canvas(Modifier.fillMaxSize()){
    val w=size.width;val h=size.height;val cx=w/2f
-   val glyphCy=h*0.82f;val arcR=w*0.24f;val arcCy=h*0.62f
+   // Arc is centred ON the glyph head (64dp glyph, 10dp
+   // bottom pad: head top ~h-59dp) and sized from the card
+   // width + beam width, with beam lines joining head to
+   // arc ends. The old fixed r=0.24w arc at 0.62h floated
+   // tiny and detached above a grey glyph (#11).
+   val arcCy=h-58.dp.toPx()
+   val arcR=w*(0.30f+0.12f*beamWidth)
+   val sweep=100f+60f*beamWidth;val start=270f-sweep/2f
    if(on&&brightness>0.01f){
-    val glowR=w*(0.16f+0.20f*beamWidth)*(0.6f+0.4f*brightness)
-    drawCircle(brush=androidx.compose.ui.graphics.Brush.radialGradient(listOf(Color.White.copy(alpha=0.55f*brightness),Color.White.copy(alpha=0.18f*brightness),Color.Transparent),center=Offset(cx,h*0.60f),radius=glowR),radius=glowR,center=Offset(cx,h*0.60f))}
-   drawArc(Color.White.copy(alpha=if(on)0.9f else 0.55f),200f,140f,false,Offset(cx-arcR,arcCy-arcR),Size(arcR*2f,arcR*2f),style=Stroke(2.5.dp.toPx(),cap=StrokeCap.Round))
-   if(!on)drawLine(Color.White.copy(alpha=0.6f),Offset(cx-14.dp.toPx(),h*0.53f),Offset(cx+14.dp.toPx(),h*0.53f),2.5.dp.toPx(),StrokeCap.Round)}
+    val glowC=Offset(cx,arcCy-arcR*0.45f);val glowR=arcR*1.15f
+    drawCircle(brush=androidx.compose.ui.graphics.Brush.radialGradient(listOf(Color(0xFFFFE9A8).copy(alpha=0.50f*brightness),Color.White.copy(alpha=0.16f*brightness),Color.Transparent),center=glowC,radius=glowR),radius=glowR,center=glowC)
+    // Beam edges: head corners to arc endpoints.
+    val beam=Color.White.copy(alpha=0.35f*brightness)
+    for(deg in listOf(start,start+sweep)){
+     val rad=deg*0.017453292f
+     drawLine(beam,Offset(cx+if(deg<270f)-10.dp.toPx() else 10.dp.toPx(),arcCy),
+      Offset(cx+cos(rad)*arcR,arcCy+sin(rad)*arcR),
+      1.5.dp.toPx(),StrokeCap.Round)}}
+   // Track always visible (white, not grey, while off);
+   // filled portion = brightness while on.
+   drawArc(Color.White.copy(alpha=if(on)0.28f else 0.38f),
+    start,sweep,false,Offset(cx-arcR,arcCy-arcR),
+    Size(arcR*2f,arcR*2f),
+    style=Stroke(3.dp.toPx(),cap=StrokeCap.Round))
+   if(on&&brightness>0.01f)drawArc(
+    Color.White.copy(alpha=0.95f),start,sweep*brightness,
+    false,Offset(cx-arcR,arcCy-arcR),Size(arcR*2f,arcR*2f),
+    style=Stroke(3.dp.toPx(),cap=StrokeCap.Round))}
+  // Brightness readout fills the card top (was computed
+  // but never shown expanded) and proves the on state.
+  Text(if(on)"$percent%" else "Off",
+   color=Color.White.copy(alpha=if(on)0.95f else 0.75f),
+   fontSize=15.sp,fontWeight=FontWeight.SemiBold,style=Tabular,
+   modifier=Modifier.align(Alignment.TopCenter))
   Box(Modifier.align(Alignment.BottomCenter)
-   .padding(bottom=14.dp)){
-   TorchGlyph(on,Modifier.size(56.dp),glyphLit)}
+   .padding(bottom=10.dp)){
+   TorchGlyph(on,Modifier.size(64.dp),glyphLit)}
   // Tap glyph to toggle; drag elsewhere for brightness/width.
   Box(Modifier.align(Alignment.BottomCenter)
-   .padding(bottom=6.dp).size(64.dp).clip(CircleShape)
+   .padding(bottom=2.dp).size(72.dp).clip(CircleShape)
    .clickable(interactionSource=remember{MutableInteractionSource()},
     indication=null,enabled=interactive){
     hap(if(on)IsleHaptics.Kind.TOGGLE_OFF
@@ -2948,14 +3025,20 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
  active:Boolean=true,holeWDp:Float=18f,holeHDp:Float=18f,
  calibScaleX:Float=1f,calibScaleY:Float=1f,
  calibShape:String="circle",idleMode:String="camera"){
+ // #14: mirror the live island when an activity is actually
+ // up instead of cycling unrelated demo scenes over it; the
+ // demo cycle only runs while the real island is idle.
+ val liveState by IslandStore.state.collectAsState()
+ val liveExpanded by IslandStore.expanded.collectAsState()
+ val liveActive=liveState !is IslandState.Idle
  var step by remember{mutableIntStateOf(0)}
  var chargePct by remember{mutableIntStateOf(78)}
  val timerEnd=remember{
   System.currentTimeMillis()+(14*60+59)*1000L}
  val durations=listOf(3400L,3200L,3000L,3400L,3400L,
   1500L,2600L,3200L,2600L,3400L,1800L)
- LaunchedEffect(active){
-  if(!active)return@LaunchedEffect
+ LaunchedEffect(active,liveActive){
+  if(!active||liveActive)return@LaunchedEffect
   while(true){
    delay(durations[step%durations.size])
    step=(step+1)%durations.size}}
@@ -2979,7 +3062,9 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
   c.drawText("\u266A",66f,168f,pnt);b}
  val media=IslandState.Media("Midnight City","M83",true,
   durationMs=243000L,positionMs=76000L,art=demoArt)
- val scene:Triple<IslandState,Boolean,Boolean?> =when(step){
+ val scene:Triple<IslandState,Boolean,Boolean?> =
+  if(liveActive)Triple(liveState,liveExpanded,null)
+  else when(step){
   0->Triple(timer,false,null)
   1->Triple(timer,true,null)
   2->Triple(media,false,null)
@@ -2995,7 +3080,7 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
   8->Triple(IslandState.Hello,false,null)
   9->Triple(IslandState.Alert("Silent","","","silent"),false,null)
   else->Triple(IslandState.Idle,false,null)}
- BoxWithConstraints(modifier.fillMaxWidth().height(232.dp)
+ BoxWithConstraints(modifier.fillMaxWidth().height(264.dp)
   .clip(RoundedCornerShape(28.dp))
   .background(Brush.linearGradient(listOf(
    Color(0xFF1B2A4A),Color(0xFF3A1C4D),Color(0xFF5A2A1A)))),
@@ -3008,7 +3093,7 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
    Text("isle",color=Color.White.copy(alpha=0.92f),
     fontFamily=IsleScript,fontSize=30.sp,maxLines=1,
     softWrap=false)}
-  Box(Modifier.padding(top=18.dp)){IslandPill(scene.first,idleMode,holeWDp,holeHDp,
+  Box(Modifier.padding(top=12.dp)){IslandPill(scene.first,idleMode,holeWDp,holeHDp,
    calibScaleX,calibScaleY,
    maxWDp=(stageW-32f).coerceIn(260f,408f),
    calibShape=calibShape,screenWDp=stageW,
