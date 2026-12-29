@@ -924,7 +924,7 @@ class MainActivity:ComponentActivity(){
     calibScaleX=prefs.calibScaleX(key),
     calibScaleY=prefs.calibScaleY(key),
     calibShape=prefs.calibShape,idleMode=prefs.idleMode)
-   Text("The real island cycling through its states -- same morph, blur and rolling digits as the overlay. Calibration and indicator settings apply instantly.",
+   Text("Mirrors your live island while an activity is up, otherwise cycles its states -- same morph, blur and rolling digits as the overlay. Calibration and indicator settings apply instantly.",
     color=Ios.Secondary,fontSize=13.sp,lineHeight=18.sp,
     letterSpacing=(-0.08).sp,
     modifier=Modifier.padding(start=16.dp,end=16.dp,top=8.dp))}}
