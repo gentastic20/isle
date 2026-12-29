@@ -26,6 +26,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.PointerEventType
@@ -489,7 +490,7 @@ private val LocalVoiceWavePhase=compositionLocalOf<androidx.compose.runtime.Stat
     else->Pair(expandedW,84.dp)}
    is IslandState.Recording->if(exp)Pair(expandedW,92.dp)
     else Pair(compactW,pillH)
-   is IslandState.Locked->Pair(compactW,pillH)
+   is IslandState.Locked->Pair(maxOf(idleW,86.dp),pillH)
    is IslandState.TimerPicker->Pair(expandedW,140.dp)
    else->Pair(idleW,idleH)}}
  val (tw0,th0)=sizeFor(displayed,shownExpanded,shownMinimal)
@@ -1003,7 +1004,7 @@ private val LocalVoiceWavePhase=compositionLocalOf<androidx.compose.runtime.Stat
    .drawWithContent{drawContent()
     val swd=maxOf(1f,hairlineDp.dp.toPx())
     val r=minOf(44.dp.toPx(),hState.value.toPx()/2f)
-    drawRoundRect(Color.White.copy(alpha=if(shownMinimal||displayed is IslandState.Idle)0.16f else 0.05f),
+    drawRoundRect(Color.White.copy(alpha=if(shownMinimal||displayed is IslandState.Idle)0.16f else 0.03f),
      Offset(swd/2f,swd/2f),Size(size.width-swd,size.height-swd),
      CornerRadius(r,r),style=Stroke(swd))},
    contentAlignment=Alignment.Center){
@@ -1509,12 +1510,15 @@ private fun presenceAlpha(dip:Float)=
    Row(Modifier.fillMaxWidth(),
     verticalAlignment=Alignment.CenterVertically){
     Box(contentAlignment=Alignment.Center){
-     IosGlyph(IosIconKind.Bell,tint,Modifier.size(20.dp))
-     if(s.label!="Ring")Canvas(Modifier.size(22.dp)){
-      drawLine(tint,Offset(size.width*0.12f,size.height*0.88f),
-       Offset(size.width*0.88f,size.height*0.12f),
-       strokeWidth=2.2.dp.toPx(),
-       cap=androidx.compose.ui.graphics.StrokeCap.Round)}}
+     IosGlyph(IosIconKind.Bell,tint,Modifier.size(22.dp))
+     if(s.label!="Ring")Canvas(Modifier.size(24.dp)){
+      // Black underlay cuts the bell cleanly; thin tint slash.
+      drawLine(Color.Black,Offset(size.width*0.16f,size.height*0.84f),
+       Offset(size.width*0.84f,size.height*0.16f),
+       strokeWidth=3.6.dp.toPx(),cap=StrokeCap.Round)
+      drawLine(tint,Offset(size.width*0.16f,size.height*0.84f),
+       Offset(size.width*0.84f,size.height*0.16f),
+       strokeWidth=1.8.dp.toPx(),cap=StrokeCap.Round)}}
     Spacer(Modifier.weight(1f))
     Text(s.label,color=tint,fontSize=17.sp,
      fontWeight=FontWeight.SemiBold,maxLines=1,softWrap=false)}}
@@ -1618,7 +1622,7 @@ private fun presenceAlpha(dip:Float)=
  val red=Color(0xFFFF453A)
  if(expanded&&s.voice){
   Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-   VoiceWave(Modifier.weight(1f).height(30.dp))
+   VoiceWave(Modifier.weight(1f).height(30.dp),trail=true)
    Spacer(Modifier.width(16.dp))
    if(s.countdown>0)Text(s.countdown.toString(),color=red,fontSize=22.sp,fontWeight=FontWeight.SemiBold,style=Tabular)
    else ElapsedClock(s.startedAtMs,red,22.sp)
@@ -1682,11 +1686,11 @@ private fun presenceAlpha(dip:Float)=
      if(s.voice)red else Color.White,(14f*scaleF).sp)}})}
 /** Six-bar voice waveform, centre-weighted, one phase clock
  * read in the draw phase. Bars are rounded caps, red. */
-@Composable private fun VoiceWave(modifier:Modifier){
+@Composable private fun VoiceWave(modifier:Modifier,trail:Boolean=false){
  val phaseState=LocalVoiceWavePhase.current
  val profile=listOf(0.35f,0.5f,0.42f,0.65f,0.9f,1f,0.8f,0.55f,0.7f,0.45f,0.6f,0.38f,0.5f,0.34f)
  Row(modifier,horizontalArrangement=
-  Arrangement.spacedBy(3.5.dp,Alignment.CenterHorizontally),
+  Arrangement.spacedBy(3.5.dp,Alignment.Start),
   verticalAlignment=Alignment.CenterVertically){
   profile.forEachIndexed{i,f->
    Box(Modifier.width(4.dp).fillMaxHeight()
@@ -1694,7 +1698,10 @@ private fun presenceAlpha(dip:Float)=
      scaleY=(0.30f+0.70f*abs(sin(phaseState.value+i*0.95f)))*f
      transformOrigin=TransformOrigin(0.5f,0.5f)}
     .clip(RoundedCornerShape(2.dp))
-    .background(Color(0xFFFF453A)))}}}
+    .background(Color(0xFFFF453A)))}
+  // Apple dotted trail: grey dots fading after the live bars.
+  if(trail)repeat(9){i->Box(Modifier.size(3.dp).clip(CircleShape)
+   .background(Color.White.copy(alpha=0.42f-0.04f*i)))}}}
 /** Ringing focus card: label/time, attention pulse, Stop and
  * Snooze capsules where the source app exposes them. */
 @Composable private fun RingingContent(s:IslandState.Ringing,
@@ -1722,13 +1729,13 @@ private fun presenceAlpha(dip:Float)=
      if(s.alarm)"Alarm ringing" else "Timer finished"},
     color=orange,fontSize=15.sp,fontWeight=FontWeight.SemiBold,
     style=Tabular,maxLines=1,softWrap=false)}
-  s.snoozeAction?.let{pi->
+  run{val pi=s.snoozeAction
    Box(Modifier.clip(RoundedCornerShape(50))
     .background(Color.White.copy(alpha=0.18f))
     .clickable(interactionSource=remember{MutableInteractionSource()},
      indication=null,enabled=interactive){
-     try{pi.send()}catch(e:Exception){}
-     IslandStore.removeActivity(s.key)}
+     try{(pi?:s.openIntent)?.send()}catch(e:Exception){}
+     if(pi!=null)IslandStore.removeActivity(s.key)}
     .padding(horizontal=16.dp,vertical=10.dp)){
     Text(if(s.alarm)"Snooze" else "Repeat",color=Color.White,
      fontSize=15.sp,fontWeight=FontWeight.SemiBold,
@@ -1751,8 +1758,8 @@ private fun presenceAlpha(dip:Float)=
  holeGuardDp:Float,scaleF:Float=1f){
  val openF by animateFloatAsState(if(s.open)1f else 0f,
   spring(dampingRatio=0.88f,stiffness=260f),label="lockOpen")
- HoleSlots(holeGuardDp,
-  {Canvas(Modifier.width((15f*scaleF).dp)
+ Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center){
+  Canvas(Modifier.width((15f*scaleF).dp)
      .height((17f*scaleF).dp)){
     val w=size.width;val h=size.height
     val stroke=w*0.10f
@@ -1771,8 +1778,7 @@ private fun presenceAlpha(dip:Float)=
      Offset(w*0.76f,rightBottom),stroke,StrokeCap.Round)
     // Body: rounded rect, wider than tall, solid white.
     drawRoundRect(Color.White,Offset(w*0.08f,h*0.48f),
-     Size(w*0.84f,h*0.46f),CornerRadius(w*0.16f,w*0.16f))}},
-  {})}
+     Size(w*0.84f,h*0.46f),CornerRadius(w*0.16f,w*0.16f))}}}
 /** Timer picker: orange ruler, fixed centre marker, edge
  * fade, start capsule. Scrubbing is 1:1 with the finger on
  * a continuous value (no step jumps, no absurd durations:
@@ -1974,7 +1980,7 @@ private fun presenceAlpha(dip:Float)=
         IslandStore.expanded.value=true}}
      .padding(horizontal=16.dp),
      verticalAlignment=Alignment.CenterVertically){
-     MinimalGlyph(a,40.dp);Spacer(Modifier.width(14.dp))
+     if(a is IslandState.Media)TrackArt(a,40.dp) else MinimalGlyph(a,40.dp);Spacer(Modifier.width(14.dp))
      if(armed){
       Column(Modifier.weight(1f)){
        Text("End this task?",color=Color.White,fontSize=16.sp,
@@ -2018,8 +2024,8 @@ private fun presenceAlpha(dip:Float)=
          color=Color.White.copy(alpha=0.6f),fontSize=13.sp,
          maxLines=1,overflow=TextOverflow.Ellipsis)
         else->Text("",fontSize=13.sp)}}
-      Text("\u203a",color=Color.White.copy(alpha=0.6f),
-       fontSize=22.sp)}}}}}
+      Text("\u203a",color=Color.White.copy(alpha=0.85f),
+       fontSize=22.sp,fontWeight=FontWeight.SemiBold)}}}}}
   if(activities.size>4)Box(Modifier.fillMaxWidth().height(22.dp),
    contentAlignment=Alignment.Center){
    Text("+${activities.size-4} more",
@@ -2148,14 +2154,15 @@ private fun navInfo(s:IslandState.Live):NavInfo{
   val cx=size.width/2f;val cy=size.height/2f
   val r=minOf(size.width,size.height)/2f
   val rad=deg*0.017453292f;val c=cos(rad);val sn=sin(rad)
-  // Arrow pointing up, unit coords: head + shaft as one polygon.
-  val pts=listOf(0f to -1f,0.62f to -0.18f,0.24f to -0.18f,
-   0.24f to 0.92f,-0.24f to 0.92f,-0.24f to -0.18f,-0.62f to -0.18f)
-  val path=Path()
-  pts.forEachIndexed{i,(x,y)->
-   val rx=cx+(x*c-y*sn)*r;val ry=cy+(x*sn+y*c)*r
-   if(i==0)path.moveTo(rx,ry) else path.lineTo(rx,ry)}
-  path.close();drawPath(path,color)}}
+  // Rounded manoeuvre arrow: slim shaft + chevron head, round
+  // caps/joins (Apple glyph), rotated to the turn direction.
+  fun pt(x:Float,y:Float)=Offset(cx+(x*c-y*sn)*r,cy+(x*sn+y*c)*r)
+  val sw=r*0.34f
+  drawLine(color,pt(0f,0.88f),pt(0f,-0.62f),sw,StrokeCap.Round)
+  val head=Path().apply{moveTo(pt(-0.52f,-0.08f).x,pt(-0.52f,-0.08f).y)
+   lineTo(pt(0f,-0.88f).x,pt(0f,-0.88f).y)
+   lineTo(pt(0.52f,-0.08f).x,pt(0.52f,-0.08f).y)}
+  drawPath(head,color,style=Stroke(sw,cap=StrokeCap.Round,join=StrokeJoin.Round))}}
 /** Compact nav: manoeuvre arrow + distance-to-turn (or compass
  * heading) leading, ETA trailing. Never route progress, never a
  * truncated raw string: both tokens are slot-sized and set
@@ -2187,21 +2194,24 @@ private fun navInfo(s:IslandState.Live):NavInfo{
  * slab (128dp, sized in sizeFor). Generic Live keeps its card. */
 @Composable private fun LiveExpanded(s:IslandState.Live,holeGuardDp:Float){
  if(!isNavLive(s)){
-  Column(Modifier.fillMaxWidth()){
-   HoleSlots(holeGuardDp,{if(s.subText.equals("Stopwatch",true))StopwatchGlyph(28.dp) else AppIcon(s.pkg)},
+  val isSw=s.subText.equals("Stopwatch",true)&&s.startedAtMs>0
+  Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+  Column(Modifier.weight(1f)){
+   if(!isSw)HoleSlots(holeGuardDp,{AppIcon(s.pkg)},
     {if(s.progress>=0)Text("${s.progress}%",
       color=Color(0xFF30D158),fontSize=15.sp,
       fontWeight=FontWeight.SemiBold,style=Tabular)})
-   Spacer(Modifier.height(8.dp))
+   if(!isSw)Spacer(Modifier.height(8.dp))
    Text(s.title,color=Color.White,fontSize=16.sp,
     fontWeight=FontWeight.SemiBold,maxLines=1,
     overflow=TextOverflow.Ellipsis)
-   if(s.subText.equals("Stopwatch",true)&&s.startedAtMs>0)ElapsedText(s.startedAtMs,28.sp)
+   if(isSw)ElapsedText(s.startedAtMs,34.sp)
    else if(s.text.isNotBlank())Text(s.text,
     color=Color.White.copy(alpha=0.6f),fontSize=13.sp,maxLines=2,
     overflow=TextOverflow.Ellipsis)
    if(s.progress>=0){Spacer(Modifier.height(10.dp))
     ProgressBar(s.progress)}}
+  if(isSw){Spacer(Modifier.width(14.dp));StopwatchGlyph(54.dp)}}
   return}
  val nav=navInfo(s)
  val ctx=LocalContext.current
@@ -2326,12 +2336,12 @@ private fun navInfo(s:IslandState.Live):NavInfo{
   val ctx=LocalContext.current
   Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center){
    Row(verticalAlignment=Alignment.CenterVertically){
-    ControlButton(IosIconKind.Prev,30.dp,48.dp,interactive){MediaControls.prev()}
+    ControlButton(IosIconKind.Prev,26.dp,48.dp,interactive){MediaControls.prev()}
     Spacer(Modifier.width(28.dp))
     ControlButton(if(s.playing)IosIconKind.Pause else IosIconKind.Play,
-     38.dp,56.dp,interactive){MediaControls.playPause()}
+     34.dp,56.dp,interactive){MediaControls.playPause()}
     Spacer(Modifier.width(28.dp))
-    ControlButton(IosIconKind.Next,30.dp,48.dp,interactive){MediaControls.next()}}
+    ControlButton(IosIconKind.Next,26.dp,48.dp,interactive){MediaControls.next()}}
    // Output picker at the trailing edge of the transport row.
    Box(Modifier.align(Alignment.CenterEnd).size(48.dp).clip(CircleShape)
     .clickable(interactionSource=remember{MutableInteractionSource()},
@@ -2559,12 +2569,12 @@ private object TimerRingTotal{
   s.paused->"Paused";else->"Timer"}
  Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
   CircleControl(if(s.paused)IosIconKind.Play else IosIconKind.Pause,
-   Color.White.copy(alpha=0.16f),Color(0xFFFF9F0A),interactive){
+   Color.White.copy(alpha=0.16f),Color(0xFFFF9F0A),interactive,48.dp){
    val pi=s.pauseAction
    if(pi!=null)try{pi.send()}catch(e:Exception){} else openClock()}
   Spacer(Modifier.width(12.dp))
   CircleControl(IosIconKind.Close,Color.White.copy(alpha=0.16f),
-   Color.White,interactive){
+   Color.White,interactive,48.dp){
    val pi=s.cancelAction
    if(pi!=null){try{pi.send()}catch(e:Exception){}
     IslandStore.removeActivity("timer")} else openClock()}
@@ -2577,20 +2587,20 @@ private object TimerRingTotal{
    TimerText(s,40.sp,forceOrange=true)}}}
 /** Filled circle control with a press shrink. */
 @Composable private fun CircleControl(kind:IosIconKind,bg:Color,
- glyphColor:Color,interactive:Boolean,onClick:()->Unit){
+ glyphColor:Color,interactive:Boolean,size:Dp=54.dp,onClick:()->Unit){
  val hapCtx=LocalContext.current
  fun hap(k:IsleHaptics.Kind){IsleHaptics.play(hapCtx,k)}
  val interaction=remember{MutableInteractionSource()}
  val pressed by interaction.collectIsPressedAsState()
  val scale by animateFloatAsState(if(pressed)0.9f else 1f,
   spring(dampingRatio=0.80f,stiffness=330f),label="circlePress")
- Box(Modifier.size(54.dp).graphicsLayer{scaleX=scale;scaleY=scale}
+ Box(Modifier.size(size).graphicsLayer{scaleX=scale;scaleY=scale}
   .clip(CircleShape).background(bg)
   .clickable(interactionSource=interaction,indication=null,
    enabled=interactive){
    hap(IsleHaptics.Kind.TAP)
    onClick()},contentAlignment=Alignment.Center){
-  IosGlyph(kind,glyphColor,Modifier.size(23.dp))}}
+  IosGlyph(kind,glyphColor,Modifier.size(size*0.42f))}}
 /** Output glyph: a triangle under two radiating arcs. */
 @Composable private fun OutputGlyph(){
  Canvas(Modifier.size(24.dp)){
@@ -2744,7 +2754,7 @@ private fun GraphicsLayerScope.setBlur(cache:MorphBlurCache,blurDp:Float){
      scaleY=0.26f+(live-0.26f)*a
      alpha=0.55f+0.45f*a}
     .clip(RoundedCornerShape(2.dp))
-    .background(Color(0xFFFF9F0A)))}}}
+    .background(Color.White)))}}}
 private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
  override fun removeEldestEntry(eldest:MutableMap.MutableEntry<String,Bitmap>)=size>16}
 @Composable private fun AppIcon(pkg:String,iconSize:Dp=32.dp){
@@ -2775,7 +2785,7 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
 @Composable private fun TorchGlyph(on:Boolean,modifier:Modifier,
  lit:Float=if(on)1f else 0f){
  val f=lit.coerceIn(0f,1f)
- val color=Color.White.copy(alpha=0.45f+0.55f*f)
+ val color=Color.White.copy(alpha=0.72f+0.28f*f)
  Canvas(modifier){
   val w=size.width;val h=size.height
   val head=Path().apply{
@@ -2902,16 +2912,15 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
   contentAlignment=Alignment.Center){
   Canvas(Modifier.fillMaxSize()){
    val w=size.width;val h=size.height;val cx=w/2f
-   val glyphCy=h*0.82f;val arcR=w*0.36f;val arcCy=h*0.52f
+   val glyphCy=h*0.82f;val arcR=w*0.30f;val arcCy=h*0.58f
    if(on&&brightness>0.01f){
     val glowR=w*(0.22f+0.30f*beamWidth)*(0.6f+0.4f*brightness)
-    drawCircle(brush=androidx.compose.ui.graphics.Brush.radialGradient(listOf(Color.White.copy(alpha=0.95f*brightness),Color.White.copy(alpha=0.35f*brightness),Color.Transparent),center=Offset(cx,h*0.50f),radius=glowR),radius=glowR,center=Offset(cx,h*0.50f))
-    drawCircle(Color.White.copy(alpha=brightness),w*0.075f,Offset(cx,h*0.50f))}
-   drawArc(Color.White.copy(alpha=if(on)0.9f else 0.35f),200f,140f,false,Offset(cx-arcR,arcCy-arcR),Size(arcR*2f,arcR*2f),style=Stroke(2.5.dp.toPx(),cap=StrokeCap.Round))
+    drawCircle(brush=androidx.compose.ui.graphics.Brush.radialGradient(listOf(Color.White.copy(alpha=0.85f*brightness),Color.White.copy(alpha=0.30f*brightness),Color.Transparent),center=Offset(cx,h*0.56f),radius=glowR),radius=glowR,center=Offset(cx,h*0.56f))}
+   drawArc(Color.White.copy(alpha=if(on)0.9f else 0.55f),200f,140f,false,Offset(cx-arcR,arcCy-arcR),Size(arcR*2f,arcR*2f),style=Stroke(2.5.dp.toPx(),cap=StrokeCap.Round))
    if(!on)drawLine(Color.White.copy(alpha=0.6f),Offset(cx-14.dp.toPx(),h*0.60f),Offset(cx+14.dp.toPx(),h*0.60f),2.5.dp.toPx(),StrokeCap.Round)}
   Box(Modifier.align(Alignment.BottomCenter)
    .padding(bottom=14.dp)){
-   TorchGlyph(on,Modifier.size(56.dp),glyphLit)}
+   TorchGlyph(on,Modifier.size(64.dp),glyphLit)}
   // Tap glyph to toggle; drag elsewhere for brightness/width.
   Box(Modifier.align(Alignment.BottomCenter)
    .padding(bottom=6.dp).size(64.dp).clip(CircleShape)
@@ -2952,7 +2961,7 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
    step=(step+1)%durations.size}}
  LaunchedEffect(active){
   if(!active)return@LaunchedEffect
-  while(true){delay(750)
+  while(true){delay(1500)
    chargePct=if(chargePct>=97)78 else chargePct+1}}
  val timer=IslandState.Timer(timerEnd,"Timer",pkg="preview")
  val demoArt=remember{val b=Bitmap.createBitmap(240,240,Bitmap.Config.ARGB_8888)
@@ -2986,7 +2995,7 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
   8->Triple(IslandState.Hello,false,null)
   9->Triple(IslandState.Alert("Silent","","","silent"),false,null)
   else->Triple(IslandState.Idle,false,null)}
- BoxWithConstraints(modifier.fillMaxWidth().height(280.dp)
+ BoxWithConstraints(modifier.fillMaxWidth().height(232.dp)
   .clip(RoundedCornerShape(28.dp))
   .background(Brush.linearGradient(listOf(
    Color(0xFF1B2A4A),Color(0xFF3A1C4D),Color(0xFF5A2A1A)))),
@@ -2997,11 +3006,11 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
   Box(Modifier.fillMaxSize().padding(top=64.dp),
    contentAlignment=Alignment.Center){
    Text("isle",color=Color.White.copy(alpha=0.92f),
-    fontFamily=IsleScript,fontSize=40.sp,maxLines=1,
+    fontFamily=IsleScript,fontSize=30.sp,maxLines=1,
     softWrap=false)}
   Box(Modifier.padding(top=18.dp)){IslandPill(scene.first,idleMode,holeWDp,holeHDp,
    calibScaleX,calibScaleY,
-   maxWDp=(stageW-22f).coerceIn(260f,408f),
+   maxWDp=(stageW-32f).coerceIn(260f,408f),
    calibShape=calibShape,screenWDp=stageW,
    preview=true,previewExpanded=scene.second,
    previewTorchOn=scene.third)}}}
