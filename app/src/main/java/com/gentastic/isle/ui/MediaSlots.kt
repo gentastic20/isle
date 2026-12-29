@@ -5,9 +5,9 @@ package com.gentastic.isle.ui
  * numbers so the art and waveform land without a size/position
  * jump at either end of a morph. */
 internal object MediaSlots {
-    const val COMPACT_ART_X = 11f
-    const val COMPACT_ART_Y = 5f
-    const val COMPACT_ART_SIZE = 27f
+    const val COMPACT_ART_X = 13f
+    const val COMPACT_ART_Y = 6f
+    const val COMPACT_ART_SIZE = 25f
     const val EXPANDED_ART_X = 18f
     const val EXPANDED_ART_Y = 16f
     const val EXPANDED_ART_SIZE = 56f
