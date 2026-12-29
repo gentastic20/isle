@@ -504,11 +504,11 @@ private val LocalVoiceWavePhase=compositionLocalOf<androidx.compose.runtime.Stat
     // 92 top-anchored read as a huge empty shell (#4/#12).
    is IslandState.Recording->if(exp)Pair(expandedW,84.dp)
     else Pair(compactW,pillH)
-   is IslandState.Locked->Pair(maxOf(idleW,96.dp),pillH)
+   is IslandState.Locked->Pair(idleW,pillH)
    is IslandState.TimerPicker->Pair(expandedW,140.dp)
    else->Pair(idleW,idleH)}}
  val (tw0,th0)=sizeFor(displayed,shownExpanded,shownMinimal)
- val tw=if(stackActive)expandedW else if(privacyActive&&secondary!=null&&!shownExpanded&&!shownMinimal)tw0+20.dp else tw0
+ val tw=if(stackActive)expandedW else if(privacyActive&&!shownExpanded&&!shownMinimal)tw0+20.dp else tw0
  val th=if(stackActive)
   IslandGeom.stackHeightDp(allActivities.size).dp else th0
  val big=stackActive||shownExpanded||displayed is IslandState.TimerPicker||
@@ -729,8 +729,7 @@ private val LocalVoiceWavePhase=compositionLocalOf<androidx.compose.runtime.Stat
  // right edge springs between those anchors on the shell spec,
  // so idle -> activity carries the dot out through the edge
  // instead of popping; the black disc fades in as it leaves.
- val privacyOutside=!landscapeFixed&&(privacy.camera||privacy.mic)&&displayed !is IslandState.Idle&&
-  !big&&tw<=320.dp&&bubbleState==null
+ val privacyOutside=false
  val privacyOffsetTarget=when{
   privacyOutside->(IslandGeom.rightExtraDp(bubbleWDp,false)+
    IslandGeom.SIDE_GAP_DP+indicatorDiameterDp/2f).dp
@@ -2972,7 +2971,7 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
    val sweep=100f+60f*beamWidth;val start=270f-sweep/2f
    if(on&&brightness>0.01f){
     val glowC=Offset(cx,arcCy-arcR*0.45f);val glowR=arcR*1.15f
-    drawCircle(brush=androidx.compose.ui.graphics.Brush.radialGradient(listOf(Color.White.copy(alpha=0.38f*brightness),Color.White.copy(alpha=0.12f*brightness),Color.Transparent),center=glowC,radius=glowR),radius=glowR,center=glowC)
+    drawCircle(brush=androidx.compose.ui.graphics.Brush.radialGradient(listOf(Color.White.copy(alpha=0.38f*brightness),Color.White.copy(alpha=0.12f*brightness),Color.Transparent),center=glowC,radius=glowR),radius=glowR,center=glowC)}
    // Track always visible (white, not grey, while off);
    // filled portion = brightness while on.
    drawArc(Color.White.copy(alpha=if(on)0.28f else 0.38f),
