@@ -106,7 +106,7 @@ start_demo 1;            sleep 2; shot 02-tab-app
 start_demo 2;            sleep 2; shot 03-tab-updates
 start_demo 3;            sleep 2; shot 03b-tab-about
 start_demo 0 media;      sleep 5; shot 04-island-media
-start_demo 0 media expanded; sleep 4; shot 05-island-media-expanded
+start_demo 0 media expanded; sleep 2; shot 05-island-media-expanded
 start_demo 0 idle;       sleep 3
 swipe 540 47 540 47 700; sleep 2; key 111; sleep 1
 shot 06-island-idle-wiggle
@@ -158,7 +158,7 @@ start_demo 0 live expanded; sleep 3; shot 36-island-live-expanded
 start_demo 0 ringing;    sleep 3; shot 37-island-ringing
 start_demo 0 maps;       sleep 3; shot 38-island-maps-compact
 start_demo 0 maps expanded; sleep 3; shot 39-island-maps-expanded
-start_demo 0 flashlight; sleep 1; shot 40-island-flashlight-compact 41-shade-pull-left \
+start_demo 0 flashlight; sleep 3; shot 40-island-flashlight-compact 41-shade-pull-left \
          42-shade-pull-right 43-shade-pull-compact
 start_demo 0 stopwatch; sleep 3; shot 44-island-stopwatch
 start_demo 0 stopwatch expanded; sleep 3; shot 45-island-stopwatch-expanded
