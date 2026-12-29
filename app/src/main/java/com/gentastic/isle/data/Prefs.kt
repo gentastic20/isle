@@ -42,6 +42,15 @@ class Prefs(c:Context){private val p=c.getSharedPreferences("isle",0)
  // stored choice is respected; only the fresh-install default
  // changed.
  var idleMode get()=p.getString("idleMode","camera")?:"camera"; set(v)=p.edit().putString("idleMode",v).apply()
+ var iosMode get()=p.getBoolean("iosMode",true); set(v)=p.edit().putBoolean("iosMode",v).apply()
+ var animSpeed get()=p.getFloat("animSpeed",1f).coerceIn(0.5f,2f); set(v)=p.edit().putFloat("animSpeed",v.coerceIn(0.5f,2f)).apply()
+ fun applyIosDefaults(){val e=p.edit();e.putBoolean("iosMode",true)
+  e.putFloat("animSpeed",1f);e.putFloat("blankScale",1f)
+  e.putFloat("compactScale",1f);e.putFloat("expandedScale",1f)
+  e.putFloat("size",1f);e.putString("idleMode","camera")
+  e.putBoolean("landscapeAtCamera",true)
+  e.putBoolean("recentFocus",true);e.remove("priorityOrder")
+  e.apply()}
  var liquidGlass get()=p.getBoolean("liquidGlass",false); set(v)=p.edit().putBoolean("liquidGlass",v).apply()
  // Indicator customisation: one switch per indicator the
  // island can show (privacy first, then system state). All
