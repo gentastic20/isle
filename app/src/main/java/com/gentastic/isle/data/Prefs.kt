@@ -73,6 +73,7 @@ class Prefs(c:Context){private val p=c.getSharedPreferences("isle",0)
  var swallowOutsideTap get()=p.getBoolean("swallowOutsideTap",true); set(v)=p.edit().putBoolean("swallowOutsideTap",v).apply()
  var indRecording get()=p.getBoolean("indRecording",true); set(v)=p.edit().putBoolean("indRecording",v).apply()
  var indFlashlight get()=p.getBoolean("indFlashlight",true); set(v)=p.edit().putBoolean("indFlashlight",v).apply()
+ var lyrics get()=p.getBoolean("lyrics",true); set(v)=p.edit().putBoolean("lyrics",v).apply()
  // Indicator scale and shell hairline width, clamped on read
  // and write like the calibration scales so a stored value
  // can never sit outside the slider range.
