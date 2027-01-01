@@ -92,7 +92,9 @@ sealed interface IslandState{
    if(kind=="flashlight")"flashlight" else "alert"}
  data class Call(val name:String,val pkg:String="",val incoming:Boolean=true,
   val answer:PendingIntent?=null,val decline:PendingIntent?=null,
-  val startedAtMs:Long=0,val avatarPath:String=""):IslandState{
+  val startedAtMs:Long=0,val avatarPath:String="",
+  val openIntent:PendingIntent?=null,
+  val speakerAction:PendingIntent?=null):IslandState{
   override val key:String="call:$pkg"
   override val priority:Int=100
   override val category:String="call"}
@@ -303,7 +305,7 @@ object TouchGate{
   bubbleHitPadPx:Int,privacyOutside:Boolean,
   privacyCirclePx:Int,privacyOffsetPx:Int,
   padPx:Int,centreOffsetPx:Int=0):Rects{
-  val centreX=frameWidthPx/2+centreOffsetPx
+  val centreX=if(centreOffsetPx>0)centreOffsetPx else frameWidthPx/2
   val shellLeft=centreX-(shellWPx+1)/2
   val shellTop=topPx+if(shellHPx<=pillHPx+4)
    (pillHPx-shellHPx)/2 else 0
