@@ -974,7 +974,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
      compactH)}
    is IslandState.Recording->if(expanded)Pair(maxW,84f)
     else Pair(compactW,compactH)
-   is IslandState.Locked->Pair(maxOf(idleW,72f),compactH)
+   is IslandState.Locked->Pair(maxOf(idleW,126f),compactH)
    is IslandState.TimerPicker->Pair(maxW,140f)
    else->Pair(idleW,idleH)}
   return minOf(w,maxW) to h}
