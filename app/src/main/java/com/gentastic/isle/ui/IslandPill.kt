@@ -515,7 +515,7 @@ private val LocalVoiceWavePhase=compositionLocalOf<androidx.compose.runtime.Stat
     // 92 top-anchored read as a huge empty shell (#4/#12).
    is IslandState.Recording->if(exp)Pair(expandedW,84.dp)
     else Pair(compactW,pillH)
-   is IslandState.Locked->Pair(maxOf(idleW,72.dp),pillH)
+   is IslandState.Locked->Pair(maxOf(idleW,126.dp),pillH)
    is IslandState.TimerPicker->Pair(expandedW,140.dp)
    else->Pair(idleW,idleH)}}
  val (tw0,th0)=sizeFor(displayed,shownExpanded,shownMinimal)
@@ -1830,7 +1830,7 @@ private fun presenceAlpha(dip:Float)=
   spring(dampingRatio=0.88f,stiffness=260f),label="lockOpen")
  // Apple: padlock sits at the LEFT of the pill, camera
  // centred, right side empty -- never centred on the lens.
- Box(Modifier.fillMaxWidth().padding(start=16.dp),
+ Box(Modifier.fillMaxWidth().padding(start=4.dp),
   contentAlignment=Alignment.CenterStart){
   Canvas(Modifier.width((15f*scaleF).dp)
      .height((17f*scaleF).dp)){
