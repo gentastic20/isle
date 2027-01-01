@@ -1,6 +1,7 @@
 package com.gentastic.isle.ui
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.clickable
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -96,7 +97,7 @@ fun Modifier.pressClickable(
     return this
         .pressPhysics(interaction, scaleTo, blurMaxDp,
             if (enabled) IsleHaptics.Kind.SELECT else null)
-        .androidx.compose.foundation.clickable(
+        .clickable(
             interactionSource = interaction, indication = null,
             enabled = enabled, onClick = onClick)
 }
