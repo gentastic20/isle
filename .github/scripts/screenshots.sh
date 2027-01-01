@@ -167,6 +167,9 @@ start_demo 0 stopwatch expanded; sleep 3; shot 45-island-stopwatch-expanded
 start_demo 0 media expanded; sleep 3
 swipe 540 470 540 470 1400 & sleep 0.55; shot 46-press-media-play; wait; sleep 1
 swipe 135 2280 135 2280 1400 & sleep 0.55; shot 47-press-tabbar; wait; sleep 1
+start_demo 0 call-ongoing; sleep 3; shot 51-island-call-ongoing
+start_demo 0 call-ongoing expanded; sleep 3; shot 52-island-call-expanded
+start_demo 0 stopwatch-paused expanded; sleep 3; shot 53-island-stopwatch-paused
 start_demo 0 bluetooth; sleep 3; shot 48-island-bluetooth
 start_demo 0 bluetooth-off; sleep 3; shot 49-island-bluetooth-off
 start_demo 0 wifi; sleep 3; shot 50-island-wifi
@@ -177,6 +180,19 @@ swipe 900 10 900 900 300; sleep 2; shot 42-shade-pull-right; key 4; sleep 1
 start_demo 0 media; sleep 3
 swipe 180 10 180 900 300; sleep 2; shot 43-shade-pull-compact; key 4; sleep 1
 start_demo 0 idle;       sleep 2
+# Droplet split/merge + expand/collapse morph recording for
+# frame-by-frame inspection (workflow extracts frame-*.png).
+start_demo 0 media; sleep 3
+timeout 30 adb shell screenrecord --time-limit 14 --bit-rate 8000000 /sdcard/morph.mp4 &
+sleep 1
+start_demo 0 multi; sleep 3
+start_demo 0 media; sleep 3
+start_demo 0 media expanded; sleep 3
+start_demo 0 media; sleep 3
+wait || true
+timeout 30 adb pull /sdcard/morph.mp4 screenshots/morph.mp4 || true
+ls -lh screenshots/morph.mp4 || true
+
 # Real in-app preview animation: record the Island tab preview
 # cycling its states (the README "see it move" asset source).
 start_demo 0; sleep 3
@@ -203,7 +219,7 @@ for f in 01-tab-island 02-tab-app 03-tab-updates 03b-tab-about 04-island-media \
          35-island-ring 36-island-live-expanded \
          37-island-ringing 38-island-maps-compact \
          39-island-maps-expanded 40-island-flashlight-compact 41-shade-pull-left \
-         42-shade-pull-right 43-shade-pull-compact 44-island-stopwatch 45-island-stopwatch-expanded 46-press-media-play 47-press-tabbar 48-island-bluetooth 49-island-bluetooth-off 50-island-wifi; do
+         42-shade-pull-right 43-shade-pull-compact 44-island-stopwatch 45-island-stopwatch-expanded 46-press-media-play 47-press-tabbar 48-island-bluetooth 49-island-bluetooth-off 50-island-wifi 51-island-call-ongoing 52-island-call-expanded 53-island-stopwatch-paused; do
   sz=$(stat -c%s "screenshots/$f.png" 2>/dev/null || echo 0)
   echo "$f.png $sz bytes"
   [ "$sz" -gt 20000 ] || { echo "MISSING/BLANK screenshot: $f.png"; exit 1; }
