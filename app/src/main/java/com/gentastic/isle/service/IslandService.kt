@@ -235,7 +235,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
    // Re-centre the previous shell rect in this frame: the
    // shell centre is the frame centre at every tier, so the
    // union is the morph's swept area.
-   val dx=(frame.width/2+centreOffsetPx)-(prevRects.shell.left+
+   val dx=centreOffsetPx-(prevRects.shell.left+
     prevRects.shell.right)/2
    fun shift(r:TouchGate.RectPx)=TouchGate.RectPx(
     r.left+dx,r.top,r.right+dx,r.bottom)
@@ -916,7 +916,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
   val (w,h)=when(s){
    is IslandState.Idle->Pair(idleW,idleH)
    is IslandState.Media->when{
-    expanded->Pair(maxW,228f)
+    expanded->Pair(maxW,if(prefs.lyrics)212f else 180f)
     minimal->Pair(maxOf(idleW,86f),compactH)
     else->Pair(compactW,compactH)}
    is IslandState.Timer->when{
@@ -939,9 +939,10 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     s.progress>=0->Pair(maxW,124f)
     s.text.isBlank()->Pair(maxW,92f)
     else->Pair(maxW,112f)}
-   is IslandState.Call->
-    if(s.incoming||expanded)Pair(maxW,112f)
-    else Pair(compactW,compactH)
+   is IslandState.Call->when{
+    s.incoming->Pair(maxW,112f)
+    expanded->Pair(maxW,88f)
+    else->Pair(maxOf(compactW,184f),compactH)}
    is IslandState.Hello->Pair(minOf(288f,maxW),96f)
    is IslandState.Ringing->Pair(maxW,112f)
    is IslandState.Peek->Pair(maxW,when{
@@ -1099,7 +1100,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
      val l=prefs.listen{k->
       if(k==null||k.startsWith("calib")||k=="idleMode"||
        k=="opening"||k.startsWith("ind")||
-       k=="hairline"||k=="swallowOutsideTap"||k=="landscapeAtCamera")prefTick++}
+       k=="hairline"||k=="lyrics"||k=="swallowOutsideTap"||k=="landscapeAtCamera")prefTick++}
      onDispose{prefs.unlisten(l)}}
     @Suppress("UNUSED_EXPRESSION") prefTick
     IslandStore.recentFocusEnabled=prefs.recentFocus
@@ -1188,7 +1189,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     // left edge in the pill, so window resize lag (new root
     // in old surface or reverse) cannot move the centre --
     // tier-varying x was the horizontal-shift root.
-    val targetW=((maxW/2f+presetW/2f+rightExtra+2f*IslandGeom.TOUCH_PAD_X_DP)*densityNow)
+    val targetW=((maxW/2f+presetW/2f+rightExtra+2f*IslandGeom.TOUCH_PAD_X_DP+18f)*densityNow)
      .roundToInt()
     val targetH=(IslandGeom.windowHeightDp(presetH)*densityNow)
      .roundToInt()
@@ -1214,7 +1215,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     val centreOffsetDp=0f
     val fixedCentrePx=((IslandGeom.TOUCH_PAD_X_DP+maxW/2f)*densityNow)
      .roundToInt()
-    val centreOffsetPx=fixedCentrePx-targetW/2
+    val centreOffsetPx=fixedCentrePx
     fun frameFor(wPx:Int,hPx:Int):IslandWindowGeometry.Frame{
      val w=IslandWindowGeometry.evenWidth(wPx)
      // Never clamp x to the screen: clamping shifts the shell
