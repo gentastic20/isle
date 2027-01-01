@@ -160,10 +160,15 @@ object CutoutProbe{
   val density=ctx.resources.displayMetrics.density.coerceAtLeast(0.1f)
   val sw=b.width()/density; val sh=b.height()/density
   val dc=cutout?:try{metrics.windowInsets.displayCutout}catch(e:Exception){null}
-  val rotation=try{ctx.display?.rotation?:Surface.ROTATION_0}catch(e:Exception){Surface.ROTATION_0}
+  val rotation=try{ctx.display?.rotation?:Surface.ROTATION_0}
+   catch(e:Exception){Surface.ROTATION_0}
+  val rotation2=if(rotation==Surface.ROTATION_0&&
+   ctx.resources.configuration.orientation==
+   android.content.res.Configuration.ORIENTATION_LANDSCAPE)
+   Surface.ROTATION_90 else rotation
   val displayId=try{ctx.display?.displayId?:0}catch(e:Exception){0}
   val statusDp=statusBarDp(ctx)
-  val landscape=rotation==Surface.ROTATION_90||rotation==Surface.ROTATION_270
+  val landscape=rotation2==Surface.ROTATION_90||rotation2==Surface.ROTATION_270
   fun classify(wDp:Float,hDp:Float,cxDp:Float):CutoutType=when{
    landscape->CutoutType.LANDSCAPE_EDGE
    wDp in 60f..150f&&hDp in 20f..44f&&abs(cxDp-sw/2f)<=sw*0.12f->CutoutType.PILL
@@ -200,15 +205,15 @@ object CutoutProbe{
     val hole=type==CutoutType.CENTER_HOLE||
      type==CutoutType.CORNER_LEFT||type==CutoutType.CORNER_RIGHT
     return if(hole&&hDp>wDp*1.35f)
-     CutoutInfo(type,cxDp,cyDp,wDp,wDp,sw,sh,rotation,
+     CutoutInfo(type,cxDp,cyDp,wDp,wDp,sw,sh,rotation2,
       displayId,fromPath=true)
-    else CutoutInfo(type,cxDp,cyDp,wDp,hDp,sw,sh,rotation,
+    else CutoutInfo(type,cxDp,cyDp,wDp,hDp,sw,sh,rotation2,
      displayId,fromPath=true)}}
   val rects=(dc?.boundingRects?:emptyList()).filter{it.width()>0&&it.height()>0}
   // Sanity: reject full-width rects and cap height at status bar.
   val top=rects.filter{it.top<=statusDp*density*1.5f&&it.width()<b.width()*0.5f}
   fun info(t:CutoutType,r:Rect?):CutoutInfo{
-   if(r==null)return CutoutInfo(t,sw/2f,statusDp/2f,0f,0f,sw,sh,rotation,displayId)
+   if(r==null)return CutoutInfo(t,sw/2f,statusDp/2f,0f,0f,sw,sh,rotation2,displayId)
    val h=minOf(r.height()/density,statusDp.coerceAtLeast(24f))
    val w=r.width()/density
    // Punch-hole rects can report full status-bar height; the
@@ -218,7 +223,7 @@ object CutoutProbe{
    val hole=t==CutoutType.CENTER_HOLE||t==CutoutType.CORNER_LEFT||t==CutoutType.CORNER_RIGHT
    val d=minOf(w,h)
    return CutoutInfo(t,r.exactCenterX()/density,r.exactCenterY()/density,
-    if(hole)d else w,if(hole)d else h,sw,sh,rotation,displayId)}
+    if(hole)d else w,if(hole)d else h,sw,sh,rotation2,displayId)}
   if(landscape){
    val edge=rects.firstOrNull(); return info(CutoutType.LANDSCAPE_EDGE,edge)}
   if(top.size>=2){
