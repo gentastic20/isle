@@ -203,6 +203,9 @@ class MainActivity:ComponentActivity(){
    "stack","multi"->IslandState.Idle
    "hello"->IslandState.Hello
    "silent"->IslandState.Alert("Silent","","","silent")
+   "bluetooth"->IslandState.Alert("Bluetooth connected","","","bluetooth")
+   "bluetooth-off"->IslandState.Alert("Bluetooth disconnected","","","bluetooth")
+   "wifi"->IslandState.Alert("Wi-Fi connected","","","wifi")
    "ring"->IslandState.Alert("Ring","","","ring")
    "vibrate"->IslandState.Alert("Vibrate","","","vibrate")
    else->return}
