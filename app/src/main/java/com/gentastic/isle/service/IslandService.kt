@@ -420,7 +420,31 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
       android.bluetooth.BluetoothAdapter.EXTRA_CONNECTION_STATE,-1)
      if(st==android.bluetooth.BluetoothAdapter.STATE_CONNECTED)
       flashIndicator(IslandState.Alert(
-       "Bluetooth connected","","",kind="bluetooth"))}
+       "Bluetooth connected","","",kind="bluetooth"))
+     else if(st==android.bluetooth.BluetoothAdapter.STATE_DISCONNECTED)
+      flashIndicator(IslandState.Alert(
+       "Bluetooth disconnected","","",kind="bluetooth"))}
+    android.bluetooth.BluetoothDevice.ACTION_ACL_CONNECTED->{
+     val name=try{i.getParcelableExtra(
+      android.bluetooth.BluetoothDevice.EXTRA_DEVICE,
+      android.bluetooth.BluetoothDevice::class.java)?.name}
+      catch(e:Exception){null}
+     flashIndicator(IslandState.Alert(
+      name?.takeIf{it.isNotBlank()}?:"Bluetooth connected",
+      "Connected","",kind="bluetooth"))}
+    android.bluetooth.BluetoothDevice.ACTION_ACL_DISCONNECTED->{
+     val name=try{i.getParcelableExtra(
+      android.bluetooth.BluetoothDevice.EXTRA_DEVICE,
+      android.bluetooth.BluetoothDevice::class.java)?.name}
+      catch(e:Exception){null}
+     flashIndicator(IslandState.Alert(
+      name?.takeIf{it.isNotBlank()}?:"Bluetooth disconnected",
+      "Disconnected","",kind="bluetooth"))}
+    Intent.ACTION_HEADSET_PLUG->{
+     val plugged=i.getIntExtra("state",0)==1
+     flashIndicator(IslandState.Alert(
+      if(plugged)"Headphones connected"
+      else "Headphones disconnected","","",kind="headphones"))}
     // Wi-Fi radio on/off, again from the intent extra so no
     // wifi permission is needed for the indicator itself.
     android.net.wifi.WifiManager.WIFI_STATE_CHANGED_ACTION->{
@@ -435,6 +459,17 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
        IslandState.Alert(
         if(on==1)"Wi-Fi on" else "Wi-Fi off","","",kind="wifi"))
       lastWifi=on}}
+    android.net.wifi.WifiManager.NETWORK_STATE_CHANGED_ACTION->{
+     @Suppress("DEPRECATION") val info=i.getParcelableExtra(
+      android.net.wifi.WifiManager.EXTRA_NETWORK_INFO,
+      android.net.NetworkInfo::class.java)
+     if(info!=null&&info.isConnected)
+      flashIndicator(IslandState.Alert(
+       "Wi-Fi connected","","",kind="wifi"))
+     else if(info!=null&&info.state==
+      android.net.NetworkInfo.State.DISCONNECTED)
+      flashIndicator(IslandState.Alert(
+       "Wi-Fi disconnected","","",kind="wifi"))}
     Intent.ACTION_AIRPLANE_MODE_CHANGED->{
      val on=if(i.getBooleanExtra("state",false))1 else 0
      if(lastAirplane!=-1&&on!=lastAirplane)flashIndicator(
@@ -512,9 +547,13 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     addAction(Intent.ACTION_BATTERY_LOW)
     addAction(Intent.ACTION_AIRPLANE_MODE_CHANGED)
     addAction(android.bluetooth.BluetoothAdapter.ACTION_STATE_CHANGED)
-    if(withBluetoothConnection)addAction(
-     android.bluetooth.BluetoothAdapter.ACTION_CONNECTION_STATE_CHANGED)
-    addAction(android.net.wifi.WifiManager.WIFI_STATE_CHANGED_ACTION)}
+    if(withBluetoothConnection){
+     addAction(android.bluetooth.BluetoothAdapter.ACTION_CONNECTION_STATE_CHANGED)
+     addAction(android.bluetooth.BluetoothDevice.ACTION_ACL_CONNECTED)
+     addAction(android.bluetooth.BluetoothDevice.ACTION_ACL_DISCONNECTED)}
+    addAction(Intent.ACTION_HEADSET_PLUG)
+    addAction(android.net.wifi.WifiManager.WIFI_STATE_CHANGED_ACTION)
+    addAction(android.net.wifi.WifiManager.NETWORK_STATE_CHANGED_ACTION)}
   // The bluetooth connection action is permission-gated on
   // newer platform versions; if registration refuses it,
   // register without it rather than lose every indicator.
@@ -918,11 +957,10 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
    // banner size around an idle shell.
    is IslandState.Alert->when{
     !alertAllowed(s,prefs)->Pair(idleW,idleH)
-    s.label=="Charging"||s.label=="Silent"||
-     s.label=="Vibrate"||s.label=="Do Not Disturb"->Pair(
-      IslandGeom.systemPillWidthDp("silent",maxW+24f),compactH)
-    s.label=="Ring"->Pair(
-      IslandGeom.systemPillWidthDp("ring",maxW+24f),compactH)
+    !(s.kind.equals("flashlight",true)||
+     s.label.contains("flashlight",true))->Pair(
+      IslandGeom.systemPillWidthDp(
+       if(s.label=="Ring")"ring" else "silent",maxW+24f),compactH)
     // Match IslandPill.isFlash exactly (kind OR label), or a
     // label-only flashlight gets a banner-height window
     // around a tall torch card and clips it.
@@ -932,7 +970,8 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     s.kind.equals("flashlight",true)||
      s.label.contains("flashlight",true)->
      Pair(maxOf(idleW+64f,124f),compactH)
-    else->Pair(maxW,84f)}
+    else->Pair(IslandGeom.systemPillWidthDp("silent",maxW+24f),
+     compactH)}
    is IslandState.Recording->if(expanded)Pair(maxW,84f)
     else Pair(compactW,compactH)
    is IslandState.Locked->Pair(maxOf(idleW,72f),compactH)
