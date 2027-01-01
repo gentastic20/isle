@@ -208,9 +208,15 @@ class MainActivity:ComponentActivity(){
    "bluetooth"->IslandState.Alert("Bluetooth connected","","","bluetooth")
    "bluetooth-off"->IslandState.Alert("Bluetooth disconnected","","","bluetooth")
    "wifi"->IslandState.Alert("Wi-Fi connected","","","wifi")
+   "clear"->IslandState.Idle
    "ring"->IslandState.Alert("Ring","","","ring")
    "vibrate"->IslandState.Alert("Vibrate","","","vibrate")
    else->return}
+  if(i.getStringExtra("demo")=="clear"){
+   IslandStore.demoMirror.value=false;clearDemo();return}
+  if(i.hasExtra("landscapeAtCamera"))
+   Prefs(this).landscapeAtCamera=
+    i.getBooleanExtra("landscapeAtCamera",true)
   IslandStore.demoMirror.value=true
   IslandService.start(this)
   clearDemo() // each demo starts compact, nothing left over
