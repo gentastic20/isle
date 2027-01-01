@@ -206,6 +206,7 @@ class MainActivity:ComponentActivity(){
    "ring"->IslandState.Alert("Ring","","","ring")
    "vibrate"->IslandState.Alert("Vibrate","","","vibrate")
    else->return}
+  IslandStore.demoMirror.value=true
   IslandService.start(this)
   clearDemo() // each demo starts compact, nothing left over
   // Expanded/minimal are set directly, not by screenshot gestures:
