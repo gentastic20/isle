@@ -148,10 +148,10 @@ object IslandGeom{
  // to the shell top rendered under the clock/icons and across
  // the lens during stack grow (#13). Renderer pads by this
  // same inset (MorphLayer), keeping the two in agreement.
- const val STACK_TOP_INSET_DP=40f
+ const val STACK_TOP_INSET_DP=16f
  fun stackHeightDp(count:Int):Float{
   val shown=count.coerceIn(1,4)
-  return STACK_TOP_INSET_DP+shown*76f+(shown-1)*8f+24f+
+  return STACK_TOP_INSET_DP+shown*64f+(shown-1)*8f+24f+
    if(count>4)30f else 0f}}
 object CutoutProbe{
  fun probe(ctx:Context,cutout:DisplayCutout?=null):CutoutInfo{
