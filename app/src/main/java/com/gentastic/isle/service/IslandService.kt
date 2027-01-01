@@ -668,9 +668,9 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     // Rotation watchdog: onConfigurationChanged is not
     // guaranteed for a service overlay; without this the
     // landscape island stayed at portrait metrics/anchor.
-    val rot=try{val b=getSystemService(WindowManager::class.java)
-      .maximumWindowMetrics.bounds
-     if(b.width()>b.height())2 else 1}catch(e:Exception){1}
+    @Suppress("DEPRECATION") val rot=try{
+      getSystemService(WindowManager::class.java)
+       .defaultDisplay.rotation}catch(e:Exception){0}
     if(rot!=lastRotation){lastRotation=rot
      updateCutout();configTick++
      if(attached)rebuildHosting()}
@@ -1100,9 +1100,10 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     val displayWidthPxNow=try{
      val pt=android.graphics.Point()
      @Suppress("DEPRECATION") display?.getRealSize(pt)
-     if(pt.x>0)try{val b=getSystemService(WindowManager::class.java)
-      .maximumWindowMetrics.bounds
-     if(b.width()>b.height())maxOf(pt.x,pt.y)
+     if(pt.x>0)try{@Suppress("DEPRECATION")
+      val r=getSystemService(WindowManager::class.java)
+       .defaultDisplay.rotation
+     if(r==1||r==3)maxOf(pt.x,pt.y)
      else minOf(pt.x,pt.y)}catch(e:Exception){pt.x} else getSystemService(WindowManager::class.java)
       .maximumWindowMetrics.bounds.width()
     }catch(e:Exception){getSystemService(WindowManager::class.java)
