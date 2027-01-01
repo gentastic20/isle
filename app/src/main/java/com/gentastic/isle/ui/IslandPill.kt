@@ -3070,8 +3070,7 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
     style=Stroke(2.5.dp.toPx(),cap=StrokeCap.Round))}
   Box(Modifier.align(Alignment.BottomCenter)
    .padding(bottom=10.dp)){
-   TorchGlyph(on,Modifier.size(64.dp),glyphLit)}
- }
+   TorchGlyph(on,Modifier.size(64.dp),glyphLit)}}
 /**
  * Animated preview built from the real shell, not a mockup:
  * the same [IslandPill] cycles through live scenes, so the
