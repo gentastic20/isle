@@ -94,10 +94,16 @@ fun Modifier.pressClickable(
     val interaction = remember {
         androidx.compose.foundation.interaction.MutableInteractionSource()
     }
+    // Disabled: NO clickable at all. Compose clickable with
+    // enabled=false still consumes down/up, which ate taps on
+    // whatever sits underneath (the invisible bubble hit box
+    // over the shell's right strip killed right-side taps).
+    if (!enabled) return this.pressPhysics(
+        interaction, scaleTo, blurMaxDp, null)
     return this
         .pressPhysics(interaction, scaleTo, blurMaxDp,
-            if (enabled) IsleHaptics.Kind.SELECT else null)
+            IsleHaptics.Kind.SELECT)
         .clickable(
             interactionSource = interaction, indication = null,
-            enabled = enabled, onClick = onClick)
+            enabled = true, onClick = onClick)
 }
