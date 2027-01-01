@@ -672,7 +672,10 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
   lifecycleRegistry.currentState=Lifecycle.State.STARTED}
  override fun onConfigurationChanged(c:android.content.res.Configuration){
   super.onConfigurationChanged(c);updateCutout();configTick++
-}
+  // Rotation: attached overlay keeps portrait metrics/anchor
+  // until rebuilt; landscape modes rendered at portrait spot.
+  if(attached)rebuildHosting()
+ }
  /** Refresh cutout geometry. A probe that finds nothing (service
   * context insets can lag a rotation) must not overwrite a good
   * path-derived centre with the status-bar fallback, or the
