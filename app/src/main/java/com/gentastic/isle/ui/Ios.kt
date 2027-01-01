@@ -723,7 +723,8 @@ fun IosRow(
         spring(dampingRatio = 0.92f, stiffness = 460f), label = "rowHighlight")
     Row(
         Modifier.fillMaxWidth().background(highlight)
-            .blur(if (pressed && onClick != null) 1.2.dp else 0.dp)
+            .pressPhysics(interaction, scaleTo = 0.985f, blurMaxDp = 1.6f,
+                haptic = if (onClick != null) IsleHaptics.Kind.SELECT else null)
             .then(if (onClick != null) Modifier.clickable(
                 interactionSource = interaction,
                 indication = null, onClick = {
@@ -772,7 +773,8 @@ fun IosSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
     val track by animateColorAsState(if (checked) Ios.Green else Ios.SwitchOff,
         spring(dampingRatio = 0.88f, stiffness = 340f), label = "switchTrack")
     Box(
-        Modifier.graphicsLayer { scaleX = swell.value; scaleY = swell.value }
+        Modifier.pressPhysics(interaction, scaleTo = 0.94f, blurMaxDp = 2f,
+                haptic = null)
             .size(51.dp, 31.dp).clip(CircleShape)
             .background(track)
             .border(0.5.dp, Color.White.copy(alpha = 0.08f), CircleShape)
@@ -848,11 +850,14 @@ fun IosSegmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit) 
         )
         Row(Modifier.fillMaxWidth()) {
             options.forEachIndexed { i, label ->
+                val segInteraction = remember { MutableInteractionSource() }
                 Box(
                     Modifier.weight(1f).height(28.dp)
+                        .pressPhysics(segInteraction, scaleTo = 0.92f,
+                            blurMaxDp = 2f, haptic = null)
                         .clip(CircleShape)
                         .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
+                            interactionSource = segInteraction,
                             indication = null) {
                             if (i != sel) IsleHaptics.play(ctx,
                                 IsleHaptics.Kind.SELECT)
@@ -907,6 +912,8 @@ private fun FlatIosButton(
     val baseBg = if (inGroup) Ios.ButtonBgInGroup else Ios.ButtonBg
     Box(
         Modifier.fillMaxWidth().height(height)
+            .pressPhysics(interaction, scaleTo = 0.97f, blurMaxDp = 2.2f,
+                haptic = if (enabled) IsleHaptics.Kind.SELECT else null)
             .graphicsLayer {
                 val sc = 1f - press.value * 0.025f
                 scaleX = sc; scaleY = sc
@@ -1054,6 +1061,8 @@ fun IosSlider(
         Box(
             Modifier.align(Alignment.CenterStart)
                 .offset { IntOffset((fraction * usablePx).roundToInt(), 0) }
+                .pressPhysicsValue(dragging, scaleTo = 1.06f,
+                    blurMaxDp = 1.8f, haptic = null)
                 .graphicsLayer { scaleX = swell.value; scaleY = swell.value }
                 .size(thumbW, 24.dp)
                 .shadow(3.dp, CircleShape, clip = false,
@@ -1130,11 +1139,14 @@ fun IosSearchField(
         }
         if (value.isNotEmpty()) {
             Spacer(Modifier.width(8.dp))
+            val clearInteraction = remember { MutableInteractionSource() }
             Box(
-                Modifier.size(20.dp).clip(CircleShape)
+                Modifier.size(20.dp)
+                    .pressPhysics(clearInteraction, scaleTo = 0.88f)
+                    .clip(CircleShape)
                     .background(Ios.Tertiary)
                     .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
+                        interactionSource = clearInteraction,
                         indication = null) { onValueChange("") },
                 contentAlignment = Alignment.Center,
             ) {
