@@ -783,6 +783,9 @@ class MainActivity:ComponentActivity(){
    IosDivider()
    IosToggleRow(IosIconKind.Music,Ios.Pink,"Media",null,prefs.media){prefs.media=it}
    IosDivider()
+   IosToggleRow(IosIconKind.Music,Ios.Pink,"Lyrics",
+    "Synced line in the expanded player, from LRCLIB",prefs.lyrics){prefs.lyrics=it}
+   IosDivider()
    IosToggleRow(IosIconKind.Bell,Ios.Red,"Notification Peeks",null,prefs.peeks){prefs.peeks=it}
    IosDivider()
    IosRow(IosIconKind.Flashlight,Ios.Yellow,"Flashlight",
