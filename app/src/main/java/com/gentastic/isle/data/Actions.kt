@@ -147,19 +147,51 @@ object DeviceActions {
      * the alarms screen when no timers handler is present. Used
      * for a compact timer tap when the timer carries neither an
      * open intent nor a launchable package. */
-    fun openClock(ctx: Context): Boolean {
+    fun openClock(ctx: Context): Boolean = openClockTab(ctx, false)
+
+    /** Opens the clock app on the timer or stopwatch tab.
+     * AlarmClock has a timers screen but no stopwatch screen,
+     * so the stopwatch route tries the known clock packages'
+     * stopwatch activities first, then a tab extra on the
+     * package launch intent, then the timers screen. Every
+     * candidate is resolve-checked before launch so a missing
+     * activity never throws into the island tap handler. */
+    fun openClockTab(ctx: Context, stopwatch: Boolean): Boolean {
+        fun launch(intent: Intent): Boolean {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (intent.resolveActivity(ctx.packageManager) == null)
+                return false
+            return try { ctx.startActivity(intent); true }
+            catch (e: Exception) { false }
+        }
+        if (stopwatch) {
+            val pkgs = listOf(
+                "com.sec.android.app.clockpackage",
+                "com.google.android.deskclock",
+                "com.android.deskclock")
+            val activities = listOf(
+                ".stopwatch.StopwatchActivity",
+                ".StopwatchActivity",
+                ".stopwatch.activity.StopwatchActivity",
+                ".deskclock.StopwatchActivity")
+            for (pkg in pkgs) for (act in activities) {
+                if (launch(Intent().setClassName(pkg, pkg + act)))
+                    return true
+            }
+            for (pkg in pkgs) {
+                val base = ctx.packageManager
+                    .getLaunchIntentForPackage(pkg) ?: continue
+                base.putExtra("tab", 2)
+                base.putExtra("selected_tab", 2)
+                base.putExtra("clock_tab", "stopwatch")
+                if (launch(base)) return true
+            }
+        }
         for (action in listOf(
             AlarmClock.ACTION_SHOW_TIMERS,
             AlarmClock.ACTION_SHOW_ALARMS,
         )) {
-            try {
-                ctx.startActivity(
-                    Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                )
-                return true
-            } catch (e: Exception) {
-                // No handler for this screen; try the next one.
-            }
+            if (launch(Intent(action))) return true
         }
         return false
     }
