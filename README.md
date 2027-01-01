@@ -147,7 +147,9 @@ The flashlight card's interaction model (relative drag with an axis
 dead-zone, gauge arc that grows with power) was studied from
 [Arusaky/Dynamic-Island-](https://github.com/Arusaky/Dynamic-Island-).
 That project is all-rights-reserved; no code or assets were copied —
-Isle's implementation is its own.
+Isle's implementation is its own. The same applies to the synced
+lyrics line (LRCLIB), compact system-update pills, and the
+calibration highlight studied from that project.
 
 ## Licence
 
