@@ -67,7 +67,7 @@ internal object MorphMotion {
      * their midpoint. */
     fun window(presence: Float): Pair<Float, Float> {
         val w = presence.coerceIn(0f, 1f)
-        val a = 0.12f - 0.06f * w
+        val a = 0.20f - 0.06f * w
         return a to (1f - a)
     }
 
@@ -83,7 +83,7 @@ internal object MorphMotion {
      * peaks near the midpoint, then resolves to zero (no offscreen
      * pass survives a settled morph). Content-only; the shell stays
      * flat black alpha 1 every frame. */
-    fun layer(r0: Float, presence: Float, maxBlurDp: Float = 6f): Layer {
+    fun layer(r0: Float, presence: Float, maxBlurDp: Float = 4f): Layer {
         val w = presence.coerceIn(0f, 1f)
         val r = r0.coerceIn(0f, 1f)
         val (a, b) = window(w)
@@ -93,10 +93,11 @@ internal object MorphMotion {
         val scale = 1f - depth * (1f - ease)
         val baseBlur = maxBlurDp * Math.pow(
             (1f - alpha).toDouble(), 0.85).toFloat()
-        val dip = 1.5f * w * sin(PI.toFloat() * r)
-        // Cap 4dp (was 6): at 6 the expand mid-morph read as a
-        // horizontal smear ghost wider than the content (#9).
-        val blur = (baseBlur + dip).coerceIn(0f, 4f)
+        val dip = 1.0f * w * sin(PI.toFloat() * r)
+        // Cap 2.6dp: at 4-6dp the expand mid-morph read as a
+        // horizontal smear ghost wider than the content and
+        // recording/stack grows looked like empty ovals (#9/#4).
+        val blur = (baseBlur + dip).coerceIn(0f, 2.6f)
         val translationY = (1f - ease) * 3.5f * (1f - w)
         return Layer(alpha, scale, blur, translationY)
     }
@@ -119,7 +120,7 @@ internal object MorphMotion {
         return Layer(
             alpha = (start.alpha * (1f - t)).coerceIn(0f, 1f),
             scale = start.scale - 0.03f * t,
-            blurDp = (start.blurDp + 1.5f * t).coerceIn(0f, 4f),
+            blurDp = (start.blurDp + 1.0f * t).coerceIn(0f, 2.6f),
             translationYDp = start.translationYDp - 3f * t,
         )
     }
