@@ -1084,8 +1084,16 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     // layer; it is never detached for the shade.
     @Suppress("UNUSED_EXPRESSION") configTick
     val densityNow=resources.displayMetrics.density
-    val displayWidthPxNow=getSystemService(WindowManager::class.java)
-     .maximumWindowMetrics.bounds.width()
+    // Real display size: maximumWindowMetrics in a service
+    // context kept portrait bounds after rotation, pinning
+    // the landscape island at the portrait centre (left-cut).
+    val displayWidthPxNow=try{
+     val pt=android.graphics.Point()
+     @Suppress("DEPRECATION") display?.getRealSize(pt)
+     if(pt.x>0)pt.x else getSystemService(WindowManager::class.java)
+      .maximumWindowMetrics.bounds.width()
+    }catch(e:Exception){getSystemService(WindowManager::class.java)
+      .maximumWindowMetrics.bounds.width()}
     val screenWDp=displayWidthPxNow/densityNow
     val maxW=IslandGeom.expandedWidthDp(screenWDp)*Prefs(this@IslandService).expandedScale
     val s by IslandStore.state.collectAsState()
