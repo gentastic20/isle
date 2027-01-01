@@ -465,6 +465,10 @@ object IslandStore{
   * in-app preview mirrors the live state (incl. idle/minimal)
   * instead of cycling unrelated demo scenes over the shot. */
  val demoMirror=MutableStateFlow(false)
+ /** Calibration screen open: shell paints red with a white
+  * rim so placement against the camera is unmistakable
+  * (behaviour studied from Arusaky/Dynamic-Island-). */
+ val calibrating=MutableStateFlow(false)
  @Volatile var accessibilityConnected=false
  private var lastAccessibilityMs=0L
  private var pendingFg:String?=null
