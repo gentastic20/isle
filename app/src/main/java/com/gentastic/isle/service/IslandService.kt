@@ -878,11 +878,11 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
    is IslandState.Idle->Pair(idleW,idleH)
    is IslandState.Media->when{
     expanded->Pair(maxW,196f)
-    minimal->Pair(idleW,idleH)
+    minimal->Pair(maxOf(idleW,86f),compactH)
     else->Pair(compactW,compactH)}
    is IslandState.Timer->when{
     expanded->Pair(maxW,88f)
-    minimal->Pair(idleW,idleH)
+    minimal->Pair(maxOf(idleW,86f),compactH)
     else->Pair(compactW,compactH)}
    is IslandState.Live->when{
     // Maps compact is arrow-only and narrower; expanded is a
@@ -931,7 +931,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
      Pair(minOf(maxW*0.44f,156f),168f)
     s.kind.equals("flashlight",true)||
      s.label.contains("flashlight",true)->
-     Pair(maxOf(idleW+76f,138f),compactH)
+     Pair(maxOf(idleW+64f,124f),compactH)
     else->Pair(maxW,84f)}
    is IslandState.Recording->if(expanded)Pair(maxW,84f)
     else Pair(compactW,compactH)
