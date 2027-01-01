@@ -392,7 +392,8 @@ private val LocalVoiceWavePhase=compositionLocalOf<androidx.compose.runtime.Stat
   (s as? IslandState.Live)?.let{it.paused||it.progress>=100}==true
  val mediaLive=(displayed as? IslandState.Media)?.playing==true||
   (secondary as? IslandState.Media)?.playing==true
- val voiceLive=displayed is IslandState.Recording||secondary is IslandState.Recording
+ val voiceLive=displayed is IslandState.Recording||secondary is IslandState.Recording||
+  (displayed as? IslandState.Call)?.incoming==false
  LaunchedEffect(mediaLive){if(mediaLive)while(true){
   mediaWaveAnim.animateTo(6.2832f,tween(1350,easing=CubicBezierEasing(0.37f,0f,0.63f,1f)))
   mediaWaveAnim.animateTo(0f,tween(1350,easing=CubicBezierEasing(0.37f,0f,0.63f,1f)))}}
@@ -451,7 +452,7 @@ private val LocalVoiceWavePhase=compositionLocalOf<androidx.compose.runtime.Stat
   return when(s){
    is IslandState.Idle->Pair(idleW,idleH)
    is IslandState.Media->when{
-    exp->Pair(expandedW,228.dp)
+    exp->Pair(expandedW,if(prefs.lyrics)212.dp else 180.dp)
     // Minimal main shell is a capsule at pill height (Apple:
     // idle-width pill + detached bubble), never the fit-camera
     // idle disc: that read as an empty black circle beside
@@ -481,8 +482,12 @@ private val LocalVoiceWavePhase=compositionLocalOf<androidx.compose.runtime.Stat
     s.progress>=0->Pair(expandedW,124.dp)
     s.text.isBlank()->Pair(expandedW,92.dp)
     else->Pair(expandedW,112.dp)}
-   is IslandState.Call->
-    if(s.incoming||exp)Pair(expandedW,112.dp) else Pair(compactW,pillH)
+   is IslandState.Call->when{
+    s.incoming->Pair(expandedW,112.dp)
+    exp->Pair(expandedW,88.dp)
+    // Ongoing compact carries phone+duration left and the
+    // dotted waveform right: wider than the generic compact.
+    else->Pair(maxOf(compactW,184.dp),pillH)}
    is IslandState.Hello->Pair(minOf(288.dp,expandedW),96.dp)
    is IslandState.Ringing->Pair(expandedW,112.dp)
    is IslandState.Peek->Pair(expandedW,when{
@@ -574,6 +579,16 @@ private val LocalVoiceWavePhase=compositionLocalOf<androidx.compose.runtime.Stat
  val holeGuardDp=(maxOf(holeWDp,holeHDp)*calibScaleX).coerceIn(16f,30f)+12f
  val ctx0=LocalContext.current
  fun openApp(){val d=displayed
+  // Timer/stopwatch tap opens that Clock tab directly: the
+  // notification content intent and package launch both land
+  // on the alarms tab on Samsung, which read as "tap does
+  // nothing" (Gen S24).
+  if(d is IslandState.Timer){
+   DeviceActions.openClockTab(ctx0,false)
+   IslandStore.expanded.value=false;return}
+  if(d is IslandState.Live&&d.subText.equals("Stopwatch",true)){
+   DeviceActions.openClockTab(ctx0,true)
+   IslandStore.expanded.value=false;return}
   val intent=when(d){is IslandState.Peek->d.openIntent
    is IslandState.Live->d.openIntent;is IslandState.Timer->d.openIntent
    is IslandState.Ringing->d.openIntent;else->null}
@@ -1009,7 +1024,9 @@ private val LocalVoiceWavePhase=compositionLocalOf<androidx.compose.runtime.Stat
     val sc=0.72f+0.28f*pres
     // Droplet stretch: while the bubble splits/merges the
     // shell elongates a touch toward it, then relaxes.
-    scaleX=sc*(1f+0.028f*kotlin.math.sin(locationAnim.value*3.14159f));scaleY=sc*(1f-0.012f*kotlin.math.sin(locationAnim.value*3.14159f))
+    val stretch=kotlin.math.sin(locationAnim.value*3.14159f)+
+     kotlin.math.sin(bubbleFrac.value.coerceIn(0f,1f)*3.14159f)
+    scaleX=sc*(1f+0.028f*stretch);scaleY=sc*(1f-0.012f*stretch)
     transformOrigin=TransformOrigin(0.5f,0.5f)
     renderEffect=null}
    .padding(24.dp)){
@@ -1062,8 +1079,7 @@ private val LocalVoiceWavePhase=compositionLocalOf<androidx.compose.runtime.Stat
    // sized from the actual indicator diameter so the disc never
    // overlaps the trailing slot. Retained for outgoing layers so
    // their slots don't jump when the indicator disappears.
-   val trailingInset=if(privacyActive&&bubbleState!=null&&!big)
-    indicatorDiameterDp+6f else 0f
+   val trailingInset=if(privacyActive&&!big)14f else 0f
    // Third layer for A->B->C interruptions: A melts out from its
    // exact last alpha/blur while B resolves out and C resolves in.
    if(underPresent[0]>0.01f)underPrevious?.let{(old,oldExpanded,oldMinimal)->
@@ -1472,6 +1488,7 @@ private fun presenceAlpha(dip:Float)=
    state.label.contains("flashlight",true))
  val singleRowExp=expanded&&(state is IslandState.Timer||
   state is IslandState.Recording||
+  (state is IslandState.Call&&!state.incoming)||
   (state is IslandState.Live&&!isNavLive(state)))
  val padH=when{minimal->0.dp;stack->14.dp;flashExp->10.dp;
   bigLayer->18.dp;else->14.dp}
@@ -1634,8 +1651,9 @@ private fun presenceAlpha(dip:Float)=
      Spacer(Modifier.width(8.dp))}
     Box(Modifier.size(10.dp).clip(CircleShape)
      .background(if(off)Color(0xFFFF453A) else Color(0xFF30D158)))}}
-  is IslandState.Call->if(s.incoming||expanded){
-   // Apple expanded call: contact left, decline/answer circles right.
+  is IslandState.Call->when{
+   s.incoming->{
+   // Incoming: contact left, decline/answer circles right.
    Column(Modifier.fillMaxWidth()){
     Spacer(Modifier.height(10.dp))
     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
@@ -1652,15 +1670,38 @@ private fun presenceAlpha(dip:Float)=
      Column(Modifier.weight(1f)){
       Text(s.name.ifBlank{"Call"},color=Color.White,fontSize=if(s.name.length>18)14.sp else 17.sp,
        fontWeight=FontWeight.SemiBold,maxLines=1,softWrap=false,overflow=TextOverflow.Ellipsis)
-      if(s.incoming)Text("mobile",color=Color.White.copy(alpha=0.6f),fontSize=13.sp)
-      else if(s.startedAtMs>0)ElapsedText(s.startedAtMs)}
+      Text("mobile",color=Color.White.copy(alpha=0.6f),fontSize=13.sp)}
      CallButton(IosIconKind.Phone,Color(0xFFFF453A),interactive,rotation=135f){
        try{s.decline?.send()}catch(e:Exception){}};Spacer(Modifier.width(14.dp))
-     if(s.incoming)CallButton(IosIconKind.Phone,Color(0xFF30D158),interactive){
+     CallButton(IosIconKind.Phone,Color(0xFF30D158),interactive){
        try{s.answer?.send()}catch(e:Exception){}}}}}
-   else HoleSlots(holeGuardDp,
-    {IosGlyph(IosIconKind.Phone,Color(0xFF30D158),Modifier.size((16f*scaleF).dp))},
-    {if(s.startedAtMs>0)ElapsedText(s.startedAtMs)})
+   expanded->{
+   // Ongoing expanded (Apple ref): name left, white speaker
+   // circle + red X right, single row.
+   Row(Modifier.fillMaxWidth().fillMaxHeight(),
+    verticalAlignment=Alignment.CenterVertically){
+    Column(Modifier.weight(1f)){
+     Text(s.name.ifBlank{"Call"},color=Color.White,fontSize=19.sp,
+      fontWeight=FontWeight.SemiBold,maxLines=1,softWrap=false,
+      overflow=TextOverflow.Ellipsis)
+     if(s.startedAtMs>0)ElapsedText(s.startedAtMs,13.sp)}
+    CircleControl(IosIconKind.Waveform,Color.White,Color.Black,
+     interactive,52.dp){
+     val pi=s.speakerAction
+     if(pi!=null)try{pi.send()}catch(e:Exception){}
+     else try{s.openIntent?.send()}catch(e:Exception){}}
+    Spacer(Modifier.width(12.dp))
+    CircleControl(IosIconKind.Close,Color(0xFFFF453A),Color.White,
+     interactive,52.dp){
+     try{s.decline?.send()}catch(e:Exception){}}}}
+   else->HoleSlots(holeGuardDp,
+    {Row(verticalAlignment=Alignment.CenterVertically){
+      IosGlyph(IosIconKind.Phone,Color(0xFF30D158),
+       Modifier.size((16f*scaleF).dp))
+      Spacer(Modifier.width(6.dp))
+      if(s.startedAtMs>0)ElapsedText(s.startedAtMs,
+       (14f*scaleF).sp)}},
+    {CallWave()})}
   is IslandState.Hello->Box(Modifier.fillMaxSize(),
    contentAlignment=Alignment.Center){
    Text("hello",color=Color.White,fontFamily=IsleScript,
@@ -1756,6 +1797,23 @@ private fun presenceAlpha(dip:Float)=
      fontWeight=FontWeight.SemiBold,style=Tabular)
     else->ElapsedClock(s.startedAtMs,
      if(s.voice)red else Color.White,(14f*scaleF).sp)}})}
+/** Ongoing-call dotted waveform (Apple compact ref): five
+ * columns of green dots, heights breathing on the voice phase
+ * clock, read in the draw phase only. */
+@Composable private fun CallWave(){
+ val phaseState=LocalVoiceWavePhase.current
+ Canvas(Modifier.width(34.dp).height(16.dp)){
+  val cols=5;val rows=5
+  val dx=size.width/cols;val dy=size.height/rows
+  val r=minOf(dx,dy)*0.30f
+  for(i in 0 until cols){
+   val amp=0.35f+0.65f*abs(sin(phaseState.value+i*0.9f))
+   val lit=(rows*amp).toInt().coerceIn(1,rows)
+   for(j in 0 until rows){
+    val on=j>=(rows-lit)/2&&j<(rows+lit)/2
+    drawCircle(if(on)Color(0xFF30D158)
+     else Color(0xFF30D158).copy(alpha=0.25f),r,
+     Offset(dx*(i+0.5f),dy*(j+0.5f)))}}}}
 /** Six-bar voice waveform, centre-weighted, one phase clock
  * read in the draw phase. Bars are rounded caps, red. */
 @Composable private fun VoiceWave(modifier:Modifier,trail:Boolean=false){
@@ -2018,7 +2076,7 @@ private fun presenceAlpha(dip:Float)=
    val offsetAnim=remember{Animatable(0f)}
    val cardScope=rememberCoroutineScope()
    var armed by remember{mutableStateOf(false)}
-   Box(Modifier.fillMaxWidth().height(76.dp)){
+   Box(Modifier.fillMaxWidth().height(64.dp)){
     // End zone revealed behind the sliding card.
     Box(Modifier.fillMaxSize().graphicsLayer{alpha=if(offsetAnim.value<-1f)1f else 0f}.clip(RoundedCornerShape(24.dp)).background(Color(0xFFFF453A)),
      contentAlignment=Alignment.CenterEnd){
@@ -2241,8 +2299,8 @@ private fun navInfo(s:IslandState.Live):NavInfo{
 @Composable private fun LiveCompact(s:IslandState.Live,holeGuardDp:Float,minimalPresent:Boolean=false,scaleF:Float=1f){
  if(!isNavLive(s)){
   val isStopwatch=s.subText.equals("Stopwatch",true)&&s.startedAtMs>0L
-  HoleSlots(holeGuardDp,{if(isStopwatch)StopwatchGlyph((24f*scaleF).dp) else AppIcon(s.pkg,(24f*scaleF).dp)},
-   {if(isStopwatch)ElapsedText(s.startedAtMs,13.sp)
+  HoleSlots(holeGuardDp,{if(isStopwatch)StopwatchGlyph((24f*scaleF).dp,s.startedAtMs,s.paused) else AppIcon(s.pkg,(24f*scaleF).dp)},
+   {if(isStopwatch)ElapsedText(s.startedAtMs,13.sp,Color(0xFFFF9F0A))
     else Text(if(s.progress in 1..100)"${s.progress}%"
      else s.text.ifBlank{s.title},
      color=Color(0xFF30D158),fontSize=(15f*scaleF).sp,style=Tabular,
@@ -2266,23 +2324,49 @@ private fun navInfo(s:IslandState.Live):NavInfo{
 @Composable private fun LiveExpanded(s:IslandState.Live,holeGuardDp:Float){
  if(!isNavLive(s)){
   val isSw=s.subText.equals("Stopwatch",true)&&s.startedAtMs>0
+  if(isSw){
+   // Apple stopwatch expanded: orange pause/reset (running)
+   // or play/X (paused) circles left, orange MM:SS.cc right.
+   // Controls fire the real Clock notification actions; a
+   // missing action opens the Clock stopwatch tab instead of
+   // faking it.
+   val ctx=LocalContext.current
+   fun act(vararg words:String)=s.actions.firstOrNull{a->
+    words.any{a.first.contains(it,true)}}?.second
+   fun fire(pi:android.app.PendingIntent?){
+    if(pi!=null)try{pi.send()}catch(e:Exception){}
+    else DeviceActions.openClockTab(ctx,true)}
+   Row(Modifier.fillMaxWidth().fillMaxHeight(),
+    verticalAlignment=Alignment.CenterVertically){
+    CircleControl(
+     if(s.paused)IosIconKind.Play else IosIconKind.Pause,
+     Color(0xFF3A2A12),Color(0xFFFF9F0A),true,52.dp){
+     fire(if(s.paused)act("resume","start")
+      else act("pause","stop"))}
+    Spacer(Modifier.width(12.dp))
+    CircleControl(
+     if(s.paused)IosIconKind.Close else IosIconKind.Refresh,
+     Color.White.copy(alpha=0.16f),Color.White,true,52.dp){
+     fire(if(s.paused)act("reset","cancel","stop","dismiss")
+      else act("reset","lap"))}
+    Spacer(Modifier.weight(1f))
+    StopwatchElapsed(s.startedAtMs,s.paused)}
+   return}
   Row(Modifier.fillMaxWidth().fillMaxHeight(),verticalAlignment=Alignment.CenterVertically){
   Column(Modifier.weight(1f)){
-   if(!isSw)HoleSlots(holeGuardDp,{AppIcon(s.pkg)},
+   HoleSlots(holeGuardDp,{AppIcon(s.pkg)},
     {if(s.progress>=0)Text("${s.progress}%",
       color=Color(0xFF30D158),fontSize=15.sp,
       fontWeight=FontWeight.SemiBold,style=Tabular)})
-   if(!isSw)Spacer(Modifier.height(8.dp))
+   Spacer(Modifier.height(8.dp))
    Text(s.title,color=Color.White,fontSize=16.sp,
     fontWeight=FontWeight.SemiBold,maxLines=1,
     overflow=TextOverflow.Ellipsis)
-   if(isSw)ElapsedText(s.startedAtMs,30.sp)
-   else if(s.text.isNotBlank())Text(s.text,
+   if(s.text.isNotBlank())Text(s.text,
     color=Color.White.copy(alpha=0.6f),fontSize=13.sp,maxLines=2,
     overflow=TextOverflow.Ellipsis)
    if(s.progress>=0){Spacer(Modifier.height(10.dp))
-    ProgressBar(s.progress)}}
-  if(isSw){Spacer(Modifier.width(14.dp));StopwatchGlyph(36.dp)}}
+    ProgressBar(s.progress)}}}
   return}
  val nav=navInfo(s)
  val ctx=LocalContext.current
@@ -2328,7 +2412,7 @@ private fun navInfo(s:IslandState.Live):NavInfo{
  is IslandState.Live->if(isNavLive(s))
   NavArrow(navDirection(s.headingText.ifBlank{s.title}),
    Color(0xFF30D158),Modifier.size(diameter*0.5f))
-  else if(s.subText.equals("Stopwatch",true))StopwatchGlyph(diameter*0.72f) else AppIcon(s.pkg,diameter*0.78f)
+  else if(s.subText.equals("Stopwatch",true))StopwatchGlyph(diameter*0.72f,s.startedAtMs,s.paused) else AppIcon(s.pkg,diameter*0.78f)
  else->Text("\u2022",color=Color.White,fontSize=14.sp)}}
 @Composable private fun CallButton(kind:IosIconKind,bg:Color,interactive:Boolean,rotation:Float=0f,onClick:()->Unit){
  val hapCtx=LocalContext.current
@@ -2337,14 +2421,50 @@ private fun navInfo(s:IslandState.Live):NavInfo{
    scaleTo=0.90f){hap(IsleHaptics.Kind.TAP);onClick()}
   .clip(CircleShape).background(bg),
   contentAlignment=Alignment.Center){IosGlyph(kind,Color.White,Modifier.size(24.dp).graphicsLayer{rotationZ=rotation})}}
-@Composable private fun StopwatchGlyph(size:Dp=24.dp){Canvas(Modifier.size(size)){val w=this.size.width;val h=this.size.height;val c=Color(0xFFFF9F0A);drawLine(c,Offset(w*0.38f,h*0.08f),Offset(w*0.62f,h*0.08f),w*0.09f,StrokeCap.Round);drawLine(c,Offset(w*0.5f,h*0.08f),Offset(w*0.5f,h*0.22f),w*0.09f,StrokeCap.Round);drawCircle(c,w*0.34f,Offset(w*0.5f,h*0.58f),style=Stroke(w*0.09f));drawLine(c,Offset(w*0.5f,h*0.58f),Offset(w*0.5f,h*0.36f),w*0.08f,StrokeCap.Round);drawCircle(c,w*0.05f,Offset(w*0.5f,h*0.58f))}}
-@Composable private fun ElapsedText(startMs:Long,size:TextUnit=15.sp){
+/** Stopwatch glyph with a live hand: one revolution per
+ * minute of elapsed, like the reference minimal icon. The
+ * hand angle is read inside the draw lambda from a frame
+ * clock that runs only while running and composed; paused
+ * freezes the hand and costs zero redraws. */
+@Composable private fun StopwatchGlyph(size:Dp=24.dp,
+ startedAtMs:Long=0L,paused:Boolean=false){
+ var nowMs by remember{mutableLongStateOf(System.currentTimeMillis())}
+ LaunchedEffect(startedAtMs,paused){
+  if(startedAtMs>0&&!paused)while(true){
+   withFrameMillis{nowMs=System.currentTimeMillis()}}}
+ Canvas(Modifier.size(size)){val w=this.size.width;val h=this.size.height
+  val c=Color(0xFFFF9F0A)
+  drawLine(c,Offset(w*0.38f,h*0.08f),Offset(w*0.62f,h*0.08f),w*0.09f,StrokeCap.Round)
+  drawLine(c,Offset(w*0.5f,h*0.08f),Offset(w*0.5f,h*0.22f),w*0.09f,StrokeCap.Round)
+  drawCircle(c,w*0.34f,Offset(w*0.5f,h*0.58f),style=Stroke(w*0.09f))
+  val elapsed=if(startedAtMs>0)(nowMs-startedAtMs).coerceAtLeast(0) else 0L
+  val ang=(-90f+360f*((elapsed%60_000L)/60_000f))*0.017453292f
+  val cx=w*0.5f;val cy=h*0.58f;val r=w*0.26f
+  drawLine(c,Offset(cx,cy),
+   Offset(cx+cos(ang)*r,cy+sin(ang)*r),w*0.08f,StrokeCap.Round)
+  drawCircle(c,w*0.05f,Offset(cx,cy))}}
+/** Stopwatch expanded elapsed with centiseconds, orange,
+ * frame-updated only while expanded and running. */
+@Composable private fun StopwatchElapsed(startedAtMs:Long,
+ paused:Boolean){
+ var nowMs by remember{mutableLongStateOf(System.currentTimeMillis())}
+ LaunchedEffect(startedAtMs,paused){
+  if(!paused)while(true){
+   withFrameMillis{nowMs=System.currentTimeMillis()}}}
+ val elapsed=(nowMs-startedAtMs).coerceAtLeast(0)
+ val mm=elapsed/60_000;val ss=(elapsed/1000)%60
+ val cc=(elapsed/10)%100
+ Text(String.format("%02d:%02d.%02d",mm,ss,cc),
+  color=Color(0xFFFF9F0A),fontSize=34.sp,
+  fontWeight=FontWeight.SemiBold,style=Tabular,
+  maxLines=1,softWrap=false)}
+@Composable private fun ElapsedText(startMs:Long,size:TextUnit=15.sp,color:Color=Color(0xFF30D158)){
  var now by remember{mutableLongStateOf(System.currentTimeMillis())}
  LaunchedEffect(startMs){while(true){
   delay(1000L-(System.currentTimeMillis()%1000L)+1L)
   now=System.currentTimeMillis()}}
  val sec=((now-startMs)/1000).coerceAtLeast(0)
- Text(String.format("%d:%02d",sec/60,sec%60),color=Color(0xFF30D158),
+ Text(String.format("%d:%02d",sec/60,sec%60),color=color,
   fontSize=size,fontWeight=FontWeight.SemiBold,style=Tabular,maxLines=1,softWrap=false)}
 /** Apple expanded Now Playing (371x196): 56dp artwork with
  * title/artist beside it and the waveform trailing, scrubber with
@@ -2388,20 +2508,47 @@ private fun navInfo(s:IslandState.Live):NavInfo{
    if(lyricLines.isEmpty()&&Prefs(lyricCtx).lyrics)
     lyricLines=withContext(Dispatchers.IO){
      Lyrics.fetch(s.title,s.artist,s.durationMs)}}
-  val lyricLine=Lyrics.lineAt(lyricLines,pos)
+  val lyricsOn=Prefs(lyricCtx).lyrics
+  val lyricLine=if(lyricsOn)Lyrics.lineAt(lyricLines,pos) else ""
+  if(lyricsOn){
+  // BitChord/Apple line change: outgoing line blurs, lifts and
+  // shrinks away while the incoming rises from below through
+  // blur into focus -- one spring drives both, complementary
+  // alpha, no hard cut and no layout shift (fixed 26dp slot).
+  var shownLyric by remember(s.title,s.artist){mutableStateOf("")}
+  var outgoingLyric by remember(s.title,s.artist){mutableStateOf("")}
+  val lyricP=remember{Animatable(1f)}
+  LaunchedEffect(lyricLine){
+   if(lyricLine!=shownLyric){
+    outgoingLyric=shownLyric;shownLyric=lyricLine
+    lyricP.snapTo(0f)
+    lyricP.animateTo(1f,spring(dampingRatio=0.86f,stiffness=260f))
+    outgoingLyric=""}}
   Box(Modifier.fillMaxWidth().height(26.dp),
    contentAlignment=Alignment.CenterStart){
-   if(lyricLine.isNotBlank()){
-    val entry=remember(lyricLine){Animatable(6f)}
-    LaunchedEffect(lyricLine){entry.animateTo(0f,
-     spring(dampingRatio=0.88f,stiffness=300f))}
-    Text(lyricLine,color=Color.White.copy(alpha=0.92f),
-     fontSize=16.sp,fontWeight=FontWeight.SemiBold,maxLines=1,
+   if(outgoingLyric.isNotBlank()){
+    val outBlur=remember{MorphBlurCache()}
+    Text(outgoingLyric,color=Color.White,fontSize=16.sp,
+     fontWeight=FontWeight.SemiBold,maxLines=1,
      overflow=TextOverflow.Ellipsis,
      modifier=Modifier.graphicsLayer{
-      alpha=1f-(entry.value/6f).coerceIn(0f,1f)*0.6f}
-      .blur(entry.value.dp))}}
-  Spacer(Modifier.height(6.dp))
+      val v=lyricP.value.coerceIn(0f,1f)
+      alpha=(1f-v)*0.92f;translationY=-9.dp.toPx()*v
+      val sc=1f-0.045f*v;scaleX=sc;scaleY=sc
+      transformOrigin=TransformOrigin(0f,0.5f)
+      setBlur(outBlur,7f*v*v)})}
+   if(shownLyric.isNotBlank()){
+    val inBlur=remember{MorphBlurCache()}
+    Text(shownLyric,color=Color.White,fontSize=16.sp,
+     fontWeight=FontWeight.SemiBold,maxLines=1,
+     overflow=TextOverflow.Ellipsis,
+     modifier=Modifier.graphicsLayer{
+      val v=lyricP.value.coerceIn(0f,1f)
+      alpha=v*0.92f;translationY=11.dp.toPx()*(1f-v)
+      val sc=0.955f+0.045f*v;scaleX=sc;scaleY=sc
+      transformOrigin=TransformOrigin(0f,0.5f)
+      setBlur(inBlur,7f*(1f-v)*(1f-v))})}}
+  Spacer(Modifier.height(6.dp))}
   var barW by remember{mutableFloatStateOf(1f)}
   Box(Modifier.fillMaxWidth().height(16.dp)
    .onSizeChanged{barW=it.width.toFloat().coerceAtLeast(1f)}
