@@ -76,7 +76,7 @@ private val LocalVoiceWavePhase=compositionLocalOf<androidx.compose.runtime.Stat
 @Composable fun IslandPill(state:IslandState,idleMode:String="camera",holeWDp:Float=18f,
  holeHDp:Float=18f,calibScaleX:Float=1f,calibScaleY:Float=1f,maxWDp:Float=0f,calibShape:String="circle",
  anchorDp:Float=0f,centerYDp:Float=18f,screenWDp:Float=0f,
- preview:Boolean=false,previewExpanded:Boolean=false,
+ preview:Boolean=false,previewExpanded:Boolean=false,previewMinimal:Boolean=false,
  previewTorchOn:Boolean?=null,
  // Shell centre relative to root centre (asymmetric window:
  // extras room only on the right, so the shell sits left of
@@ -150,7 +150,7 @@ private val LocalVoiceWavePhase=compositionLocalOf<androidx.compose.runtime.Stat
  // live store flags must not expand, split or stack it, and
  // nothing in preview writes back to the store.
  val expanded=if(preview)previewExpanded else expandedRaw
- val minimal=if(preview||landscapeFixed)false else minimalRaw
+ val minimal=if(landscapeFixed)false else if(preview)previewMinimal else minimalRaw
  val secondary=if(preview||landscapeFixed)null else secondaryRaw
  val stackShown=if(preview)false else stackShownRaw
  val allActivities=if(preview)emptyList() else allActivitiesRaw
@@ -446,14 +446,18 @@ private val LocalVoiceWavePhase=compositionLocalOf<androidx.compose.runtime.Stat
    is IslandState.Idle->Pair(idleW,idleH)
    is IslandState.Media->when{
     exp->Pair(expandedW,196.dp)
-    min->Pair(idleW,idleH)
+    // Minimal main shell is a capsule at pill height (Apple:
+    // idle-width pill + detached bubble), never the fit-camera
+    // idle disc: that read as an empty black circle beside
+    // the bubble (#10). Sync IslandService.presetDp.
+    min->Pair(maxOf(idleW,86.dp),pillH)
     else->Pair(compactW,pillH)}
    is IslandState.Timer->when{
     // 88 = 12+12 MorphLayer pad + 64 content (label + 36sp
     // digits); 92 with top-anchored content left a black
     // empty bottom third (FRAME-BUGS #12).
     exp->Pair(expandedW,88.dp)
-    min->Pair(idleW,idleH)
+    min->Pair(maxOf(idleW,86.dp),pillH)
     else->Pair(compactW,pillH)}
    is IslandState.Live->when{
     // Maps compact is direction-arrow only: a narrower pill
@@ -498,7 +502,7 @@ private val LocalVoiceWavePhase=compositionLocalOf<androidx.compose.runtime.Stat
     isFlash(s)&&exp->Pair(
      minOf(expandedW.value*0.44f,156f).dp,168.dp)
     // Flashlight compact: torch glyph only beside the lens.
-    isFlash(s)->Pair(maxOf(idleW+76.dp,138.dp),pillH)
+    isFlash(s)->Pair(maxOf(idleW+64.dp,124.dp),pillH)
     else->Pair(expandedW,84.dp)}
    // 84 = 12+12 pad + 60 row (52-54dp stop control);
     // 92 top-anchored read as a huge empty shell (#4/#12).
@@ -1309,12 +1313,14 @@ private class CoordsHolder{var c:LayoutCoordinates?=null}
  val artBlur=remember{MorphBlurCache()}
  val waveBlur=remember{MorphBlurCache()}
  fun setGlideBlur(cache:MorphBlurCache,p:Float,stepPx:Float):BlurEffect?{
-  val blur=(MorphMotion.layer(p,presence.value).blurDp*0.85f)
-   .coerceIn(0f,6f)
+  val blur=(MorphMotion.layer(p,presence.value).blurDp*0.7f)
+   .coerceIn(0f,2.2f)
   val step=(blur/0.25f).toInt()
   return if(step<=0){cache.step=-1;cache.effect=null;null}
    else{if(cache.step!=step){val r=step*stepPx
-     cache.step=step;cache.effect=BlurEffect(r,r,TileMode.Decal)}
+     // Anisotropic: isotropic blur streaked the waveform bars
+     // sideways into one horizontal smear mid-expand (#9).
+     cache.step=step;cache.effect=BlurEffect(r*0.5f,r,TileMode.Decal)}
     cache.effect}}
  val stepPx=with(androidx.compose.ui.platform.LocalDensity.current){
   0.25f.dp.toPx()}
@@ -1327,11 +1333,17 @@ private class CoordsHolder{var c:LayoutCoordinates?=null}
     val t=if(fromExpanded)1f-e else e
     val placeable=measurable.measure(Constraints.fixed(
      56.dp.roundToPx(),56.dp.roundToPx()))
+    // Scale origin is the layer corner, so the placed offset is
+    // multiplied by the scale too: placing at (13,6) with scale
+    // 25/56 landed the art at (5.8,2.7), flush to the shell top
+    // (Gen S24 + emulator). Divide the offset by the scale so
+    // the VISUAL position is the slot position at every t.
+    val sc=lerp(compactArt/MediaSlots.EXPANDED_ART_SIZE,1f,t)
     layout(placeable.width,placeable.height){
-     placeable.place(lerp(MediaSlots.COMPACT_ART_X,
-      MediaSlots.EXPANDED_ART_X,t).dp.roundToPx(),
-      lerp(compactArtY,
-       MediaSlots.EXPANDED_ART_Y,t).dp.roundToPx())}}
+     placeable.place((lerp(MediaSlots.COMPACT_ART_X,
+      MediaSlots.EXPANDED_ART_X,t)/sc).dp.roundToPx(),
+      (lerp(compactArtY,
+       MediaSlots.EXPANDED_ART_Y,t)/sc).dp.roundToPx())}}
    .graphicsLayer{val p=morph.value.coerceIn(0f,1f)
     val e=p*p*(3f-2f*p);val t=if(fromExpanded)1f-e else e
     val sc=lerp(compactArt/
@@ -2514,8 +2526,10 @@ private fun fmtRem(rem:Long):String=
   // from the mirrored progress instead of snapping the old
   // digit back to fully opaque for one frame.
   p.snapTo(if(p.value>=0.99f)0f else (1f-p.value).coerceIn(0f,0.6f))
-  val m=MorphMotion.spring(MorphMotion.Phase.SMALL)
-  p.animateTo(1f,spring(dampingRatio=m.damping,stiffness=m.stiffness))
+  // Dedicated fast spring (~160ms): the shared SMALL spring
+  // took ~400ms, so a seconds digit was two overlapping
+  // glyphs for nearly half of every second (digit ghost).
+  p.animateTo(1f,spring(dampingRatio=0.9f,stiffness=1100f))
   outgoing=null}}
  val cellH=(size.value*1.34f).dp
  Box(Modifier.width((size.value*0.72f).dp).height(cellH)
@@ -2524,15 +2538,18 @@ private fun fmtRem(rem:Long):String=
    fontWeight=FontWeight.SemiBold,style=Tabular,lineHeight=size,
    maxLines=1,softWrap=false,modifier=Modifier.graphicsLayer{
     val v=p.value.coerceIn(0f,1f);val e=v*v*(3f-2f*v)
-    alpha=(1f-e)*0.25f;translationY=e*size.value*0.30f.dp.toPx()
+    // Outgoing fully gone by the midpoint: any later and the
+    // pair reads as one smeared double digit.
+    alpha=(0.35f*(1f-e*2f)).coerceAtLeast(0f)
+    translationY=e*size.value*0.55f.dp.toPx()
     val sc=1f-0.12f*e;scaleX=sc;scaleY=sc
     setBlur(outBlur,0f)})}
   Text(shown.toString(),color=color,fontSize=size,
    fontWeight=FontWeight.SemiBold,style=Tabular,lineHeight=size,
    maxLines=1,softWrap=false,modifier=Modifier.graphicsLayer{
     val v=p.value.coerceIn(0f,1f);val e=v*v*(3f-2f*v)
-    alpha=maxOf(0.78f,e)
-    translationY=-(1f-e)*size.value*0.30f.dp.toPx()
+    alpha=0.25f+0.75f*e
+    translationY=-(1f-e)*size.value*0.55f.dp.toPx()
     val sc=0.88f+0.12f*e;scaleX=sc;scaleY=sc
     setBlur(inBlur,0f)})}}
 /** Shared timer-ring total. The state carries no total, so the
@@ -2837,14 +2854,17 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
  val color=Color.White.copy(alpha=0.92f+0.08f*f)
  Canvas(modifier){
   val w=size.width;val h=size.height
+  // Glyph fills its box: the old drawing occupied only the
+  // middle third (x .34-.66, y .24-.90), so a 24dp compact
+  // glyph rendered as an ~8dp speck in a wide pill (#5).
   val head=Path().apply{
-   moveTo(w*0.34f,h*0.24f);lineTo(w*0.66f,h*0.24f)
-   quadraticBezierTo(w*0.64f,h*0.30f,w*0.58f,h*0.44f)
-   lineTo(w*0.42f,h*0.44f)
-   quadraticBezierTo(w*0.36f,h*0.30f,w*0.34f,h*0.24f);close()}
+   moveTo(w*0.26f,h*0.06f);lineTo(w*0.74f,h*0.06f)
+   quadraticBezierTo(w*0.71f,h*0.16f,w*0.61f,h*0.38f)
+   lineTo(w*0.39f,h*0.38f)
+   quadraticBezierTo(w*0.29f,h*0.16f,w*0.26f,h*0.06f);close()}
   drawPath(head,color)
-  drawRoundRect(color,Offset(w*0.43f,h*0.44f),Size(w*0.14f,h*0.46f),CornerRadius(w*0.07f,w*0.07f))
-  drawCircle(Color.Black.copy(alpha=0.35f),w*0.04f,Offset(w*0.5f,h*0.64f))
+  drawRoundRect(color,Offset(w*0.40f,h*0.38f),Size(w*0.20f,h*0.56f),CornerRadius(w*0.10f,w*0.10f))
+  drawCircle(Color.Black.copy(alpha=0.35f),w*0.05f,Offset(w*0.5f,h*0.62f))
  }}
 /** Flashlight presentation. Compact: glyph and label either
  * side of the lens with the live brightness percent trailing
@@ -2925,7 +2945,7 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
   // Compact: torch glyph only in the leading slot at near-idle
   // width, white while off, warming/full while on.
   HoleSlots(holeGuardDp,
-   {TorchGlyph(on,Modifier.size(24.dp).graphicsLayer{
+   {TorchGlyph(on,Modifier.size(30.dp).graphicsLayer{
      val sc=0.92f+0.08f*litState.value;scaleX=sc;scaleY=sc},
      glyphLit)},
    {})
@@ -3017,7 +3037,9 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
  // demo cycle only runs while the real island is idle.
  val liveState by IslandStore.state.collectAsState()
  val liveExpanded by IslandStore.expanded.collectAsState()
- val liveActive=liveState !is IslandState.Idle
+ val liveMinimal by IslandStore.minimal.collectAsState()
+ val demoMirror by IslandStore.demoMirror.collectAsState()
+ val liveActive=liveState !is IslandState.Idle||demoMirror
  var step by remember{mutableIntStateOf(0)}
  var chargePct by remember{mutableIntStateOf(78)}
  val timerEnd=remember{
@@ -3085,4 +3107,5 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
    maxWDp=(stageW-32f).coerceIn(260f,408f),
    calibShape=calibShape,screenWDp=stageW,
    preview=true,previewExpanded=scene.second,
+   previewMinimal=liveActive&&liveMinimal,
    previewTorchOn=scene.third)}}}
