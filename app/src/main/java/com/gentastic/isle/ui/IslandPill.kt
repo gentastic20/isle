@@ -452,7 +452,7 @@ private val LocalVoiceWavePhase=compositionLocalOf<androidx.compose.runtime.Stat
   return when(s){
    is IslandState.Idle->Pair(idleW,idleH)
    is IslandState.Media->when{
-    exp->Pair(expandedW,if(prefs.lyrics)212.dp else 180.dp)
+    exp->Pair(expandedW,if(prefs.lyrics)232.dp else 180.dp)
     // Minimal main shell is a capsule at pill height (Apple:
     // idle-width pill + detached bubble), never the fit-camera
     // idle disc: that read as an empty black circle beside
@@ -1884,32 +1884,41 @@ private fun presenceAlpha(dip:Float)=
  * gaps on the right when open. */
 @Composable private fun LockedContent(s:IslandState.Locked,
  holeGuardDp:Float,scaleF:Float=1f){
+ // Apple lock: filled padlock at the LEFT of the pill, camera
+ // centred, right side empty. Unlock: shackle springs up and
+ // swings open around its left leg with a blur resolve;
+ // lock reverses it. One spring, no hard swap.
  val openF by animateFloatAsState(if(s.open)1f else 0f,
-  spring(dampingRatio=0.88f,stiffness=260f),label="lockOpen")
- // Apple: padlock sits at the LEFT of the pill, camera
- // centred, right side empty -- never centred on the lens.
- Box(Modifier.fillMaxWidth().padding(start=4.dp),
+  spring(dampingRatio=0.82f,stiffness=300f),label="lockOpen")
+ val lockBlur=remember{MorphBlurCache()}
+ Box(Modifier.fillMaxWidth().padding(start=6.dp),
   contentAlignment=Alignment.CenterStart){
-  Canvas(Modifier.width((15f*scaleF).dp)
-     .height((17f*scaleF).dp)){
+  Canvas(Modifier.width((17f*scaleF).dp)
+     .height((20f*scaleF).dp)
+     .graphicsLayer{
+      setBlur(lockBlur,
+       3f*kotlin.math.sin(openF.coerceIn(0f,1f)*3.14159f))}){
     val w=size.width;val h=size.height
-    val stroke=w*0.10f
-    // Shackle: arc over the body; open lifts it and the
-    // right leg stops short of the body, leaving the gap.
-    val lift=openF*h*0.14f
-    val shackleTop=h*0.06f-lift
-    val shackleH=h*0.52f
-    drawArc(Color.White,180f,180f,false,
-     Offset(w*0.24f,shackleTop),Size(w*0.52f,shackleH),
-     style=Stroke(stroke,cap=StrokeCap.Round))
-    drawLine(Color.White,Offset(w*0.24f,shackleTop+shackleH/2f),
-     Offset(w*0.24f,h*0.52f),stroke,StrokeCap.Round)
-    val rightBottom=h*0.52f-openF*h*0.20f
-    drawLine(Color.White,Offset(w*0.76f,shackleTop+shackleH/2f),
-     Offset(w*0.76f,rightBottom),stroke,StrokeCap.Round)
-    // Body: rounded rect, wider than tall, solid white.
-    drawRoundRect(Color.White,Offset(w*0.08f,h*0.48f),
-     Size(w*0.84f,h*0.46f),CornerRadius(w*0.16f,w*0.16f))}}}
+    val stroke=w*0.15f
+    val lift=openF*h*0.10f
+    val swing=openF*20f
+    // Shackle swings around the left leg pivot.
+    withTransform({
+     rotate(-swing,Offset(w*0.26f,h*0.54f))
+     translate(0f,-lift)}){
+     drawArc(Color.White,180f,180f,false,
+      Offset(w*0.26f,h*0.05f),Size(w*0.48f,h*0.50f),
+      style=Stroke(stroke,cap=StrokeCap.Round))
+     drawLine(Color.White,Offset(w*0.26f,h*0.30f),
+      Offset(w*0.26f,h*0.56f),stroke,StrokeCap.Round)
+     drawLine(Color.White,Offset(w*0.74f,h*0.30f),
+      Offset(w*0.74f,h*0.56f),stroke,StrokeCap.Round)}
+    // Body: filled rounded rect, keyhole punched in black.
+    drawRoundRect(Color.White,Offset(w*0.06f,h*0.50f),
+     Size(w*0.88f,h*0.44f),CornerRadius(w*0.18f,w*0.18f))
+    drawCircle(Color.Black,w*0.085f,Offset(w*0.5f,h*0.68f))
+    drawLine(Color.Black,Offset(w*0.5f,h*0.68f),
+     Offset(w*0.5f,h*0.82f),w*0.09f,StrokeCap.Round)}}}
 /** Timer picker: orange ruler, fixed centre marker, edge
  * fade, start capsule. Scrubbing is 1:1 with the finger on
  * a continuous value (no step jumps, no absurd durations:
@@ -2511,6 +2520,7 @@ private fun navInfo(s:IslandState.Live):NavInfo{
   val lyricsOn=Prefs(lyricCtx).lyrics
   val lyricLine=if(lyricsOn)Lyrics.lineAt(lyricLines,pos) else ""
   if(lyricsOn){
+  Spacer(Modifier.height(10.dp))
   // BitChord/Apple line change: outgoing line blurs, lifts and
   // shrinks away while the incoming rises from below through
   // blur into focus -- one spring drives both, complementary
@@ -2524,11 +2534,11 @@ private fun navInfo(s:IslandState.Live):NavInfo{
     lyricP.snapTo(0f)
     lyricP.animateTo(1f,spring(dampingRatio=0.86f,stiffness=260f))
     outgoingLyric=""}}
-  Box(Modifier.fillMaxWidth().height(26.dp),
+  Box(Modifier.fillMaxWidth().height(30.dp),
    contentAlignment=Alignment.CenterStart){
    if(outgoingLyric.isNotBlank()){
     val outBlur=remember{MorphBlurCache()}
-    Text(outgoingLyric,color=Color.White,fontSize=16.sp,
+    Text(outgoingLyric,color=Color.White.copy(alpha=0.94f),fontSize=15.5.sp,
      fontWeight=FontWeight.SemiBold,maxLines=1,
      overflow=TextOverflow.Ellipsis,
      modifier=Modifier.graphicsLayer{
@@ -2539,7 +2549,7 @@ private fun navInfo(s:IslandState.Live):NavInfo{
       setBlur(outBlur,7f*v*v)})}
    if(shownLyric.isNotBlank()){
     val inBlur=remember{MorphBlurCache()}
-    Text(shownLyric,color=Color.White,fontSize=16.sp,
+    Text(shownLyric,color=Color.White.copy(alpha=0.94f),fontSize=15.5.sp,
      fontWeight=FontWeight.SemiBold,maxLines=1,
      overflow=TextOverflow.Ellipsis,
      modifier=Modifier.graphicsLayer{
@@ -2548,7 +2558,7 @@ private fun navInfo(s:IslandState.Live):NavInfo{
       val sc=0.955f+0.045f*v;scaleX=sc;scaleY=sc
       transformOrigin=TransformOrigin(0f,0.5f)
       setBlur(inBlur,7f*(1f-v)*(1f-v))})}}
-  Spacer(Modifier.height(6.dp))}
+  Spacer(Modifier.height(10.dp))}
   var barW by remember{mutableFloatStateOf(1f)}
   Box(Modifier.fillMaxWidth().height(16.dp)
    .onSizeChanged{barW=it.width.toFloat().coerceAtLeast(1f)}
