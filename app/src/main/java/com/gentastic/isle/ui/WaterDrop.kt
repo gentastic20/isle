@@ -18,7 +18,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import android.graphics.RuntimeShader
+import android.os.Build
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
@@ -175,6 +178,50 @@ internal fun dropletBubbleLeftPx(
  * absent or fully detached, nothing else is read and nothing is
  * drawn — a settled island (bubble or not) never redraws this.
  */
+/**
+ * True SDF metaball neck (AGSL, API 33+): smooth-minimum union
+ * of the shell cap circle and the bubble circle, evaluated per
+ * pixel in one draw pass over the small neck region only.
+ * The smooth-min k grows as the neck stretches, so the waist
+ * strings out thin and pinches exactly like a liquid droplet;
+ * edge softness (uBlur) feathers the contour through the
+ * split/merge so it blur-transitions with the glyph morph
+ * instead of cutting. API 31-32 fall back to the analytic
+ * Canvas bridge below. Nothing is drawn at rest (detached or
+ * absent), so idle cost is zero either way.
+ */
+private const val METABALL_AGSL = """
+uniform float2 uA;
+uniform float2 uB;
+uniform float uRA;
+uniform float uRB;
+uniform float uK;
+uniform float uBlur;
+uniform float uAlpha;
+float sdCircle(float2 p, float2 c, float r) {
+    return length(p - c) - r;
+}
+float smin(float a, float b, float k) {
+    float h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0);
+    return mix(b, a, h) - k * h * (1.0 - h);
+}
+half4 main(float2 fragCoord) {
+    float d = smin(sdCircle(fragCoord, uA, uRA),
+                   sdCircle(fragCoord, uB, uRB), uK);
+    float aa = max(uBlur, 1.0);
+    float alpha = (1.0 - smoothstep(-aa, aa, d)) * uAlpha;
+    return half4(0.0, 0.0, 0.0, alpha);
+}
+"""
+private class MetaballShader {
+    val shader: RuntimeShader? =
+        if (Build.VERSION.SDK_INT >= 33) {
+            try { RuntimeShader(METABALL_AGSL) }
+            catch (e: Exception) { null }
+        } else null
+    val brush: ShaderBrush? = shader?.let { ShaderBrush(it) }
+}
+
 @Composable
 internal fun DropletNeck(
     frac: State<Float>,
@@ -197,6 +244,7 @@ internal fun DropletNeck(
     fixedCentreDp: Float? = null,
 ) {
     val isLeft = dropDir == "left"
+    val metaball = remember { MetaballShader() }
     Canvas(Modifier.fillMaxSize()) {
         val f = frac.value
         if (f <= 0.015f || f >= DROPLET_DETACH) return@Canvas
@@ -215,25 +263,55 @@ internal fun DropletNeck(
         // height (capped, so a shell expanding into a card still
         // reads as an edge the bubble merges into, not a balloon).
         val rA = min(shellHeight.value.toPx(), pillHPx * 1.6f) / 2f
-        val aCx = useShell - rA
+        val aCx = if (isLeft) useShell + rA else useShell - rA
         // Bubble left cap circle, from the same left-edge/scale
         // math the bubble layout and layer use.
         val scaleY = dropletScaleY(f)
-        val visualLeft = dropletBubbleLeftPx(useShell, bubbleWPx, gapDp.dp.toPx(), f) +
+        val visualLeft = if (isLeft) {
+            val endLeft = useShell - gapDp.dp.toPx() - bubbleWPx
+            val startLeft = useShell - bubbleWPx * 0.28f
+            startLeft + (endLeft - startLeft) * dropletTravel(f) +
+                bubbleWPx * (1f - dropletScaleX(f)) / 2f
+        } else dropletBubbleLeftPx(useShell, bubbleWPx, gapDp.dp.toPx(), f) +
             bubbleWPx * (1f - dropletScaleX(f)) / 2f
         val rB = min(bubbleWPx, pillHPx) / 2f * scaleY
-        val bCx = visualLeft + rB
+        val bCx = visualLeft + bubbleWPx / 2f
         // Neck half-height: full cap when merged, pinching to a
         // point at detach. The exponent keeps it fleshy early and
         // lets it string out thin just before the snap.
         val pinch = (1f - fc / DROPLET_DETACH).coerceIn(0f, 1f)
         val neckHalf = rA * 0.94f * Math.pow(pinch.toDouble(), 0.65).toFloat()
         if (neckHalf < 0.5f) return@Canvas
+        // AGSL SDF metaball: one pass over the neck region.
+        // k (smooth-min blend) scales with cap distance so the
+        // waist thins as it stretches; blur feathers the edge
+        // mid-split and resolves crisp at both ends.
+        val mb = metaball.shader
+        val mbBrush = metaball.brush
+        if (mb != null && mbBrush != null) {
+            val dist = kotlin.math.abs(bCx - aCx)
+            mb.setFloatUniform("uA", aCx, cy)
+            mb.setFloatUniform("uB", bCx, cy)
+            mb.setFloatUniform("uRA", rA)
+            mb.setFloatUniform("uRB", rB)
+            mb.setFloatUniform("uK",
+                (dist * 0.55f).coerceIn(6f * density, rA * 1.15f))
+            val blurPx = (1f + 5f * sin(PI.toFloat() * fc)) * density
+            mb.setFloatUniform("uBlur", blurPx)
+            mb.setFloatUniform("uAlpha", pAlpha)
+            val left = min(aCx - rA, bCx - rB) - 8f * density
+            val right = max(aCx + rA, bCx + rB) + 8f * density
+            drawRect(mbBrush, Offset(left, cy - rA - 8f * density),
+                androidx.compose.ui.geometry.Size(
+                    right - left, (rA + 8f * density) * 2f))
+            return@Canvas
+        }
         val halfB = min(neckHalf, rB * 0.98f)
         // Where the neck leaves each circle (right side of the
         // shell cap, left side of the bubble cap).
-        val xA = aCx + sqrt(max(0f, rA * rA - neckHalf * neckHalf))
-        val xB = bCx - sqrt(max(0f, rB * rB - halfB * halfB))
+        val dirSign = if (isLeft) -1f else 1f
+        val xA = aCx + dirSign * sqrt(max(0f, rA * rA - neckHalf * neckHalf))
+        val xB = bCx - dirSign * sqrt(max(0f, rB * rB - halfB * halfB))
         val midX = (xA + xB) / 2f
         // Concave pinch: control points pulled toward the centre
         // line, so the bridge waist is thinner than its roots —
