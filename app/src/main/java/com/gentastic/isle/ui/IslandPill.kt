@@ -39,6 +39,11 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -500,7 +505,7 @@ private val LocalVoiceWavePhase=compositionLocalOf<androidx.compose.runtime.Stat
     // grey card around a tiny detached arc (#11). Keep in
     // sync with IslandService.presetDp.
     isFlash(s)&&exp->Pair(
-     minOf(expandedW.value*0.44f,156f).dp,168.dp)
+     minOf(expandedW.value*0.48f,164f).dp,204.dp)
     // Flashlight compact: torch glyph only beside the lens.
     isFlash(s)->Pair(maxOf(idleW+64.dp,124.dp),pillH)
     else->Pair(expandedW,84.dp)}
@@ -1447,8 +1452,13 @@ private fun presenceAlpha(dip:Float)=
  // big cards: roomier, content starts below the top slot row.
  val bigLayer=expanded||state is IslandState.Peek||
   state is IslandState.Hello||
+  // Flashlight COMPACT is a pill, not a card: counting it as
+  // big gave it 16+16dp vertical padding inside a 36.7dp
+  // shell, squashing the glyph to a ~5dp speck (#5).
   (state is IslandState.Alert&&state.label !in
-   listOf("Charging","Silent","Vibrate","Ring","Do Not Disturb"))||
+   listOf("Charging","Silent","Vibrate","Ring","Do Not Disturb")&&
+   !state.kind.equals("flashlight",true)&&
+   !state.label.contains("flashlight",true))||
   (state as? IslandState.Call)?.incoming==true||(state is IslandState.Call&&expanded)
  // Single-row expanded cards (timer/recording/stopwatch and
  // generic Live) are sized as content + 24 in sizeFor, and
@@ -2934,6 +2944,10 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
   val target=hardwareLevel(v)
   if(target!=appliedLevel||(target>0&&!onNow)||
    (target==0&&onNow)){
+   // One tick per hardware level crossed, like a detented
+   // dial; endpoint tick above stays the stronger stop.
+   if(appliedLevel>0&&target>0&&target!=appliedLevel)
+    hap(IsleHaptics.Kind.SLIDER)
    appliedLevel=target
    DeviceActions.torchLevel(ctx,target)}}
  val percent=if(on)maxOf(1,(brightness*100).roundToInt())
@@ -2950,70 +2964,114 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
      glyphLit)},
    {})
   return}
- // Expanded: beam cone fans up from the torch glyph. Vertical
- // drag = brightness (1:1). Horizontal drag = beam width (1:1
- // visual, Apple-like). Arc is centred on the glyph head,
- // scales with beam width and fills with brightness.
+ // Expanded torch card, behaviour modelled on the reference
+ // interaction (studied from Arusaky/Dynamic-Island-, whose
+ // licence is all-rights-reserved: no code or assets copied,
+ // this is an independent implementation of the interaction):
+ // RELATIVE drag deltas with an axis dead-zone, so a vertical
+ // brightness swipe never widens the beam and a horizontal
+ // beam swipe never steps the LED level. Full power in ~0.55
+ // card heights, full spread in ~0.62 card widths. Display
+ // spread/power spring to the target, so the gauge and bloom
+ // settle instead of tracking the finger rigidly; no clock
+ // runs while steady. Tap toggles.
  var boxH by remember{mutableFloatStateOf(1f)}
  var boxW by remember{mutableFloatStateOf(1f)}
  var beamWidth by remember{mutableFloatStateOf(0.62f)}
- val beamWidthNow by rememberUpdatedState(beamWidth)
+ val beamAnim=animateFloatAsState(beamWidth,
+  spring(dampingRatio=0.88f,stiffness=520f),label="beamWidth")
+ val powerAnim=animateFloatAsState(
+  if(on)brightness else 0f,
+  spring(dampingRatio=0.88f,stiffness=520f),label="beamPower")
+ fun toggleTorch(){
+  hap(if(on)IsleHaptics.Kind.TOGGLE_OFF
+   else IsleHaptics.Kind.TOGGLE_ON)
+  if(on){appliedLevel=0;DeviceActions.torch(ctx)}
+  else applyBrightness(lastOnBrightness)}
  Box(Modifier.fillMaxSize()
   .onSizeChanged{boxW=it.width.toFloat().coerceAtLeast(1f)
    boxH=it.height.toFloat().coerceAtLeast(1f)}
+  .semantics{
+   contentDescription="Flashlight"
+   if(maxLevel>1){
+    progressBarRangeInfo=ProgressBarRangeInfo(
+     hardwareLevel(brightness).toFloat(),
+     1f..maxLevel.toFloat(),maxLevel-2)
+    setProgress{v->
+     applyBrightness((v/maxLevel).coerceIn(0f,1f));true}}}
   .pointerInput(interactive){if(interactive)
-   detectTapGestures{off:Offset->
-    applyBrightness(1f-off.y/boxH)}}
+   detectTapGestures{toggleTorch()}}
   .pointerInput(interactive){if(interactive)
    detectDragGestures(
-    onDragStart={off->dragging=true
-     applyBrightness(1f-off.y/boxH)
-     beamWidth=(off.x/boxW).coerceIn(0.18f,1f)},
+    onDragStart={dragging=true},
     onDrag={change,drag->
      change.consume()
-     applyBrightness(1f-change.position.y/boxH)
-     val next=(beamWidthNow+drag.x/boxW).coerceIn(0.18f,1f)
-     if((next==0.18f||next==1f)&&beamWidth!=next)
-      hap(IsleHaptics.Kind.SLIDER_END)
-     beamWidth=next},
+     val dx=drag.x/boxW;val dy=drag.y/boxH
+     // Axis dead-zone: the minor axis must exceed ~1/3 of
+     // the major axis before it counts at all.
+     val useX=if(abs(dx)<abs(dy)*0.32f)0f else dx
+     val useY=if(abs(dy)<abs(dx)*0.32f)0f else dy
+     if(useX!=0f){
+      val next=(beamWidth+useX/0.62f).coerceIn(0f,1f)
+      if((next==0f||next==1f)&&beamWidth!=next)
+       hap(IsleHaptics.Kind.SLIDER_END)
+      beamWidth=next}
+     if(useY!=0f)applyBrightness(
+      (brightness-useY/0.55f).coerceIn(0f,1f))},
     onDragEnd={dragging=false},
     onDragCancel={dragging=false})},
   contentAlignment=Alignment.Center){
   Canvas(Modifier.fillMaxSize()){
    val w=size.width;val h=size.height;val cx=w/2f
-   // Arc is centred ON the glyph head (64dp glyph, 10dp
-   // bottom pad: head top ~h-59dp) and sized from the card
-   // width + beam width, with beam lines joining head to
-   // arc ends. The old fixed r=0.24w arc at 0.62h floated
-   // tiny and detached above a grey glyph (#11).
-   val arcCy=h-58.dp.toPx()
-   val arcR=w*(0.30f+0.12f*beamWidth)
-   val sweep=100f+60f*beamWidth;val start=270f-sweep/2f
-   if(on&&brightness>0.01f){
-    val glowC=Offset(cx,arcCy-arcR*0.45f);val glowR=arcR*1.15f
-    drawCircle(brush=androidx.compose.ui.graphics.Brush.radialGradient(listOf(Color.White.copy(alpha=0.38f*brightness),Color.White.copy(alpha=0.12f*brightness),Color.Transparent),center=glowC,radius=glowR),radius=glowR,center=glowC)}
-   // Track always visible (white, not grey, while off);
-   // filled portion = brightness while on.
-   drawArc(Color.White.copy(alpha=if(on)0.28f else 0.38f),
-    start,sweep,false,Offset(cx-arcR,arcCy-arcR),
-    Size(arcR*2f,arcR*2f),
-    style=Stroke(3.dp.toPx(),cap=StrokeCap.Round))
-   if(on&&brightness>0.01f)drawArc(
-    Color.White.copy(alpha=0.95f),start,sweep*brightness,
-    false,Offset(cx-arcR,arcCy-arcR),Size(arcR*2f,arcR*2f),
-    style=Stroke(3.dp.toPx(),cap=StrokeCap.Round))}
+   val spread=beamAnim.value.coerceIn(0f,1f)
+   val power=powerAnim.value.coerceIn(0f,1f)
+   // Emitter sits low; gauge arc radius grows with power
+   // toward a throw radius that shrinks as the beam widens,
+   // half-angle opens with spread. Dotted remainder shows
+   // the unlit part of the throw.
+   val emitY=h-62.dp.toPx()
+   val throwR=(0.52f-0.10f*spread)*h
+   val litR=14.dp.toPx()+(throwR-14.dp.toPx())*power
+   val halfDeg=6f+38f*spread
+   if(power>0.01f){
+    // Layered bloom: hot core stretching to the arc, wide
+    // soft halo, faint blue/gold rim only at wide spread.
+    fun bloom(color:Color,cy:Float,rx:Float,ry:Float,a:Float){
+     if(a<=0.003f)return
+     val c=Offset(cx,cy)
+     drawCircle(brush=Brush.radialGradient(
+      listOf(color.copy(alpha=a),color.copy(alpha=a*0.45f),
+       Color.Transparent),center=c,radius=maxOf(rx,ry)),
+      radius=maxOf(rx,ry),center=c)}
+    bloom(Color(0xFFA3AFFF),emitY-litR*0.30f,
+     w*(0.30f+0.16f*spread),litR*0.85f,0.16f*power)
+    bloom(Color.White,emitY-litR*0.42f,
+     w*(0.16f+0.20f*spread),litR*0.72f,0.34f*power)
+    if(spread>0.15f){
+     bloom(Color(0xFFBFFFEA),emitY-litR*0.34f,
+      w*0.34f*spread,litR*0.30f,0.10f*spread*power)
+     bloom(Color(0xFFFFBF89),emitY-litR*0.22f,
+      w*0.30f*spread,litR*0.24f,0.08f*spread*power)}
+    bloom(Color.White,emitY-6.dp.toPx(),
+     16.dp.toPx()+8.dp.toPx()*spread,22.dp.toPx(),0.55f*power)}
+   // Dotted unlit remainder + lit gauge arc.
+   val ink=Color.White
+   if(power<0.99f){
+    var deg=-halfDeg
+    while(deg<=halfDeg){
+     val rad=Math.toRadians(deg.toDouble())
+     drawCircle(ink.copy(alpha=0.22f*(1f-power)),1.4.dp.toPx(),
+      Offset(cx+sin(rad).toFloat()*throwR,
+       emitY-cos(rad).toFloat()*throwR))
+     deg+=4.5f}}
+   drawArc(ink.copy(alpha=0.35f+0.55f*power),
+    -90f-halfDeg,2f*halfDeg,false,
+    Offset(cx-litR,emitY-litR),Size(litR*2f,litR*2f),
+    style=Stroke(2.5.dp.toPx(),cap=StrokeCap.Round))}
   Box(Modifier.align(Alignment.BottomCenter)
    .padding(bottom=10.dp)){
    TorchGlyph(on,Modifier.size(64.dp),glyphLit)}
-  // Tap glyph to toggle; drag elsewhere for brightness/width.
-  Box(Modifier.align(Alignment.BottomCenter)
-   .padding(bottom=2.dp).size(72.dp).clip(CircleShape)
-   .clickable(interactionSource=remember{MutableInteractionSource()},
-    indication=null,enabled=interactive){
-    hap(if(on)IsleHaptics.Kind.TOGGLE_OFF
-     else IsleHaptics.Kind.TOGGLE_ON)
-    if(on){appliedLevel=0;DeviceActions.torch(ctx)}
-    else applyBrightness(lastOnBrightness)})}}
+ }
 /**
  * Animated preview built from the real shell, not a mockup:
  * the same [IslandPill] cycles through live scenes, so the
