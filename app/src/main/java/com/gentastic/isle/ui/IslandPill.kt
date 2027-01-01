@@ -2402,7 +2402,7 @@ private fun navInfo(s:IslandState.Live):NavInfo{
 @Composable private fun MinimalGlyph(s:IslandState,diameter:Dp=37.dp){when(s){
  is IslandState.Recording->Box(Modifier.size(13.dp).clip(CircleShape).background(Color(0xFFFF453A)))
  is IslandState.Locked->LockedContent(s,31f)
- is IslandState.Media->TrackArt(s,diameter,circle=true)
+ is IslandState.Media->TrackArt(s,diameter*0.78f)
  // Glyphs sit smaller than the disc that carries them, scaled
  // from the disc diameter so a calibration change cannot push
  // them into the hairline.
