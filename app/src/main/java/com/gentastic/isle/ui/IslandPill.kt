@@ -1023,7 +1023,8 @@ private val LocalVoiceWavePhase=compositionLocalOf<androidx.compose.runtime.Stat
     // the radius spring raced to 18.5dp while height was still
     // ~150dp, squaring the corners mid-morph.
     shape=RoundedCornerShape(minOf(44.dp,hState.value/2));clip=true}
-   .background(Color.Black)
+   .background(if(IslandStore.calibrating.collectAsState().value)
+     Color(0xFF7A0C0C) else Color.Black)
    .drawWithContent{drawContent()
     val swd=maxOf(1f,hairlineDp.dp.toPx())
     val r=minOf(44.dp.toPx(),hState.value.toPx()/2f)
@@ -2417,7 +2418,13 @@ private fun navInfo(s:IslandState.Live):NavInfo{
    contentAlignment=Alignment.CenterStart){
    Box(Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp))
     .background(Color.White.copy(alpha=0.30f)))
-   val frac=if(dur>0)(pos.toFloat()/dur).coerceIn(0f,1f) else 0f
+   // Scrubber fraction springs between position ticks: the
+   // fill glides instead of stepping every 500ms, and no
+   // slot in the card ever reflows (fixed art/title/lyric/
+   // control heights), so the media card never shifts.
+   val fracTarget=if(dur>0)(pos.toFloat()/dur).coerceIn(0f,1f) else 0f
+   val frac by animateFloatAsState(fracTarget,
+    spring(dampingRatio=0.92f,stiffness=120f),label="scrubFrac")
    if(frac>0f)Box(Modifier.fillMaxWidth(frac).height(5.dp)
     .clip(RoundedCornerShape(3.dp)).background(Color.White))}
   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
