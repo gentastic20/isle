@@ -318,12 +318,22 @@ class IsleNotificationListener:NotificationListenerService(){
      ?:Regex("(\\d{1,2}:\\d{2}(?::\\d{2})?)").find(title)?.value.orEmpty()
     val elapsed=Regex("(\\d{1,2}):(\\d{2})(?::(\\d{2}))?").find(t)?.let{m->val a=m.groupValues[1].toLong();val b=m.groupValues[2].toLong();val c=m.groupValues[3].toLongOrNull();(if(c!=null)a*3600+b*60+c else a*60+b)*1000L}?:0L
     val prev=IslandStore.activity("live:${sbn.packageName}") as? IslandState.Live
-    val startMs=prev?.takeIf{it.startedAtMs>0&&it.subText.equals("Stopwatch",true)}?.startedAtMs?:(System.currentTimeMillis()-elapsed)
+    val swPaused0=act(-1,"resume","start")!=null&&act(-1,"pause")==null
+    val startMs=if(swPaused0)System.currentTimeMillis()-elapsed
+     else prev?.takeIf{it.startedAtMs>0&&it.subText.equals("Stopwatch",true)&&!it.paused}?.startedAtMs?:(System.currentTimeMillis()-elapsed)
     sources["live:${sbn.packageName}"]=sbn.key
+    // Paused = a Resume/Start action is offered (running
+    // offers Pause); actions ride along so the expanded
+    // pause/reset/play/X controls fire the real Clock actions.
+    val swPaused=act(-1,"resume","start")!=null&&
+     act(-1,"pause")==null
     IslandStore.setActivity(IslandState.Live(
      title=title.ifBlank{"Stopwatch"},text=t.ifBlank{text.ifBlank{"Running"}},
      pkg=sbn.packageName,progress=-1,openIntent=n.contentIntent,
-     key="live:${sbn.packageName}",subText="Stopwatch",startedAtMs=startMs))
+     paused=swPaused,
+     key="live:${sbn.packageName}",subText="Stopwatch",startedAtMs=startMs,
+     actions=acts.filter{!it.needsInput&&it.label.isNotBlank()}
+      .map{it.label to it.pi}))
    }
    isCall->{
     val incoming=answer!=null
@@ -338,7 +348,9 @@ class IsleNotificationListener:NotificationListenerService(){
     sources["call:${sbn.packageName}"]=sbn.key
     IslandStore.setActivity(IslandState.Call(
      title.ifBlank{appLabel(sbn.packageName).ifBlank{"Call"}},
-     sbn.packageName,incoming,answer,decline,started,avatarPath))}
+     sbn.packageName,incoming,answer,decline,started,avatarPath,
+     openIntent=n.contentIntent,
+     speakerAction=act(-1,"speaker")))}
    isRinging->{
     sources["ringing"]=sbn.key
     // The countdown activity it replaces must not linger under
