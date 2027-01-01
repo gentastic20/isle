@@ -141,6 +141,14 @@ in-app preview above from the emulator, and publishes a signed APK on
 version tags. Release notes list what is new, what was fixed, and
 anything still awaiting device confirmation.
 
+## Acknowledgements
+
+The flashlight card's interaction model (relative drag with an axis
+dead-zone, gauge arc that grows with power) was studied from
+[Arusaky/Dynamic-Island-](https://github.com/Arusaky/Dynamic-Island-).
+That project is all-rights-reserved; no code or assets were copied —
+Isle's implementation is its own.
+
 ## Licence
 
 MIT. See [LICENSE](LICENSE).
