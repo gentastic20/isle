@@ -928,7 +928,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     // around a tall torch card and clips it.
     (s.kind.equals("flashlight",true)||
      s.label.contains("flashlight",true))&&expanded->
-     Pair(minOf(maxW*0.44f,156f),168f)
+     Pair(minOf(maxW*0.48f,164f),204f)
     s.kind.equals("flashlight",true)||
      s.label.contains("flashlight",true)->
      Pair(maxOf(idleW+64f,124f),compactH)
