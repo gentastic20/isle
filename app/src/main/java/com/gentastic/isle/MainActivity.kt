@@ -397,7 +397,9 @@ class MainActivity:ComponentActivity(){
      val blurPx=with(density){8.dp.toPx()};val lensPx=with(density){24.dp.toPx()}
      val blobLensPx=with(density){18.dp.toPx()}
      val blobBlurPx=with(density){2.dp.toPx()}
-     Box(Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
+     Box(Modifier.align(Alignment.BottomCenter)
+      .pressPhysicsValue(pressed,scaleTo=0.985f,blurMaxDp=1.4f,haptic=null)
+      .navigationBarsPadding()
       .padding(horizontal=18.dp,vertical=10.dp).fillMaxWidth().height(62.dp)
       .then(if(liquidGlass&&android.os.Build.VERSION.SDK_INT>=33)
        Modifier.drawBackdrop(backdrop=backdrop,shape={barShape},
@@ -480,7 +482,7 @@ class MainActivity:ComponentActivity(){
           // through barScope (Main dispatcher, same as pointer
           // events). Scrub jobs cancel their predecessor so a
           // fast drag never queues stale positions.
-          pressed=true;scrubJob?.cancel()
+          pressed=true;IsleHaptics.play(this@MainActivity,IsleHaptics.Kind.SELECT);scrubJob?.cancel()
           var dragging=false
           while(true){
            val change=awaitPointerEvent().changes
@@ -529,7 +531,7 @@ class MainActivity:ComponentActivity(){
    val f=withContext(Dispatchers.IO){Updater.download(this@MainActivity,r){}}
    busy=false;if(f!=null)Updater.install(this@MainActivity,f)
    else onFail()}}}
-  Box(Modifier.clickable(enabled=!busy){startUpdate()}){
+  Box(Modifier.pressClickable(enabled=!busy){startUpdate()}){
    IosGroup{
     IosRow(IosIconKind.Download,Ios.Blue,"Update available",
      "Isle ${r.tag} is ready to install")
@@ -994,7 +996,7 @@ class MainActivity:ComponentActivity(){
      Text("↑",color=if(i==0)Ios.Secondary.copy(alpha=0.35f)
       else Ios.Blue,fontSize=19.sp,
       modifier=Modifier.clip(RoundedCornerShape(8.dp))
-       .clickable(enabled=i>0){
+       .pressClickable(enabled=i>0,scaleTo=0.85f){
         IsleHaptics.play(this@MainActivity,IsleHaptics.Kind.SELECT)
         val next=order.toMutableList()
         val t=next[i-1];next[i-1]=next[i];next[i]=t
@@ -1004,7 +1006,7 @@ class MainActivity:ComponentActivity(){
       Ios.Secondary.copy(alpha=0.35f) else Ios.Blue,
       fontSize=19.sp,
       modifier=Modifier.clip(RoundedCornerShape(8.dp))
-       .clickable(enabled=i<order.lastIndex){
+       .pressClickable(enabled=i<order.lastIndex,scaleTo=0.85f){
         IsleHaptics.play(this@MainActivity,IsleHaptics.Kind.SELECT)
         val next=order.toMutableList()
         val t=next[i+1];next[i+1]=next[i];next[i]=t
@@ -1206,9 +1208,9 @@ class MainActivity:ComponentActivity(){
     Text(value,color=Ios.Secondary,fontSize=15.sp)
     Spacer(Modifier.width(8.dp))
     val step=(range.endInclusive-range.start)/200f
-    Box(Modifier.size(32.dp).clip(CircleShape).background(Ios.Group).clickable{onChange((v-step).coerceIn(range.start,range.endInclusive))},contentAlignment=Alignment.Center){Text("-",color=Ios.Label,fontSize=20.sp)}
+    Box(Modifier.size(32.dp).clip(CircleShape).background(Ios.Group).pressClickable(scaleTo=0.88f){onChange((v-step).coerceIn(range.start,range.endInclusive))},contentAlignment=Alignment.Center){Text("-",color=Ios.Label,fontSize=20.sp)}
     Spacer(Modifier.width(6.dp))
-    Box(Modifier.size(32.dp).clip(CircleShape).background(Ios.Group).clickable{onChange((v+step).coerceIn(range.start,range.endInclusive))},contentAlignment=Alignment.Center){Text("+",color=Ios.Label,fontSize=20.sp)}}
+    Box(Modifier.size(32.dp).clip(CircleShape).background(Ios.Group).pressClickable(scaleTo=0.88f){onChange((v+step).coerceIn(range.start,range.endInclusive))},contentAlignment=Alignment.Center){Text("+",color=Ios.Label,fontSize=20.sp)}}
    IosSlider(v,range,onChange)}}
 
  /** Status text that blurs out and blurs back in slowly on
@@ -1358,7 +1360,7 @@ class MainActivity:ComponentActivity(){
     Image(painterResource(R.drawable.upi_qr),
      stringResource(R.string.buy_me_a_chai_qr_description),
      Modifier.size(210.dp).clip(RoundedCornerShape(16.dp)).background(Color.White)
-      .clickable{payUpi()}.padding(10.dp))}
+      .pressClickable{payUpi()}.padding(10.dp))}
    Box(Modifier.padding(horizontal=16.dp).padding(bottom=16.dp)){
     IosButton(stringResource(R.string.buy_me_a_chai_button)){payUpi()}}}
   Text("Made by Gen · gentastic20",color=Ios.Secondary,fontSize=13.sp,
