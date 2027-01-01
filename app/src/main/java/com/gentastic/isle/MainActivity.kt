@@ -1129,7 +1129,7 @@ class MainActivity:ComponentActivity(){
      if(base==null)"${off.toInt()}dp"
      else "${kotlin.math.round(base+off)}dp"+
       if(off==0f)"" else " (${if(off>0f)"+" else ""}${off.toInt()})"
-    var highlight by remember{mutableStateOf(true)}
+    var highlight by remember{mutableStateOf(false)}
     DisposableEffect(highlight,active){
      IslandStore.calibrating.value=highlight&&active
      onDispose{IslandStore.calibrating.value=false}}
