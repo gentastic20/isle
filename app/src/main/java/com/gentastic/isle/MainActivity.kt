@@ -809,6 +809,7 @@ class MainActivity:ComponentActivity(){
      else "Normal Dynamic Island size, flat black, always visible.",
      color=Ios.Secondary,fontSize=13.sp,lineHeight=18.sp)}
 }
+  if(showCalibration)CalibrationCard(prefs)
   if(showCustomisation)CustomisationCard(prefs)
   if(showPermissions)IosGroup(header="Permissions",
    footer=if(allPerms)
@@ -876,7 +877,6 @@ class MainActivity:ComponentActivity(){
       Handler(Looper.getMainLooper()).postDelayed(
        {restartLabel="Restart Island"},2000)}
      catch(e:Exception){restartLabel="Restart Failed"}}}}
-  if(showCalibration)CalibrationCard(prefs)
   if(query.isNotBlank()&&!showIsland&&!showAppearance&&
    !showPermissions&&!showCalibration&&!showCustomisation&&!showPreview)
    IosGroup{
@@ -900,16 +900,7 @@ class MainActivity:ComponentActivity(){
    IosToggleRow(IosIconKind.Drop,Ios.Teal,"Liquid Glass",
     "Refracting tab bar and selection blob",liquidGlass){
     prefs.liquidGlass=it;onGlass(it)}}
-  IosGroup(header="Setup",
-   footer="Restricted settings unlock only after Isle has been opened, closed and opened again. Then App Info \u2192 three dots \u2192 Allow restricted settings."){
-   IosRow(IosIconKind.Shield,Ios.Gray,"Allow Restricted Settings",
-    "Opens App Info for the three-dot menu",chevron=true){
-    try{startActivity(Intent(
-     Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-     Uri.fromParts("package",packageName,null)))}catch(e:Exception){}}}
-  IosGroup(header="About This App"){
-   IosRow(IosIconKind.Info,Ios.Blue,"Version",
-    value=Updater.currentVersion(this@MainActivity))}}
+ }
  // Live preview at the top of the Island page: the real
  // IslandPill (ui/IslandPill.kt IslandPreview) cycling its
  // scenes on a maximised stage -- full page width, no
@@ -1138,6 +1129,20 @@ class MainActivity:ComponentActivity(){
      if(base==null)"${off.toInt()}dp"
      else "${kotlin.math.round(base+off)}dp"+
       if(off==0f)"" else " (${if(off>0f)"+" else ""}${off.toInt()})"
+    var highlight by remember{mutableStateOf(true)}
+    DisposableEffect(highlight){
+     IslandStore.calibrating.value=highlight
+     onDispose{IslandStore.calibrating.value=false}}
+    IosToggleRow(IosIconKind.Camera,Ios.Red,"Highlight Island",
+     "Red shell with a white rim while you place it",highlight){
+     highlight=it}
+    Row(horizontalArrangement=Arrangement.spacedBy(12.dp)){
+     Box(Modifier.weight(1f)){IosSecondaryButton("Centre"){
+      cx=0f;prefs.setCalibX(cx,key)
+      IsleHaptics.play(this@MainActivity,IsleHaptics.Kind.SELECT)}}
+     Box(Modifier.weight(1f)){IosSecondaryButton("Reset Position"){
+      cx=0f;cy=0f;prefs.setCalibX(cx,key);prefs.setCalibY(cy,key)
+      IsleHaptics.play(this@MainActivity,IsleHaptics.Kind.SELECT)}}}
     CalibSlider("Centre X",centreLabel(cut?.centerXDp,cx),cx,-400f..400f){
      cx=kotlin.math.round(it);prefs.setCalibX(cx,key)}
     CalibSlider("Centre Y",centreLabel(cut?.centerYDp,cy),cy,-200f..600f){
