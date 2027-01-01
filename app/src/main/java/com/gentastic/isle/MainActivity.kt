@@ -190,7 +190,9 @@ class MainActivity:ComponentActivity(){
    "charging"->IslandState.Alert("Charging","85%")
    "idle"->IslandState.Idle
    "call"->IslandState.Call("Santhi","com.google.android.dialer",true)
-   "stopwatch"->IslandState.Live("Stopwatch","4:01","com.google.android.deskclock",-1,subText="Stopwatch",startedAtMs=System.currentTimeMillis()-241_000L)
+   "call-ongoing"->IslandState.Call("Santhi","com.google.android.dialer",false,startedAtMs=System.currentTimeMillis()-2_400_000L)
+   "stopwatch"->IslandState.Live("Stopwatch","4:01","com.google.android.deskclock",-1,subText="Stopwatch",startedAtMs=System.currentTimeMillis()-7_080L)
+   "stopwatch-paused"->IslandState.Live("Stopwatch","0:09","com.google.android.deskclock",-1,paused=true,subText="Stopwatch",startedAtMs=System.currentTimeMillis()-9_420L)
    "live"->IslandState.Live("12 min","MG Road · 3.2 km",packageName,42)
    "maps"->IslandState.Live("Turn left toward MG Road","Arrive 9:12 pm","com.google.android.apps.maps",-1,headingText="Turn left toward MG Road",etaText="9:12 pm",etaLabel="Arrive 9:12 pm",distanceText="100 m",remainingText="3.2 km",routeProgress=42)
    "ringing"->IslandState.Ringing("Timer",packageName,alarm=false)
@@ -1074,10 +1076,10 @@ class MainActivity:ComponentActivity(){
    Column(Modifier.padding(16.dp),
     verticalArrangement=Arrangement.spacedBy(14.dp)){
     CalibSlider("Indicator Size",
-     "${kotlin.math.round(indSize*100)}%",indSize,0.6f..1.4f){
+     "${kotlin.math.round(indSize*100)}%",indSize,0.6f..1.4f,0.005f){
      indSize=it.coerceIn(0.6f,1.4f);prefs.indSize=indSize}
     CalibSlider("Hairline Width",
-     "%.2fdp".format(hairline),hairline,0.5f..2.0f){
+     "%.2fdp".format(hairline),hairline,0.5f..2.0f,0.01f){
      hairline=it.coerceIn(0.5f,2.0f);prefs.hairline=hairline}}
 }}
 
@@ -1127,8 +1129,8 @@ class MainActivity:ComponentActivity(){
     // size, never 0/0. A manual nudge shows as a signed delta.
     fun centreLabel(base:Float?,off:Float):String=
      if(base==null)"${off.toInt()}dp"
-     else "${kotlin.math.round(base+off)}dp"+
-      if(off==0f)"" else " (${if(off>0f)"+" else ""}${off.toInt()})"
+     else "${"%.1f".format(base+off)}dp"+
+      if(off==0f)"" else " (${if(off>0f)"+" else ""}${"%.1f".format(off)})"
     var highlight by remember{mutableStateOf(false)}
     DisposableEffect(highlight,active){
      IslandStore.calibrating.value=highlight&&active
@@ -1143,24 +1145,24 @@ class MainActivity:ComponentActivity(){
      Box(Modifier.weight(1f)){IosSecondaryButton("Reset Position"){
       cx=0f;cy=0f;prefs.setCalibX(cx,key);prefs.setCalibY(cy,key)
       IsleHaptics.play(this@MainActivity,IsleHaptics.Kind.SELECT)}}}
-    CalibSlider("Centre X",centreLabel(cut?.centerXDp,cx),cx,-400f..400f){
-     cx=kotlin.math.round(it);prefs.setCalibX(cx,key)}
-    CalibSlider("Centre Y",centreLabel(cut?.centerYDp,cy),cy,-200f..600f){
-     cy=kotlin.math.round(it);prefs.setCalibY(cy,key)}
+    CalibSlider("Centre X",centreLabel(cut?.centerXDp,cx),cx,-400f..400f,0.5f){
+     cx=it;prefs.setCalibX(cx,key)}
+    CalibSlider("Centre Y",centreLabel(cut?.centerYDp,cy),cy,-200f..600f,0.5f){
+     cy=it;prefs.setCalibY(cy,key)}
     CalibSlider("Horizontal Size",
      "${kotlin.math.round(pillW)}dp · ${kotlin.math.round(csx*100)}%",
-     csx,0.05f..2.2f){
+     csx,0.05f..2.2f,0.002f){
      csx=it.coerceIn(0.05f,2.2f);prefs.setCalibScaleX(csx,key)}
     CalibSlider("Vertical Size",
      "${kotlin.math.round(pillH)}dp · ${kotlin.math.round(csy*100)}%",
-     csy,0.05f..2.2f){
+     csy,0.05f..2.2f,0.002f){
      csy=it.coerceIn(0.05f,2.2f);prefs.setCalibScaleY(csy,key)}
     var blankS by remember{mutableStateOf(prefs.blankScale)}
     var compactS by remember{mutableStateOf(prefs.compactScale)}
     var expandedS by remember{mutableStateOf(prefs.expandedScale)}
-    CalibSlider("Blank Island Size","${kotlin.math.round(blankS*100)}%",blankS,0.5f..1.8f){blankS=it;prefs.blankScale=it}
-    CalibSlider("Collapsed Size","${kotlin.math.round(compactS*100)}%",compactS,0.7f..1.4f){compactS=it;prefs.compactScale=it}
-    CalibSlider("Enlarged Size","${kotlin.math.round(expandedS*100)}%",expandedS,0.8f..1.15f){expandedS=it;prefs.expandedScale=it}
+    CalibSlider("Blank Island Size","${kotlin.math.round(blankS*100)}%",blankS,0.5f..1.8f,0.005f){blankS=it;prefs.blankScale=it}
+    CalibSlider("Collapsed Size","${kotlin.math.round(compactS*100)}%",compactS,0.7f..1.4f,0.005f){compactS=it;prefs.compactScale=it}
+    CalibSlider("Enlarged Size","${kotlin.math.round(expandedS*100)}%",expandedS,0.8f..1.15f,0.002f){expandedS=it;prefs.expandedScale=it}
     Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
      Text("Shape",color=Ios.Label,fontSize=17.sp)
      IosSegmented(listOf("Circle","Capsule"),if(shape=="circle")0 else 1){i->
@@ -1212,13 +1214,14 @@ class MainActivity:ComponentActivity(){
      color=Ios.Secondary,fontSize=13.sp,lineHeight=18.sp)}}}
 
  @Composable private fun CalibSlider(label:String,value:String,v:Float,
-  range:ClosedFloatingPointRange<Float>,onChange:(Float)->Unit){
+  range:ClosedFloatingPointRange<Float>,step:Float=0f,
+  onChange:(Float)->Unit){
   Column{
    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
     Text(label,color=Ios.Label,fontSize=17.sp,modifier=Modifier.weight(1f))
     Text(value,color=Ios.Secondary,fontSize=15.sp)
     Spacer(Modifier.width(8.dp))
-    val step=(range.endInclusive-range.start)/200f
+    val step=if(step>0f)step else (range.endInclusive-range.start)/1000f
     Box(Modifier.size(32.dp).clip(CircleShape).background(Ios.Group).pressClickable(scaleTo=0.88f){onChange((v-step).coerceIn(range.start,range.endInclusive))},contentAlignment=Alignment.Center){Text("-",color=Ios.Label,fontSize=20.sp)}
     Spacer(Modifier.width(6.dp))
     Box(Modifier.size(32.dp).clip(CircleShape).background(Ios.Group).pressClickable(scaleTo=0.88f){onChange((v+step).coerceIn(range.start,range.endInclusive))},contentAlignment=Alignment.Center){Text("+",color=Ios.Label,fontSize=20.sp)}}
