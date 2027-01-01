@@ -145,6 +145,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
  // captured when the overlay was first created (a rotation
  // otherwise left the frame centred on the old display width).
  private var configTick by mutableStateOf(0)
+ private var lastRotation=-1
  /** Window hosting: accessibility layer when the optional
   * service is connected, application overlay otherwise.
   * Views are created with the host as context and added
@@ -664,6 +665,13 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
       fg.pkg?.takeIf{it!=packageName},
       ForegroundArbiter.Source.USAGE)}
     since=System.currentTimeMillis()-2_000
+    // Rotation watchdog: onConfigurationChanged is not
+    // guaranteed for a service overlay; without this the
+    // landscape island stayed at portrait metrics/anchor.
+    val rot=try{display?.rotation?:0}catch(e:Exception){0}
+    if(rot!=lastRotation){lastRotation=rot
+     updateCutout();configTick++
+     if(attached)rebuildHosting()}
     if(view?.parent==null)ensureOverlay()
     val kg=getSystemService(KeyguardManager::class.java).isKeyguardLocked
     if(!kg&&locked)handback()}}
@@ -1176,6 +1184,9 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
      effMinimal,prefs,holeW,holeH,scaleX,scaleY,maxW,privacyActive)
     val presetH=if(stackActive)
      IslandGeom.stackHeightDp(allActs.size) else presetH0
+    val presetW2=if(stackActive)maxW
+     else if(privacyActive&&!effExpanded&&!effMinimal)
+      presetW+20f else presetW
     // Right-side extras beside the shell: detached bubble
     // (secondary activity, or the primary itself shrunk to
     // minimal), then the privacy circle outside a compact
@@ -1200,7 +1211,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     // left edge in the pill, so window resize lag (new root
     // in old surface or reverse) cannot move the centre --
     // tier-varying x was the horizontal-shift root.
-    val targetW=((maxW/2f+presetW/2f+rightExtra+2f*IslandGeom.TOUCH_PAD_X_DP+18f)*densityNow)
+    val targetW=((maxW/2f+presetW2/2f+rightExtra+2f*IslandGeom.TOUCH_PAD_X_DP+18f)*densityNow)
      .roundToInt()
     val targetH=(IslandGeom.windowHeightDp(presetH)*densityNow)
      .roundToInt()
@@ -1245,7 +1256,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     // holding the blank island can still wiggle. Locked is
     // not touchable at all (overlayFlags).
     val frameFlags=overlayFlags(effExpanded)
-    val shellWpx=(presetW*densityNow).roundToInt()
+    val shellWpx=(presetW2*densityNow).roundToInt()
     val shellHpx=(presetH*densityNow).roundToInt()
     val pillHpx=(pillH*densityNow).roundToInt()
     val bubbleWpx=bubbleW?.let{(it*densityNow).roundToInt()}
