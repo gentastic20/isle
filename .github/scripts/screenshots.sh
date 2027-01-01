@@ -106,7 +106,7 @@ start_demo 1;            sleep 2; shot 02-tab-app
 start_demo 2;            sleep 2; shot 03-tab-updates
 start_demo 3;            sleep 2; shot 03b-tab-about
 start_demo 0 media;      sleep 5; shot 04-island-media
-start_demo 0 media expanded; sleep 2; shot 05-island-media-expanded
+start_demo 0 media expanded; sleep 4; shot 05-island-media-expanded
 start_demo 0 idle;       sleep 3
 swipe 540 47 540 47 700; sleep 2; key 111; sleep 1
 shot 06-island-idle-wiggle
@@ -180,6 +180,16 @@ swipe 900 10 900 900 300; sleep 2; shot 42-shade-pull-right; key 4; sleep 1
 start_demo 0 media; sleep 3
 swipe 180 10 180 900 300; sleep 2; shot 43-shade-pull-compact; key 4; sleep 1
 start_demo 0 idle;       sleep 2
+# Landscape: fixed-at-camera default, then top-centre toggle off.
+adb shell settings put system accelerometer_rotation 0
+adb shell settings put system user_rotation 1
+start_demo 0 media; sleep 4; shot 54-island-landscape-camera
+adb shell am start -n com.gentastic.isle/.MainActivity --es demo media --ez landscapeAtCamera false >/dev/null; sleep 4; shot 55-island-landscape-topcentre
+adb shell am start -n com.gentastic.isle/.MainActivity --es demo media --ez landscapeAtCamera true >/dev/null
+adb shell settings put system user_rotation 0
+adb shell settings put system accelerometer_rotation 1
+sleep 2
+
 # Droplet split/merge + expand/collapse morph recording for
 # frame-by-frame inspection (workflow extracts frame-*.png).
 start_demo 0 media; sleep 3
@@ -195,7 +205,7 @@ ls -lh screenshots/morph.mp4 || true
 
 # Real in-app preview animation: record the Island tab preview
 # cycling its states (the README "see it move" asset source).
-start_demo 0; sleep 3
+start_demo 0 clear; sleep 3
 timeout 40 adb shell screenrecord --time-limit 24 --bit-rate 8000000 /sdcard/preview.mp4 || true
 timeout 30 adb pull /sdcard/preview.mp4 screenshots/preview.mp4 || true
 ls -lh screenshots/preview.mp4 || true
@@ -219,7 +229,7 @@ for f in 01-tab-island 02-tab-app 03-tab-updates 03b-tab-about 04-island-media \
          35-island-ring 36-island-live-expanded \
          37-island-ringing 38-island-maps-compact \
          39-island-maps-expanded 40-island-flashlight-compact 41-shade-pull-left \
-         42-shade-pull-right 43-shade-pull-compact 44-island-stopwatch 45-island-stopwatch-expanded 46-press-media-play 47-press-tabbar 48-island-bluetooth 49-island-bluetooth-off 50-island-wifi 51-island-call-ongoing 52-island-call-expanded 53-island-stopwatch-paused; do
+         42-shade-pull-right 43-shade-pull-compact 44-island-stopwatch 45-island-stopwatch-expanded 46-press-media-play 47-press-tabbar 48-island-bluetooth 49-island-bluetooth-off 50-island-wifi 51-island-call-ongoing 52-island-call-expanded 53-island-stopwatch-paused 54-island-landscape-camera 55-island-landscape-topcentre; do
   sz=$(stat -c%s "screenshots/$f.png" 2>/dev/null || echo 0)
   echo "$f.png $sz bytes"
   [ "$sz" -gt 20000 ] || { echo "MISSING/BLANK screenshot: $f.png"; exit 1; }
