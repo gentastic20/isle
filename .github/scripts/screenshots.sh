@@ -167,6 +167,9 @@ start_demo 0 stopwatch expanded; sleep 3; shot 45-island-stopwatch-expanded
 start_demo 0 media expanded; sleep 3
 swipe 540 470 540 470 1400 & sleep 0.55; shot 46-press-media-play; wait; sleep 1
 swipe 135 2280 135 2280 1400 & sleep 0.55; shot 47-press-tabbar; wait; sleep 1
+start_demo 0 bluetooth; sleep 3; shot 48-island-bluetooth
+start_demo 0 bluetooth-off; sleep 3; shot 49-island-bluetooth-off
+start_demo 0 wifi; sleep 3; shot 50-island-wifi
 start_demo 0 idle;       sleep 2
 # Fixed-width window must not eat shade pulls outside shell.
 swipe 180 10 180 900 300; sleep 2; shot 41-shade-pull-left; key 4; sleep 1
@@ -200,7 +203,7 @@ for f in 01-tab-island 02-tab-app 03-tab-updates 03b-tab-about 04-island-media \
          35-island-ring 36-island-live-expanded \
          37-island-ringing 38-island-maps-compact \
          39-island-maps-expanded 40-island-flashlight-compact 41-shade-pull-left \
-         42-shade-pull-right 43-shade-pull-compact 44-island-stopwatch 45-island-stopwatch-expanded 46-press-media-play 47-press-tabbar; do
+         42-shade-pull-right 43-shade-pull-compact 44-island-stopwatch 45-island-stopwatch-expanded 46-press-media-play 47-press-tabbar 48-island-bluetooth 49-island-bluetooth-off 50-island-wifi; do
   sz=$(stat -c%s "screenshots/$f.png" 2>/dev/null || echo 0)
   echo "$f.png $sz bytes"
   [ "$sz" -gt 20000 ] || { echo "MISSING/BLANK screenshot: $f.png"; exit 1; }
