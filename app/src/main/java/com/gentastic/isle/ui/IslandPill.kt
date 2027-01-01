@@ -1197,8 +1197,8 @@ private val LocalVoiceWavePhase=compositionLocalOf<androidx.compose.runtime.Stat
       (IslandGeom.TOUCH_TOP_DP.dp.roundToPx()-pad).coerceAtLeast(0))}},
     contentAlignment=Alignment.Center){
    Box(Modifier.size((bubbleDiameterDp+12f).dp)
-    .clickable(interactionSource=remember{MutableInteractionSource()},
-     indication=null,enabled=sec!=null&&!big&&bubbleHittable){
+    .pressClickable(enabled=sec!=null&&!big&&bubbleHittable,
+     scaleTo=0.90f){
      hap(IsleHaptics.Kind.SELECT)
      if(shownMinimal)IslandStore.minimal.value=false
      else if(sec!=null)IslandStore.focusActivity(sec.key)}
@@ -1694,7 +1694,7 @@ private fun presenceAlpha(dip:Float)=
    else ElapsedClock(s.startedAtMs,red,22.sp)
    Spacer(Modifier.width(16.dp))
    Box(Modifier.size(52.dp).clip(CircleShape).border(3.dp,Color.White,CircleShape)
-    .clickable(interactionSource=remember{MutableInteractionSource()},indication=null,enabled=interactive){
+    .pressClickable(enabled=interactive){
      val pi=s.stopAction?:s.openIntent;try{pi?.send()}catch(e:Exception){}
      if(s.stopAction!=null)IslandStore.endActivity(s.key)},contentAlignment=Alignment.Center){
     Box(Modifier.size(20.dp).clip(RoundedCornerShape(5.dp)).background(red))}}
@@ -1720,8 +1720,7 @@ private fun presenceAlpha(dip:Float)=
    Spacer(Modifier.width(10.dp))}
   run{
    Box(Modifier.size(54.dp).clip(CircleShape).background(red)
-    .clickable(interactionSource=remember{MutableInteractionSource()},
-     indication=null,enabled=interactive){
+    .pressClickable(enabled=interactive){
      val pi=s.stopAction?:s.openIntent
      try{pi?.send()}catch(e:Exception){}
      if(s.stopAction!=null)IslandStore.endActivity(s.key)},
@@ -1798,8 +1797,7 @@ private fun presenceAlpha(dip:Float)=
   run{val pi=s.snoozeAction
    Box(Modifier.clip(RoundedCornerShape(50))
     .background(Color.White.copy(alpha=0.18f))
-    .clickable(interactionSource=remember{MutableInteractionSource()},
-     indication=null,enabled=interactive){
+    .pressClickable(enabled=interactive){
      try{(pi?:s.openIntent)?.send()}catch(e:Exception){}
      if(pi!=null)IslandStore.removeActivity(s.key)}
     .padding(horizontal=16.dp,vertical=10.dp)){
@@ -1809,8 +1807,7 @@ private fun presenceAlpha(dip:Float)=
    Spacer(Modifier.width(10.dp))}
   Box(Modifier.clip(RoundedCornerShape(50))
    .background(Color(0xFFFF453A))
-   .clickable(interactionSource=remember{MutableInteractionSource()},
-    indication=null,enabled=interactive){
+   .pressClickable(enabled=interactive){
     s.stopAction?.let{try{it.send()}catch(e:Exception){}}
     IslandStore.removeActivity(s.key)}
    .padding(horizontal=18.dp,vertical=10.dp)){
@@ -1960,7 +1957,7 @@ private fun presenceAlpha(dip:Float)=
   Spacer(Modifier.height(8.dp))
   Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
    Box(Modifier.clip(RoundedCornerShape(50)).background(Color(0xFFFF9F0A))
-    .clickable(interactionSource=remember{MutableInteractionSource()},indication=null){
+    .pressClickable(){
       hap(IsleHaptics.Kind.SUCCESS)
       try{ctx.startActivity(Intent(AlarmClock.ACTION_SET_TIMER)
         .putExtra(AlarmClock.EXTRA_LENGTH,shownSeconds)
@@ -2039,8 +2036,7 @@ private fun presenceAlpha(dip:Float)=
          spring(dampingRatio=0.85f,stiffness=240f))}},
        onDragCancel={cardScope.launch{offsetAnim.animateTo(0f,
         spring(dampingRatio=0.85f,stiffness=240f))}})}
-     .clickable(interactionSource=remember{MutableInteractionSource()},
-      indication=null){
+     .pressClickable(){
        if(!armed){IslandStore.stackShown.value=false
         IslandStore.focusActivity(a.key)
         IslandStore.expanded.value=true}}
@@ -2057,8 +2053,7 @@ private fun presenceAlpha(dip:Float)=
       Spacer(Modifier.width(8.dp))
       Box(Modifier.clip(RoundedCornerShape(50))
        .background(Color(0xFFFF453A))
-       .clickable(interactionSource=remember{MutableInteractionSource()},
-        indication=null){endTask(a)}
+       .pressClickable(){endTask(a)}
        .padding(horizontal=16.dp,vertical=8.dp)){
        Text("End",color=Color.White,fontSize=14.sp,
         fontWeight=FontWeight.SemiBold)}}
@@ -2297,8 +2292,7 @@ private fun navInfo(s:IslandState.Live):NavInfo{
   Box(Modifier.fillMaxWidth().height(46.dp)
    .clip(RoundedCornerShape(23.dp))
    .background(Color(0xFF3A0A0A))
-   .clickable(interactionSource=remember{MutableInteractionSource()},
-    indication=null){
+   .pressClickable(){
     val end=s.actions.firstOrNull{it.first.contains("exit",true)||it.first.contains("end",true)||it.first.contains("stop",true)}
     try{(end?.second?:s.openIntent)?.send()}catch(_:Exception){}},
    contentAlignment=Alignment.Center){
@@ -2329,9 +2323,9 @@ private fun navInfo(s:IslandState.Live):NavInfo{
 @Composable private fun CallButton(kind:IosIconKind,bg:Color,interactive:Boolean,rotation:Float=0f,onClick:()->Unit){
  val hapCtx=LocalContext.current
  fun hap(k:IsleHaptics.Kind){IsleHaptics.play(hapCtx,k)}
- Box(Modifier.size(48.dp).clip(CircleShape).background(bg)
-  .clickable(interactionSource=remember{MutableInteractionSource()},indication=null,
-   enabled=interactive){hap(IsleHaptics.Kind.TAP);onClick()},
+ Box(Modifier.size(48.dp).pressClickable(enabled=interactive,
+   scaleTo=0.90f){hap(IsleHaptics.Kind.TAP);onClick()}
+  .clip(CircleShape).background(bg),
   contentAlignment=Alignment.Center){IosGlyph(kind,Color.White,Modifier.size(24.dp).graphicsLayer{rotationZ=rotation})}}
 @Composable private fun StopwatchGlyph(size:Dp=24.dp){Canvas(Modifier.size(size)){val w=this.size.width;val h=this.size.height;val c=Color(0xFFFF9F0A);drawLine(c,Offset(w*0.38f,h*0.08f),Offset(w*0.62f,h*0.08f),w*0.09f,StrokeCap.Round);drawLine(c,Offset(w*0.5f,h*0.08f),Offset(w*0.5f,h*0.22f),w*0.09f,StrokeCap.Round);drawCircle(c,w*0.34f,Offset(w*0.5f,h*0.58f),style=Stroke(w*0.09f));drawLine(c,Offset(w*0.5f,h*0.58f),Offset(w*0.5f,h*0.36f),w*0.08f,StrokeCap.Round);drawCircle(c,w*0.05f,Offset(w*0.5f,h*0.58f))}}
 @Composable private fun ElapsedText(startMs:Long,size:TextUnit=15.sp){
@@ -2410,8 +2404,7 @@ private fun navInfo(s:IslandState.Live):NavInfo{
     ControlButton(IosIconKind.Next,26.dp,48.dp,interactive){MediaControls.next()}}
    // Output picker at the trailing edge of the transport row.
    Box(Modifier.align(Alignment.CenterEnd).size(48.dp).clip(CircleShape)
-    .clickable(interactionSource=remember{MutableInteractionSource()},
-     indication=null,enabled=interactive){
+    .pressClickable(enabled=interactive){
      try{ctx.startActivity(Intent("android.settings.panel.action.MEDIA_OUTPUT")
       .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))}
      catch(e:Exception){try{
@@ -2448,7 +2441,8 @@ private fun fmtMs(ms:Long):String{val sec=ms/1000
   val m=MorphMotion.spring(MorphMotion.Phase.SMALL)
   p.animateTo(1f,spring(dampingRatio=m.damping,stiffness=m.stiffness))
   outgoing=null}}
- Box(Modifier.size(touch).clip(CircleShape)
+ Box(Modifier.size(touch).pressPhysics(interaction,0.90f,2.4f,
+   if(interactive)IsleHaptics.Kind.SELECT else null).clip(CircleShape)
   .clickable(interactionSource=interaction,indication=null,
    enabled=interactive){hap(IsleHaptics.Kind.TAP);onClick()},
   contentAlignment=Alignment.Center){
@@ -2467,7 +2461,9 @@ private fun fmtMs(ms:Long):String{val sec=ms/1000
  // Apple expanded-island buttons: flat white-16% capsule, NO border
  // (the rim-brush outline was another visible boundary on black).
  val interaction=remember{MutableInteractionSource()};val pressed by interaction.collectIsPressedAsState();val scale by animateFloatAsState(if(pressed)0.92f else 1f,spring(dampingRatio=0.55f,stiffness=380f),label="glassPress")
- Box(Modifier.graphicsLayer{scaleX=scale;scaleY=scale}.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha=0.16f))
+ Box(Modifier.pressPhysics(interaction,0.92f,2.4f,
+   if(interactive)IsleHaptics.Kind.SELECT else null)
+  .graphicsLayer{scaleX=scale;scaleY=scale}.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha=0.16f))
   .clickable(interactionSource=interaction,indication=null,
    enabled=interactive,onClick=onClick).padding(horizontal=16.dp,vertical=8.dp)){
   Text(label,color=Color.White,fontSize=14.sp,fontWeight=FontWeight.SemiBold,
@@ -2668,7 +2664,9 @@ private object TimerRingTotal{
  val pressed by interaction.collectIsPressedAsState()
  val scale by animateFloatAsState(if(pressed)0.9f else 1f,
   spring(dampingRatio=0.80f,stiffness=330f),label="circlePress")
- Box(Modifier.size(size).graphicsLayer{scaleX=scale;scaleY=scale}
+ Box(Modifier.size(size).pressPhysics(interaction,0.92f,2.4f,
+   if(interactive)IsleHaptics.Kind.SELECT else null)
+  .graphicsLayer{scaleX=scale;scaleY=scale}
   .clip(CircleShape).background(bg)
   .clickable(interactionSource=interaction,indication=null,
    enabled=interactive){
