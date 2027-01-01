@@ -162,10 +162,8 @@ object CutoutProbe{
   val dc=cutout?:try{metrics.windowInsets.displayCutout}catch(e:Exception){null}
   val rotation=try{ctx.display?.rotation?:Surface.ROTATION_0}
    catch(e:Exception){Surface.ROTATION_0}
-  val rotation2=if(b.width()>b.height())Surface.ROTATION_90
-   else if(rotation==Surface.ROTATION_90||
-    rotation==Surface.ROTATION_270)Surface.ROTATION_0
-   else rotation
+  @Suppress("DEPRECATION") val rotation2=try{
+   wm.defaultDisplay.rotation}catch(e:Exception){rotation}
   val displayId=try{ctx.display?.displayId?:0}catch(e:Exception){0}
   val statusDp=statusBarDp(ctx)
   val landscape=rotation2==Surface.ROTATION_90||rotation2==Surface.ROTATION_270
