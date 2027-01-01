@@ -461,6 +461,10 @@ object IslandStore{
   * a duplicate. It returns the moment the user leaves for
   * home/recents/another app. Incoming calls always show. */
  val foregroundPkg=MutableStateFlow<String?>(null)
+ /** Debug demo/screenshot hook is driving the island: the
+  * in-app preview mirrors the live state (incl. idle/minimal)
+  * instead of cycling unrelated demo scenes over the shot. */
+ val demoMirror=MutableStateFlow(false)
  @Volatile var accessibilityConnected=false
  private var lastAccessibilityMs=0L
  private var pendingFg:String?=null
