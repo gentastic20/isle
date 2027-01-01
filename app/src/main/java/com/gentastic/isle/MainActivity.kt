@@ -230,6 +230,10 @@ class MainActivity:ComponentActivity(){
      IslandStore.expanded.value=true
      IslandStore.stackShown.value=true}
     return}
+   // Lit torch for the screenshot gate: the emulator has no
+   // LED, so seed the store truth the card renders from.
+   if(i.getStringExtra("demo")=="flashlight")
+    IslandStore.torch.value=TorchInfo(on=true,level=7,maxLevel=10)
    when(state){is IslandState.Peek,is IslandState.Hello,is IslandState.Alert,is IslandState.TimerPicker->
     IslandStore.showTransient(state);is IslandState.Idle->IslandStore.dismissTransient()
    else->IslandStore.setActivity(state)}
