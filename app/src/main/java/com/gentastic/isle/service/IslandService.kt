@@ -916,7 +916,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
   val (w,h)=when(s){
    is IslandState.Idle->Pair(idleW,idleH)
    is IslandState.Media->when{
-    expanded->Pair(maxW,196f)
+    expanded->Pair(maxW,228f)
     minimal->Pair(maxOf(idleW,86f),compactH)
     else->Pair(compactW,compactH)}
    is IslandState.Timer->when{
