@@ -29,12 +29,12 @@
 ## See it move
 
 <p align="center">
-  <a href="docs/assets/preview.mp4"><img src="docs/assets/preview.gif" alt="Isle in-app preview cycling through its states" width="520"></a>
+  <img src="docs/assets/preview.webp" alt="Isle island cycling through its states: timer, media, charging, flashlight, silent" width="760">
 </p>
 
 <p align="center">
-  <em>The in-app preview, cycling the real island through its states.
-  Tap for the video.</em>
+  <em>The real island, cycling its states -- same morph, blur and
+  rolling digits as the overlay.</em>
 </p>
 
 ## Features
