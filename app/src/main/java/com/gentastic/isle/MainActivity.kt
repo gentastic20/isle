@@ -809,7 +809,7 @@ class MainActivity:ComponentActivity(){
      else "Normal Dynamic Island size, flat black, always visible.",
      color=Ios.Secondary,fontSize=13.sp,lineHeight=18.sp)}
 }
-  if(showCalibration)CalibrationCard(prefs)
+  if(showCalibration)CalibrationCard(prefs,active)
   if(showCustomisation)CustomisationCard(prefs)
   if(showPermissions)IosGroup(header="Permissions",
    footer=if(allPerms)
@@ -1081,7 +1081,7 @@ class MainActivity:ComponentActivity(){
      hairline=it.coerceIn(0.5f,2.0f);prefs.hairline=hairline}}
 }}
 
- @Composable private fun CalibrationCard(prefs:Prefs){
+ @Composable private fun CalibrationCard(prefs:Prefs,active:Boolean=true){
   val cut by CutoutStore.info.collectAsState()
   val key=cut?.let{"_${it.displayId}_${it.rotation}"}?:""
   var cx by remember(key){mutableStateOf(prefs.calibX(key))}
@@ -1130,8 +1130,8 @@ class MainActivity:ComponentActivity(){
      else "${kotlin.math.round(base+off)}dp"+
       if(off==0f)"" else " (${if(off>0f)"+" else ""}${off.toInt()})"
     var highlight by remember{mutableStateOf(true)}
-    DisposableEffect(highlight){
-     IslandStore.calibrating.value=highlight
+    DisposableEffect(highlight,active){
+     IslandStore.calibrating.value=highlight&&active
      onDispose{IslandStore.calibrating.value=false}}
     IosToggleRow(IosIconKind.Camera,Ios.Red,"Highlight Island",
      "Red shell with a white rim while you place it",highlight){
