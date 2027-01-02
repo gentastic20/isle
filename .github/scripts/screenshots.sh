@@ -187,10 +187,6 @@ start_demo 0 finger-ok; sleep 3; shot 59-island-finger-ok
 start_demo 0 locked-open; sleep 3; shot 60-island-locked-open
 start_demo 0 timer-privacy; sleep 3; shot 61-island-timer-privacy
 start_demo 0 media-long expanded; sleep 3; shot 62-island-media-long
-start_demo 0 clear; sleep 2
-swipe 540 1800 540 500 400; sleep 1; shot 63-settings-cutout
-swipe 540 1800 540 500 400; sleep 1; shot 64-settings-placement
-swipe 540 1800 540 500 400; sleep 1; shot 65-settings-presets
 # Landscape: fixed-at-camera default, then top-centre toggle off.
 adb shell settings put system accelerometer_rotation 0
 adb shell settings put system user_rotation 1
@@ -221,6 +217,10 @@ timeout 40 adb shell screenrecord --time-limit 24 --bit-rate 8000000 /sdcard/pre
 timeout 30 adb pull /sdcard/preview.mp4 screenshots/preview.mp4 || true
 ls -lh screenshots/preview.mp4 || true
 
+start_demo 0 clear; sleep 2
+adb shell input swipe 540 1800 540 500 400 || true; sleep 1; shot 63-settings-cutout || true
+adb shell input swipe 540 1800 540 500 400 || true; sleep 1; shot 64-settings-placement || true
+adb shell input swipe 540 1800 540 500 400 || true; sleep 1; shot 65-settings-presets || true
 adb shell dumpsys activity services "$PKG" | grep -i islandservice || true
 ls -lh screenshots/
 for f in 01-tab-island 02-tab-app 03-tab-updates 03b-tab-about 04-island-media \
