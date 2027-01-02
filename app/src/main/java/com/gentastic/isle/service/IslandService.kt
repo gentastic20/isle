@@ -1184,7 +1184,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     val effMinimal=!locked&&minimal&&!effExpanded&&
      (shownState is IslandState.Media||
       shownState is IslandState.Timer)
-    val big=effExpanded||shownState is IslandState.TimerPicker||shownState is IslandState.Peek||
+    val big=effExpanded||shownState is IslandState.TimerPicker||shownState is IslandState.Peek||shownState is IslandState.Biometric||
      shownState is IslandState.Hello||shownState is IslandState.Ringing||
      (shownState as? IslandState.Alert)?.let{
       it.label !in listOf("Charging","Silent","Vibrate","Ring","Do Not Disturb")&&
