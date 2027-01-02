@@ -449,11 +449,12 @@ private val LocalVoiceWavePhase=compositionLocalOf<androidx.compose.runtime.Stat
  // not parse (a control-structure expression cannot be the right
  // operand of an infix call), which broke CI.
  val expandedW=((if(maxWDp>0f)maxWDp else if(screenWDp>0f)IslandGeom.expandedWidthDp(screenWDp) else 338f)*prefs.expandedScale).dp
+ val lyricVis=IslandStore.lyricVisible.collectAsState().value
  fun sizeFor(s:IslandState,exp:Boolean,min:Boolean):Pair<Dp,Dp>{
   return when(s){
    is IslandState.Idle->Pair(idleW,idleH)
    is IslandState.Media->when{
-    exp->Pair(expandedW,if(prefs.lyrics&&IslandStore.lyricVisible.collectAsState().value)202.dp else 170.dp)
+    exp->Pair(expandedW,if(prefs.lyrics&&lyricVis)202.dp else 170.dp)
     // Minimal main shell is a capsule at pill height (Apple:
     // idle-width pill + detached bubble), never the fit-camera
     // idle disc: that read as an empty black circle beside
