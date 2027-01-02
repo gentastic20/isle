@@ -26,10 +26,18 @@ internal object MorphMotion {
      * no independent springs per transition. */
     data class Spring(val damping: Float, val stiffness: Float)
 
-    fun spring(phase: Phase): Spring = when (phase) {
-        Phase.EXPAND -> Spring(0.80f, 185f)
-        Phase.COLLAPSE -> Spring(0.88f, 255f)
-        Phase.SMALL -> Spring(0.72f, 235f)
+    /** User animation-speed multiplier (1 = reference). Set from
+     * prefs by the pill; stiffness scales with speed squared so
+     * settle time scales inversely with speed. */
+    @Volatile var speedMultiplier: Float = 1f
+    fun spring(phase: Phase, speed: Float = speedMultiplier): Spring {
+        val s = speed.coerceIn(0.5f, 2f)
+        val base = when (phase) {
+            Phase.EXPAND -> Spring(0.80f, 185f)
+            Phase.COLLAPSE -> Spring(0.88f, 255f)
+            Phase.SMALL -> Spring(0.72f, 235f)
+        }
+        return Spring(base.damping, base.stiffness * s * s)
     }
 
     /** Classify a geometry transition from the previous and new
