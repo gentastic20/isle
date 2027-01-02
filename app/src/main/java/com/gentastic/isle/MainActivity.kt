@@ -9,6 +9,8 @@ import android.os.Looper
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -201,6 +203,9 @@ class MainActivity:ComponentActivity(){
    "dnd"->IslandState.Alert("Do Not Disturb","On","",kind="dnd")
    "flashlight"->IslandState.Alert("Flashlight on","","",kind="flashlight")
    "locked"->IslandState.Locked(false)
+   "locked-open"->IslandState.Locked(true)
+   "timer-privacy"->IslandState.Timer(System.currentTimeMillis()+15*60_000L)
+   "media-long"->IslandState.Media("When The Moon Reaches For The Stars Tonight","Azumi Takahashi and the Atlantic Orchestra",playing=true,art=demoArt(),pkg="com.spotify.music",positionMs=65_000L,durationMs=245_000L)
    "face"->IslandState.Biometric(IslandState.Biometric.Kind.Face)
    "finger"->IslandState.Biometric(IslandState.Biometric.Kind.Fingerprint)
    "face-ok"->IslandState.Biometric(IslandState.Biometric.Kind.Face,IslandState.Biometric.Phase.Success)
@@ -233,6 +238,8 @@ class MainActivity:ComponentActivity(){
   fun showDemo(){
    if(i.getStringExtra("demo")=="privacy")
     IslandStore.setPrivacy(camera=true,mic=false,location=true)
+   if(i.getStringExtra("demo")=="timer-privacy")
+    IslandStore.setPrivacy(camera=false,mic=true,location=false)
    if(i.getStringExtra("demo")=="stack"||
     i.getStringExtra("demo")=="multi"){
     IslandStore.setActivity(IslandState.Media("Midnight City","M83",
@@ -256,6 +263,8 @@ class MainActivity:ComponentActivity(){
    if(i.getBooleanExtra("minimal",false))IslandStore.minimal.value=true}
   // Privacy demo dots must not leak into later demo shots.
   if(i.getStringExtra("demo")=="privacy")IslandStore.setPrivacy(camera=true,mic=false,location=true)
+  else if(i.getStringExtra("demo")=="timer-privacy")
+   IslandStore.setPrivacy(camera=false,mic=true,location=false)
   else IslandStore.setPrivacy(PrivacyState())
   showDemo()
   // First service start races this: MediaRepo.refresh() with no live
@@ -810,15 +819,14 @@ class MainActivity:ComponentActivity(){
     "Scrub the ruler in the island to start a timer",chevron=true){
     IslandService.start(this@MainActivity)
     IslandStore.showTransient(IslandState.TimerPicker(900))}
-  if(showAppearance)IosGroup(header="Appearance",
-   footer="Fit Camera hugs your camera hole; Dynamic Island is the full-size pill."){
+  if(showAppearance)IosGroup(header="Cutout Style",
+   footer="Automatic by default: placement and size come from your detected camera. Each style keeps its own adjustment below."){
    Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
-    Text("Idle Size",color=Ios.Label,fontSize=17.sp)
-    IosSegmented(listOf("Fit Camera","Dynamic Island"),
+    IosSegmented(listOf("Camera Punch Hole","Island Style"),
      if(mode=="camera")0 else 1){i->
      mode=if(i==0)"camera" else "dynamic";prefs.idleMode=mode}
-    Text(if(mode=="camera")"Black capsule hugging your camera. Grows when something happens."
-     else "Normal Dynamic Island size, flat black, always visible.",
+    Text(if(mode=="camera")"Hugs the camera punch hole exactly. Grows when something happens."
+     else "Wide island-style capsule, flat black, always visible.",
      color=Ios.Secondary,fontSize=13.sp,lineHeight=18.sp)}
 }
   if(showCalibration)CalibrationCard(prefs,active)
@@ -909,6 +917,12 @@ class MainActivity:ComponentActivity(){
     "Apple Dynamic Island defaults: motion, size, priority",iosMode){
     iosMode=it;if(it)prefs.applyIosDefaults() else prefs.iosMode=false}
    IosDivider()
+   var animSpeed by remember{mutableStateOf(prefs.animSpeed)}
+   Column(Modifier.padding(16.dp)){
+    CalibSlider("Animation Speed",
+     "${kotlin.math.round(animSpeed*100)}%",animSpeed,0.5f..2f,0.05f){
+     animSpeed=it;prefs.animSpeed=it}}
+   IosDivider()
    IosToggleRow(IosIconKind.Drop,Ios.Teal,"Liquid Glass",
     "Refracting tab bar and selection blob",liquidGlass){
     prefs.liquidGlass=it;onGlass(it)}}
@@ -927,10 +941,10 @@ class MainActivity:ComponentActivity(){
   val cut by CutoutStore.info.collectAsState()
   var prefTick by remember{mutableStateOf(0)}
   DisposableEffect(prefs){val l=prefs.listen{k->
-    if(k==null||k.startsWith("calib")||k=="idleMode")prefTick++}
+    if(k==null||k.startsWith("calib")||k=="idleMode"||k.startsWith("excl")||k=="animSpeed")prefTick++}
    onDispose{prefs.unlisten(l)}}
   @Suppress("UNUSED_EXPRESSION") prefTick
-  val key=cut?.let{"_${it.displayId}_${it.rotation}"}?:""
+  val key=prefs.modeKey(cut?.let{"_${it.displayId}_${it.rotation}"}?:"")
   Column{
    Text("PREVIEW",color=Ios.Secondary,fontSize=13.sp,lineHeight=18.sp,
     letterSpacing=(-0.08).sp,
@@ -939,7 +953,8 @@ class MainActivity:ComponentActivity(){
     holeWDp=cut?.widthDp?:18f,holeHDp=cut?.heightDp?:18f,
     calibScaleX=prefs.calibScaleX(key),
     calibScaleY=prefs.calibScaleY(key),
-    calibShape=prefs.calibShape,idleMode=prefs.idleMode)
+    calibShape=prefs.calibShape,idleMode=prefs.idleMode,
+    calibOffsetX=prefs.calibX(key),calibOffsetY=prefs.calibY(key))
    Text("Mirrors your live island while an activity is up, otherwise cycles its states -- same morph, blur and rolling digits as the overlay. Calibration and indicator settings apply instantly.",
     color=Ios.Secondary,fontSize=13.sp,lineHeight=18.sp,
     letterSpacing=(-0.08).sp,
@@ -1095,11 +1110,21 @@ class MainActivity:ComponentActivity(){
 
  @Composable private fun CalibrationCard(prefs:Prefs,active:Boolean=true){
   val cut by CutoutStore.info.collectAsState()
-  val key=cut?.let{"_${it.displayId}_${it.rotation}"}?:""
+  val baseKey=cut?.let{"_${it.displayId}_${it.rotation}"}?:""
+  var modeTick by remember{mutableStateOf(0)}
+  DisposableEffect(prefs){val l=prefs.listen{k->
+    if(k=="idleMode")modeTick++};onDispose{prefs.unlisten(l)}}
+  @Suppress("UNUSED_EXPRESSION") modeTick
+  val key=prefs.modeKey(baseKey)
   var cx by remember(key){mutableStateOf(prefs.calibX(key))}
   var cy by remember(key){mutableStateOf(prefs.calibY(key))}
   var csx by remember(key){mutableStateOf(prefs.calibScaleX(key))}
   var csy by remember(key){mutableStateOf(prefs.calibScaleY(key))}
+  var fine by remember{mutableStateOf(false)}
+  var exclPad by remember{mutableStateOf(prefs.exclPad)}
+  var exclScale by remember{mutableStateOf(prefs.exclScale)}
+  var exclX by remember{mutableStateOf(prefs.exclX)}
+  var exclY by remember{mutableStateOf(prefs.exclY)}
   var shape by remember{mutableStateOf(prefs.calibShape)}
   var opening by remember{mutableStateOf(prefs.opening)}
   var done by remember{mutableStateOf(prefs.calibrated)}
@@ -1113,8 +1138,8 @@ class MainActivity:ComponentActivity(){
   val (baseW,baseH)=IslandGeom.idleSizeDp(prefs.idleMode,
    cut?.widthDp?:18f,cut?.heightDp?:18f,1f,1f,shape,false)
   val pillW=baseW*csx;val pillH=baseH*csy
-  IosGroup(header="Camera Calibration",
-   footer="Drag a slider and the real island moves live. In the preview, align the black pill over the white camera ring."){
+  IosGroup(header="Placement & Size",
+   footer="Automatic from your camera by default. Fine Adjust is only there if detection is off on your phone."){
    Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
     IosRow(IosIconKind.Camera,Ios.Gray,"Camera",
      cut?.let{"${it.type} hole ${"%.1f".format(it.widthDp)}×${"%.1f".format(it.heightDp)}dp, centre ${"%.1f".format(it.centerXDp)}, ${"%.1f".format(it.centerYDp)}dp"}
@@ -1155,6 +1180,9 @@ class MainActivity:ComponentActivity(){
      Box(Modifier.weight(1f)){IosSecondaryButton("Reset Position"){
       cx=0f;cy=0f;prefs.setCalibX(cx,key);prefs.setCalibY(cy,key)
       IsleHaptics.play(this@MainActivity,IsleHaptics.Kind.SELECT)}}}
+    IosToggleRow(IosIconKind.Expand,Ios.Blue,"Fine Adjust",
+     "Position, size and camera exclusion for the selected style",fine){fine=it}
+    if(fine){
     CalibSlider("Centre X",centreLabel(cut?.centerXDp,cx),cx,-400f..400f,0.5f){
      cx=it;prefs.setCalibX(cx,key)}
     CalibSlider("Centre Y",centreLabel(cut?.centerYDp,cy),cy,-200f..600f,0.5f){
@@ -1182,33 +1210,83 @@ class MainActivity:ComponentActivity(){
      IosSegmented(listOf("Auto","Left","Right","Centre"),
       listOf("auto","left","right","centre").indexOf(opening).coerceAtLeast(0)){i->
       opening=listOf("auto","left","right","centre")[i];prefs.opening=opening}}
+    CalibSlider("Camera Clearance","${"%.1f".format(exclPad)}dp",
+     exclPad,0f..16f,0.5f){exclPad=it;prefs.exclPad=it}
+    CalibSlider("Exclusion Size","${kotlin.math.round(exclScale*100)}%",
+     exclScale,0.8f..1.4f,0.01f){exclScale=it;prefs.exclScale=it}
+    CalibSlider("Exclusion X","${"%.1f".format(exclX)}dp",
+     exclX,-16f..16f,0.5f){exclX=it;prefs.exclX=it}
+    CalibSlider("Exclusion Y","${"%.1f".format(exclY)}dp",
+     exclY,-16f..16f,0.5f){exclY=it;prefs.exclY=it}
+    Text("Nothing is drawn inside the camera exclusion perimeter; content flows around it automatically.",
+     color=Ios.Secondary,fontSize=13.sp,lineHeight=18.sp)
+    }
     IosButton("Fit to This Device"){
      // Size the island to this device's camera and make that
      // fit the default for this device.
      cx=0f;cy=0f;csx=1f;csy=1f;done=true
      prefs.fitToDevice()
      IsleHaptics.play(this@MainActivity,IsleHaptics.Kind.SUCCESS)}
-    // Up to three saved size/dimension presets.
+    // Named presets per cutout style: save, load, rename,
+    // share/export and import (validated on import).
     var presetTick by remember{mutableStateOf(0)}
     @Suppress("UNUSED_EXPRESSION") presetTick
+    var presetName by remember{mutableStateOf("")}
+    var renameTarget by remember{mutableStateOf<String?>(null)}
+    val importLauncher=rememberLauncherForActivityResult(
+     ActivityResultContracts.OpenDocument()){uri->
+     if(uri!=null)try{
+      val text=contentResolver.openInputStream(uri)
+       ?.bufferedReader()?.readText()?:""
+      val pr=prefs.importPreset(text)
+      Toast.makeText(this@MainActivity,
+       if(pr!=null)"Imported ${pr.name}" else "Invalid preset file",
+       Toast.LENGTH_SHORT).show();presetTick++
+     }catch(e:Exception){
+      Toast.makeText(this@MainActivity,"Invalid preset file",
+       Toast.LENGTH_SHORT).show()}}
     Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
-     Text("Size Presets",color=Ios.Label,fontSize=17.sp)
-     for(slot in 1..3){
-      Row(verticalAlignment=Alignment.CenterVertically,
-       horizontalArrangement=Arrangement.spacedBy(10.dp)){
-       Text("Preset $slot",color=Ios.Secondary,fontSize=15.sp,
-        modifier=Modifier.weight(1f))
-       Box(Modifier.width(92.dp)){IosSecondaryButton("Save"){
-        prefs.savePreset(slot,key);presetTick++
-        IsleHaptics.play(this@MainActivity,IsleHaptics.Kind.SUCCESS)}}
-       Box(Modifier.width(92.dp)){
-        IosButton(if(prefs.hasPreset(slot))"Load" else "Empty"){
-         if(prefs.applyPreset(slot,key)){
-          cx=prefs.calibX(key);cy=prefs.calibY(key)
-          csx=prefs.calibScaleX(key);csy=prefs.calibScaleY(key)
-          shape=prefs.calibShape;done=true;presetTick++
-          IsleHaptics.play(this@MainActivity,
-           IsleHaptics.Kind.SELECT)}}}}}}
+     Text("Presets",color=Ios.Label,fontSize=17.sp)
+     OutlinedTextField(presetName,{presetName=it},
+      label={Text(if(renameTarget!=null)
+       "Rename $renameTarget" else "Preset name")},
+      singleLine=true,modifier=Modifier.fillMaxWidth())
+     Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){
+      Box(Modifier.weight(1f)){IosButton(
+       if(renameTarget!=null)"Rename" else "Save Preset"){
+       if(renameTarget!=null){
+        prefs.renamePreset(renameTarget!!,presetName)
+        renameTarget=null}
+       else prefs.saveNamedPreset(
+        presetName.ifBlank{"Preset ${prefs.namedPresets().size+1}"},
+        baseKey)
+       presetName="";presetTick++
+       IsleHaptics.play(this@MainActivity,IsleHaptics.Kind.SUCCESS)}}
+      Box(Modifier.weight(1f)){IosSecondaryButton("Import"){
+       importLauncher.launch(arrayOf("application/json","text/plain","*/*"))}}}
+     prefs.namedPresets().forEach{pr->
+      Column(verticalArrangement=Arrangement.spacedBy(4.dp)){
+       Text("${pr.name} · ${if(pr.mode=="dynamic")"Island Style" else "Punch Hole"}",
+        color=Ios.Label,fontSize=15.sp)
+       Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+        Box(Modifier.weight(1f)){IosSecondaryButton("Load"){
+         prefs.applyNamedPreset(pr,baseKey)
+         cx=prefs.calibX(prefs.modeKey(baseKey,pr.mode))
+         cy=prefs.calibY(prefs.modeKey(baseKey,pr.mode))
+         csx=prefs.calibScaleX(prefs.modeKey(baseKey,pr.mode))
+         csy=prefs.calibScaleY(prefs.modeKey(baseKey,pr.mode))
+         shape=prefs.calibShape;done=true;presetTick++
+         IsleHaptics.play(this@MainActivity,IsleHaptics.Kind.SELECT)}}
+        Box(Modifier.weight(1f)){IosSecondaryButton("Share"){
+         val send=Intent(Intent.ACTION_SEND).apply{
+          type="application/json"
+          putExtra(Intent.EXTRA_SUBJECT,"${pr.name}.isle-preset.json")
+          putExtra(Intent.EXTRA_TEXT,pr.toJson())}
+         startActivity(Intent.createChooser(send,"Share preset"))}}
+        Box(Modifier.weight(1f)){IosSecondaryButton("Rename"){
+         renameTarget=pr.name;presetName=pr.name}}
+        Box(Modifier.weight(1f)){IosSecondaryButton("Delete"){
+         prefs.deletePreset(pr.name);presetTick++}}}}}}
     Row(horizontalArrangement=Arrangement.spacedBy(12.dp)){
      Box(Modifier.weight(1f)){IosSecondaryButton("Auto Reset"){
       // Back to the exact detected camera geometry: centre on
