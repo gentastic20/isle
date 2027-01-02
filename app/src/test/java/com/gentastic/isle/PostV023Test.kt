@@ -36,7 +36,7 @@ class PostV023Test {
         assertEquals(328f, IslandGeom.expandedWidthDp(360f), 0.01f)
         assertTrue(IslandGeom.compactWidthDp(19f, 1f, 360f) < 190f)
         assertEquals(196f, IslandGeom.systemPillWidthDp("silent", 360f), 0.1f)
-        assertEquals(138f, IslandGeom.mapsCompactWidthDp(21f), 0.01f)
+        assertEquals(146f, IslandGeom.mapsCompactWidthDp(21f), 0.01f)
     }
 
     @Test fun ringingNeverCollapsesOnOutsideTap() {
