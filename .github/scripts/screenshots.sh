@@ -187,9 +187,9 @@ start_demo 0 finger-ok; sleep 3; shot 59-island-finger-ok
 start_demo 0 locked-open; sleep 3; shot 60-island-locked-open
 start_demo 0 timer-privacy; sleep 3; shot 61-island-timer-privacy
 start_demo 0 media-long expanded; sleep 3; shot 62-island-media-long
-adb shell am start -n "$PKG/.MainActivity" --ei tab 0 --es demo clear --es query appearance >/dev/null; sleep 3; shot 63-settings-cutout
-adb shell am start -n "$PKG/.MainActivity" --ei tab 0 --es demo clear --es query calibration >/dev/null; sleep 3; shot 64-settings-placement
-adb shell am start -n "$PKG/.MainActivity" --ei tab 0 --es demo clear --es query preset >/dev/null; sleep 3; shot 65-settings-presets
+start_demo 0 settings-appearance; sleep 3; shot 63-settings-cutout
+start_demo 0 settings-calibration; sleep 3; shot 64-settings-placement
+start_demo 0 settings-preset; sleep 3; shot 65-settings-presets
 # Landscape: fixed-at-camera default, then top-centre toggle off.
 adb shell settings put system accelerometer_rotation 0
 adb shell settings put system user_rotation 1
