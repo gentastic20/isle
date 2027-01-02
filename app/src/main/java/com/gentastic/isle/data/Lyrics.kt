@@ -55,6 +55,16 @@ object Lyrics {
         return current
     }
 
+    /** Fraction sung through the current line (karaoke fill). */
+    fun progressAt(lines: List<Line>, posMs: Long): Float {
+        var cur: Line? = null; var next: Line? = null
+        for (l in lines) { if (l.atMs <= posMs) cur = l else { next = l; break } }
+        val c = cur ?: return 0f
+        val end = next?.atMs ?: (c.atMs + 4000)
+        if (end <= c.atMs) return 1f
+        return ((posMs - c.atMs).toFloat() / (end - c.atMs)).coerceIn(0f, 1f)
+    }
+
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
 
     private fun get(url: String): String? {

@@ -2634,7 +2634,7 @@ private fun navInfo(s:IslandState.Live):NavInfo{
    if(lyricLine!=shownLyric){
     outgoingLyric=shownLyric;shownLyric=lyricLine
     lyricP.snapTo(0f)
-    lyricP.animateTo(1f,spring(dampingRatio=0.86f,stiffness=260f))
+    lyricP.animateTo(1f,spring(dampingRatio=0.88f,stiffness=170f))
     outgoingLyric=""}}
   Box(Modifier.fillMaxWidth().height(26.dp),
    contentAlignment=Alignment.CenterStart){
@@ -2645,21 +2645,35 @@ private fun navInfo(s:IslandState.Live):NavInfo{
      overflow=TextOverflow.Ellipsis,
      modifier=Modifier.graphicsLayer{
       val v=lyricP.value.coerceIn(0f,1f)
-      alpha=(1f-v)*0.92f;translationY=-9.dp.toPx()*v
-      val sc=1f-0.045f*v;scaleX=sc;scaleY=sc
+      alpha=(1f-v)*0.92f;translationY=0f
+      val sc=1f;scaleX=sc;scaleY=sc
       transformOrigin=TransformOrigin(0f,0.5f)
-      setBlur(outBlur,7f*v*v)})}
+      setBlur(outBlur,9f*v*v)})}
    if(shownLyric.isNotBlank()){
     val inBlur=remember{MorphBlurCache()}
-    Text(shownLyric,color=Color.White.copy(alpha=0.94f),fontSize=15.5.sp,
-     fontWeight=FontWeight.SemiBold,maxLines=1,
-     overflow=TextOverflow.Ellipsis,
-     modifier=Modifier.graphicsLayer{
+    // Karaoke fill (measured): dim line, bright frontier sweeps
+    // left-to-right as sung; chevron stays sharp throughout.
+    val sung=Lyrics.progressAt(lyricLines,pos)
+    Box(Modifier.graphicsLayer{
       val v=lyricP.value.coerceIn(0f,1f)
-      alpha=v*0.92f;translationY=11.dp.toPx()*(1f-v)
-      val sc=0.955f+0.045f*v;scaleX=sc;scaleY=sc
+      alpha=(0.35f+0.57f*v);translationY=8.dp.toPx()*(1f-v)
       transformOrigin=TransformOrigin(0f,0.5f)
-      setBlur(inBlur,7f*(1f-v)*(1f-v))})}
+      setBlur(inBlur,7f*(1f-v)*(1f-v))}){
+     Text(shownLyric,color=Color.White.copy(alpha=0.45f),
+      fontSize=15.5.sp,fontWeight=FontWeight.SemiBold,maxLines=1,
+      overflow=TextOverflow.Ellipsis)
+     Text(shownLyric,color=Color.White,fontSize=15.5.sp,
+      fontWeight=FontWeight.SemiBold,maxLines=1,
+      overflow=TextOverflow.Ellipsis,
+      modifier=Modifier.graphicsLayer{
+       compositingStrategy=CompositingStrategy.Offscreen}
+       .drawWithContent{drawContent()
+        val f=sung.coerceIn(0f,1f)
+        drawRect(brush=Brush.horizontalGradient(
+         0f to Color.White,(f).coerceAtMost(0.999f) to Color.White,
+         (f+0.04f).coerceAtMost(1f) to Color.Transparent,
+         1f to Color.Transparent),
+         blendMode=BlendMode.DstIn)})}}
    if(shownLyric.isNotBlank())Text("\u203a",
     color=Color.White.copy(alpha=0.45f),fontSize=18.sp,
     modifier=Modifier.align(Alignment.CenterEnd))}
@@ -2756,7 +2770,7 @@ private fun fmtMs(ms:Long):String{val sec=ms/1000
  LaunchedEffect(kind){if(kind!=shown){outgoing=shown;shown=kind
   p.snapTo(if(p.value>=0.99f)0f else (1f-p.value).coerceIn(0f,1f))
   val m=MorphMotion.spring(MorphMotion.Phase.SMALL)
-  p.animateTo(1f,spring(dampingRatio=m.damping,stiffness=m.stiffness))
+  p.animateTo(1f,spring(dampingRatio=0.62f,stiffness=210f))
   outgoing=null}}
  Box(Modifier.size(touch).pressPhysics(interaction,0.90f,2.4f,
    if(interactive)IsleHaptics.Kind.SELECT else null).clip(CircleShape)
@@ -2766,12 +2780,12 @@ private fun fmtMs(ms:Long):String{val sec=ms/1000
   outgoing?.let{old->
    IosGlyph(old,Color.White,Modifier.size(glyph).graphicsLayer{
     val v=p.value.coerceIn(0f,1f)
-    alpha=1f-v;val sc=scale*(1f-0.14f*v);scaleX=sc;scaleY=sc
+    alpha=1f-v;val sc=scale*(1f-0.85f*v);scaleX=sc;scaleY=sc
     setBlur(outBlur,9f*v*v)})}
   IosGlyph(shown,Color.White,Modifier.size(glyph).graphicsLayer{
    val v=p.value.coerceIn(0f,1f)
    alpha=if(outgoing!=null)v else 1f
-   val sc=scale*(if(outgoing!=null)0.86f+0.14f*v else 1f)
+   val sc=scale*(if(outgoing!=null)0.15f+0.85f*v else 1f)
    scaleX=sc;scaleY=sc
    setBlur(inBlur,if(outgoing!=null)9f*(1f-v)*(1f-v) else 0f)})}}
 @Composable private fun GlassButton(label:String,interactive:Boolean,onClick:()->Unit){
