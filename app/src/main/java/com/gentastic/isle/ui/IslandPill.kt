@@ -2653,18 +2653,49 @@ private fun navInfo(s:IslandState.Live):NavInfo{
     val inBlur=remember{MorphBlurCache()}
     // Karaoke fill (measured): dim line, bright frontier sweeps
     // left-to-right as sung; chevron stays sharp throughout.
+    // Overflow: smooth marquee scroll with physics -- dwell at
+    // the start, glide to the end at constant reading speed,
+    // dwell, spring back. Edge fade masks both ends while
+    // scrolling; short lines never move.
     val sung=Lyrics.progressAt(lyricLines,pos)
-    Box(Modifier.graphicsLayer{
+    var lyricBoxW by remember{mutableFloatStateOf(0f)}
+    var lyricTextW by remember{mutableFloatStateOf(0f)}
+    val lyricScroll=remember{Animatable(0f)}
+    val overflowPx=(lyricTextW-lyricBoxW).coerceAtLeast(0f)
+    LaunchedEffect(shownLyric,overflowPx){
+     lyricScroll.snapTo(0f)
+     if(overflowPx>4f)while(true){
+      delay(1400)
+      lyricScroll.animateTo(-overflowPx,
+       tween((overflowPx*22f).toInt().coerceIn(900,6000),
+        easing=CubicBezierEasing(0.37f,0f,0.63f,1f)))
+      delay(1100)
+      lyricScroll.animateTo(0f,
+       spring(dampingRatio=0.82f,stiffness=120f))}}
+    Box(Modifier.fillMaxWidth().clip(RectangleShape)
+     .onSizeChanged{lyricBoxW=it.width.toFloat()}
+     .graphicsLayer{
       val v=lyricP.value.coerceIn(0f,1f)
       alpha=(0.35f+0.57f*v);translationY=8.dp.toPx()*(1f-v)
       transformOrigin=TransformOrigin(0f,0.5f)
       setBlur(inBlur,7f*(1f-v)*(1f-v))}){
+     Box(Modifier.graphicsLayer{
+       translationX=lyricScroll.value
+       compositingStrategy=CompositingStrategy.Offscreen}
+      .drawWithContent{drawContent()
+       if(overflowPx>4f){
+        val fade=(28.dp.toPx()/size.width).coerceAtMost(0.2f)
+        drawRect(brush=Brush.horizontalGradient(
+         0f to Color.Transparent,fade to Color.White,
+         (1f-fade) to Color.White,1f to Color.Transparent),
+         blendMode=BlendMode.DstIn)}}){
      Text(shownLyric,color=Color.White.copy(alpha=0.45f),
       fontSize=15.5.sp,fontWeight=FontWeight.SemiBold,maxLines=1,
-      overflow=TextOverflow.Ellipsis)
+      softWrap=false,overflow=TextOverflow.Clip,
+      onTextLayout={lyricTextW=it.size.width.toFloat()})
      Text(shownLyric,color=Color.White,fontSize=15.5.sp,
       fontWeight=FontWeight.SemiBold,maxLines=1,
-      overflow=TextOverflow.Ellipsis,
+      softWrap=false,overflow=TextOverflow.Clip,
       modifier=Modifier.graphicsLayer{
        compositingStrategy=CompositingStrategy.Offscreen}
        .drawWithContent{drawContent()
@@ -2673,7 +2704,7 @@ private fun navInfo(s:IslandState.Live):NavInfo{
          0f to Color.White,(f).coerceAtMost(0.999f) to Color.White,
          (f+0.04f).coerceAtMost(1f) to Color.Transparent,
          1f to Color.Transparent),
-         blendMode=BlendMode.DstIn)})}}
+         blendMode=BlendMode.DstIn)})}}}
    if(shownLyric.isNotBlank())Text("\u203a",
     color=Color.White.copy(alpha=0.45f),fontSize=18.sp,
     modifier=Modifier.align(Alignment.CenterEnd))}
