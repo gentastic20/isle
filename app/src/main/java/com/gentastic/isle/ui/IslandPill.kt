@@ -177,9 +177,10 @@ private val LocalVoiceWavePhase=compositionLocalOf<androidx.compose.runtime.Stat
  val prefs=remember{Prefs(prefCtx.applicationContext)}
  var prefTick by remember{mutableStateOf(0)}
  DisposableEffect(prefs){val l=prefs.listen{k->
-   if(k==null||k.startsWith("ind")||k=="hairline")prefTick++}
+   if(k==null||k.startsWith("ind")||k=="hairline"||k.startsWith("excl")||k=="animSpeed")prefTick++}
   onDispose{prefs.unlisten(l)}}
  @Suppress("UNUSED_EXPRESSION") prefTick
+ MorphMotion.speedMultiplier=prefs.animSpeed
  val indSize=prefs.indSize.coerceIn(0.6f,1.4f)
  val hairlineDp=prefs.hairline.coerceIn(0.5f,2.0f)
  val showCamera=!preview&&privacy.camera&&prefs.indCamera
@@ -436,7 +437,10 @@ private val LocalVoiceWavePhase=compositionLocalOf<androidx.compose.runtime.Stat
  val (idleWF,idleHF)=IslandGeom.idleSizeDp(idleMode,holeWDp,holeHDp,
   calibScaleX,calibScaleY,calibShape,privacyActive)
  val idleW=(idleWF*prefs.blankScale).dp
- val compactW=(IslandGeom.compactWidthDp(holeWDp,calibScaleX,if(screenWDp>0f)screenWDp else 360f)*prefs.compactScale).dp
+ val holeGuardDp=IslandGeom.exclusionGuardDp(holeWDp,holeHDp,
+  prefs.exclScale,prefs.exclPad)
+ val compactW=(IslandGeom.compactWidthDp(holeWDp,calibScaleX,
+  if(screenWDp>0f)screenWDp else 360f,holeGuardDp)*prefs.compactScale).dp
  val compactHF=IslandGeom.pillHeightDp(holeHDp,calibScaleY)
  val pillH=compactHF.dp
  val idleH=(idleHF*prefs.blankScale).dp
@@ -454,7 +458,7 @@ private val LocalVoiceWavePhase=compositionLocalOf<androidx.compose.runtime.Stat
   return when(s){
    is IslandState.Idle->Pair(idleW,idleH)
    is IslandState.Media->when{
-    exp->Pair(expandedW,if(prefs.lyrics&&lyricVis)202.dp else 170.dp)
+    exp->Pair(expandedW,IslandGeom.mediaExpandedHeightDp(prefs.lyrics&&lyricVis).dp)
     // Minimal main shell is a capsule at pill height (Apple:
     // idle-width pill + detached bubble), never the fit-camera
     // idle disc: that read as an empty black circle beside
@@ -515,7 +519,7 @@ private val LocalVoiceWavePhase=compositionLocalOf<androidx.compose.runtime.Stat
     isFlash(s)&&exp->Pair(
      minOf(expandedW.value*0.48f,164f).dp,188.dp)
     // Flashlight compact: torch glyph only beside the lens.
-    isFlash(s)->Pair(maxOf(idleW+64.dp,124.dp),pillH)
+    isFlash(s)->Pair(maxOf(idleW+52.dp,108.dp),pillH)
     else->Pair(IslandGeom.systemPillWidthDp("silent",
       if(screenWDp>0f)screenWDp else 360f).dp,pillH)}
    // 84 = 12+12 pad + 60 row (52-54dp stop control);
@@ -527,7 +531,7 @@ private val LocalVoiceWavePhase=compositionLocalOf<androidx.compose.runtime.Stat
    is IslandState.TimerPicker->Pair(expandedW,140.dp)
    else->Pair(idleW,idleH)}}
  val (tw0,th0)=sizeFor(displayed,shownExpanded,shownMinimal)
- val tw=if(stackActive)expandedW else if(privacyActive&&!shownExpanded&&!shownMinimal&&secondary==null)tw0+20.dp else tw0
+ val tw=if(stackActive)expandedW else if(privacyActive&&!shownExpanded&&!shownMinimal&&secondary==null)tw0+IslandGeom.PRIVACY_WIDEN_DP.dp else tw0
  val th=if(stackActive)
   IslandGeom.stackHeightDp(allActivities.size).dp else th0
  val big=stackActive||shownExpanded||displayed is IslandState.TimerPicker||
@@ -577,10 +581,8 @@ private val LocalVoiceWavePhase=compositionLocalOf<androidx.compose.runtime.Stat
  var pressed by remember{mutableStateOf(false)}
  val pressScale by animateFloatAsState(if(pressed&&!big)0.96f else 1f,
   spring(dampingRatio=0.55f,stiffness=380f),label="press")
- // Central exclusion zone: physical hole (calibrated) + clearance.
- // No glyph/text may render inside it -- the lens hides it (Gen's
- // S24 photos: title/countdown/label ran under the camera).
- val holeGuardDp=(maxOf(holeWDp,holeHDp)*calibScaleX).coerceIn(16f,30f)+12f
+ // Exclusion perimeter defined with compact width above:
+ // exact cutout + user clearance, nothing renders inside.
  val ctx0=LocalContext.current
  fun openApp(){val d=displayed
   // Timer/stopwatch tap opens that Clock tab directly: the
@@ -1365,7 +1367,9 @@ private class CoordsHolder{var c:LayoutCoordinates?=null}
     cache.effect}}
  val stepPx=with(androidx.compose.ui.platform.LocalDensity.current){
   0.25f.dp.toPx()}
- Box(Modifier.fillMaxSize()){
+ Box(Modifier.fillMaxSize().layout{measurable,constraints->
+   val pl=measurable.measure(constraints)
+   layout(constraints.maxWidth,constraints.maxHeight){pl.place(0,0)}}){
   // Compact (14,7) 24dp -> expanded (18,16) 56dp: the same
   // 56dp composable on both endpoints, so scale alone lands
   // pixel-exact with MediaExpanded's header slot.
@@ -1509,7 +1513,7 @@ private fun presenceAlpha(dip:Float)=
   (state is IslandState.Call&&!state.incoming)||
   (state is IslandState.Live&&!isNavLive(state)))
  val padH=when{minimal->0.dp;stack->14.dp;flashExp->10.dp;
-  bigLayer->18.dp;else->14.dp}
+  bigLayer->18.dp;else->10.dp}
  val padV=when{minimal->0.dp;stack->12.dp;flashExp->10.dp;
   singleRowExp->12.dp;state is IslandState.Peek->10.dp;
   bigLayer->16.dp;else->4.dp}
@@ -1536,7 +1540,10 @@ private fun presenceAlpha(dip:Float)=
 @Composable private fun HoleSlots(holeGuardDp:Float,
  leading:@Composable BoxScope.()->Unit,trailing:@Composable BoxScope.()->Unit){
  val shift=HoleGuard.mirroredInset(LocalHoleShift.current)
- Row(Modifier.fillMaxWidth().padding(end=shift.dp).offset(x=shift.dp),
+ val exclCtx=LocalContext.current
+ val exclShift=Prefs(exclCtx.applicationContext).exclX
+ Row(Modifier.fillMaxWidth().padding(end=shift.dp)
+  .offset(x=(shift+exclShift).dp),
   verticalAlignment=Alignment.CenterVertically){
   Box(Modifier.weight(1f),contentAlignment=Alignment.CenterStart){leading()}
   Spacer(Modifier.width(holeGuardDp.dp))
@@ -1988,7 +1995,7 @@ private fun presenceAlpha(dip:Float)=
  // swings open around its left leg with a blur resolve;
  // lock reverses it. One spring, no hard swap.
  val openF by animateFloatAsState(if(s.open)1f else 0f,
-  spring(dampingRatio=0.82f,stiffness=300f),label="lockOpen")
+  spring(dampingRatio=0.74f,stiffness=210f),label="lockOpen")
  val lockBlur=remember{MorphBlurCache()}
  Box(Modifier.fillMaxWidth().padding(start=6.dp),
   contentAlignment=Alignment.CenterStart){
@@ -1999,8 +2006,8 @@ private fun presenceAlpha(dip:Float)=
        3f*kotlin.math.sin(openF.coerceIn(0f,1f)*3.14159f))}){
     val w=size.width;val h=size.height
     val stroke=w*0.15f
-    val lift=openF*h*0.10f
-    val swing=openF*20f
+    val lift=openF*h*0.16f
+    val swing=openF*34f
     // Shackle swings around the left leg pivot.
     withTransform({
      rotate(-swing,Offset(w*0.26f,h*0.54f))
@@ -2513,7 +2520,7 @@ private fun navInfo(s:IslandState.Live):NavInfo{
 @Composable private fun MinimalGlyph(s:IslandState,diameter:Dp=37.dp){when(s){
  is IslandState.Recording->Box(Modifier.size(13.dp).clip(CircleShape).background(Color(0xFFFF453A)))
  is IslandState.Locked->LockedContent(s,31f)
- is IslandState.Media->TrackArt(s,diameter*0.78f)
+ is IslandState.Media->TrackArt(s,diameter*0.92f,circle=true)
  // Glyphs sit smaller than the disc that carries them, scaled
  // from the disc diameter so a calibration change cannot push
  // them into the hairline.
@@ -2624,7 +2631,7 @@ private fun navInfo(s:IslandState.Live):NavInfo{
   val lyricLine=if(lyricsOn)Lyrics.lineAt(lyricLines,pos) else ""
   SideEffect{IslandStore.lyricVisible.value=
    lyricsOn&&lyricLine.isNotBlank()}
-  if(lyricsOn){
+  if(lyricsOn&&lyricLine.isNotBlank()){
   Spacer(Modifier.height(8.dp))
   // BitChord/Apple line change: outgoing line blurs, lifts and
   // shrinks away while the incoming rises from below through
@@ -3453,7 +3460,8 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
 @Composable fun IslandPreview(modifier:Modifier=Modifier,
  active:Boolean=true,holeWDp:Float=18f,holeHDp:Float=18f,
  calibScaleX:Float=1f,calibScaleY:Float=1f,
- calibShape:String="circle",idleMode:String="camera"){
+ calibShape:String="circle",idleMode:String="camera",
+ calibOffsetX:Float=0f,calibOffsetY:Float=0f){
  // #14: mirror the live island when an activity is actually
  // up instead of cycling unrelated demo scenes over it; the
  // demo cycle only runs while the real island is idle.
@@ -3467,7 +3475,7 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
  val timerEnd=remember{
   System.currentTimeMillis()+(14*60+59)*1000L}
  val durations=listOf(3400L,3200L,3000L,3400L,3400L,
-  1500L,2600L,3200L,2600L,3400L,1800L)
+  1500L,2600L,3200L,2600L,3400L,2200L,1800L)
  LaunchedEffect(active,liveActive){
   if(!active||liveActive)return@LaunchedEffect
   while(true){
@@ -3510,6 +3518,7 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
    true,true)
   8->Triple(IslandState.Hello,false,null)
   9->Triple(IslandState.Alert("Silent","","","silent"),false,null)
+  10->Triple(IslandState.Locked(open=true),false,null)
   else->Triple(IslandState.Idle,false,null)}
  BoxWithConstraints(modifier.fillMaxWidth().height(264.dp)
   .clip(RoundedCornerShape(28.dp))
@@ -3524,7 +3533,7 @@ private val iconCache=object:LinkedHashMap<String,Bitmap>(16,0.75f,true){
    Text("isle",color=Color.White.copy(alpha=0.92f),
     fontFamily=IsleScript,fontSize=30.sp,maxLines=1,
     softWrap=false)}
-  Box(Modifier.padding(top=12.dp)){IslandPill(scene.first,idleMode,holeWDp,holeHDp,
+  Box(Modifier.padding(top=12.dp).offset(x=calibOffsetX.coerceIn(-60f,60f).dp,y=calibOffsetY.coerceIn(-20f,60f).dp)){IslandPill(scene.first,idleMode,holeWDp,holeHDp,
    calibScaleX,calibScaleY,
    maxWDp=(stageW-32f).coerceIn(260f,408f),
    calibShape=calibShape,screenWDp=stageW,
