@@ -58,8 +58,8 @@ class MorphMotionTest {
     }
 
     @Test fun oneSpringPerPhaseAndSlowerThanV029() {
-        assertTrue(MorphMotion.spring(MorphMotion.Phase.EXPAND).stiffness == 255f)
-        assertTrue(MorphMotion.spring(MorphMotion.Phase.COLLAPSE).stiffness == 340f)
+        assertTrue(MorphMotion.spring(MorphMotion.Phase.EXPAND).stiffness == 185f)
+        assertTrue(MorphMotion.spring(MorphMotion.Phase.COLLAPSE).stiffness == 255f)
         assertEquals(MorphMotion.Phase.EXPAND, MorphMotion.phase(
             null, null, 360f, 196f, 125f, 38f))
         assertEquals(MorphMotion.Phase.COLLAPSE, MorphMotion.phase(

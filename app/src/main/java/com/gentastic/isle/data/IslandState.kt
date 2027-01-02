@@ -482,6 +482,9 @@ object IslandStore{
   * rim so placement against the camera is unmistakable
   * (behaviour studied from Arusaky/Dynamic-Island-). */
  val calibrating=MutableStateFlow(false)
+ /** Expanded media currently shows a lyric line: shell height
+  * follows it so a blank intro never leaves an empty band. */
+ val lyricVisible=MutableStateFlow(false)
  @Volatile var accessibilityConnected=false
  private var lastAccessibilityMs=0L
  private var pendingFg:String?=null

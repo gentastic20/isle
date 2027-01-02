@@ -27,9 +27,9 @@ internal object MorphMotion {
     data class Spring(val damping: Float, val stiffness: Float)
 
     fun spring(phase: Phase): Spring = when (phase) {
-        Phase.EXPAND -> Spring(0.84f, 255f)
-        Phase.COLLAPSE -> Spring(0.92f, 340f)
-        Phase.SMALL -> Spring(0.78f, 320f)
+        Phase.EXPAND -> Spring(0.80f, 185f)
+        Phase.COLLAPSE -> Spring(0.88f, 255f)
+        Phase.SMALL -> Spring(0.72f, 235f)
     }
 
     /** Classify a geometry transition from the previous and new
@@ -83,13 +83,13 @@ internal object MorphMotion {
      * peaks near the midpoint, then resolves to zero (no offscreen
      * pass survives a settled morph). Content-only; the shell stays
      * flat black alpha 1 every frame. */
-    fun layer(r0: Float, presence: Float, maxBlurDp: Float = 4f): Layer {
+    fun layer(r0: Float, presence: Float, maxBlurDp: Float = 5f): Layer {
         val w = presence.coerceIn(0f, 1f)
         val r = r0.coerceIn(0f, 1f)
         val (a, b) = window(w)
         val alpha = smooth(a, b, r)
         val ease = r * r * (3f - 2f * r)
-        val depth = 0.05f + 0.03f * w
+        val depth = 0.07f + 0.03f * w
         val scale = 1f - depth * (1f - ease)
         val baseBlur = maxBlurDp * Math.pow(
             (1f - alpha).toDouble(), 0.85).toFloat()
@@ -97,7 +97,7 @@ internal object MorphMotion {
         // Cap 2.6dp: at 4-6dp the expand mid-morph read as a
         // horizontal smear ghost wider than the content and
         // recording/stack grows looked like empty ovals (#9/#4).
-        val blur = (baseBlur + dip).coerceIn(0f, 2.6f)
+        val blur = (baseBlur + dip).coerceIn(0f, 3.4f)
         val translationY = (1f - ease) * 3.5f * (1f - w)
         return Layer(alpha, scale, blur, translationY)
     }
@@ -120,7 +120,7 @@ internal object MorphMotion {
         return Layer(
             alpha = (start.alpha * (1f - t)).coerceIn(0f, 1f),
             scale = start.scale - 0.03f * t,
-            blurDp = (start.blurDp + 1.0f * t).coerceIn(0f, 2.6f),
+            blurDp = (start.blurDp + 1.0f * t).coerceIn(0f, 3.4f),
             translationYDp = start.translationYDp - 3f * t,
         )
     }

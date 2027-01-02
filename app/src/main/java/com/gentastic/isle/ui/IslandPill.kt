@@ -453,7 +453,7 @@ private val LocalVoiceWavePhase=compositionLocalOf<androidx.compose.runtime.Stat
   return when(s){
    is IslandState.Idle->Pair(idleW,idleH)
    is IslandState.Media->when{
-    exp->Pair(expandedW,if(prefs.lyrics)232.dp else 180.dp)
+    exp->Pair(expandedW,if(prefs.lyrics&&IslandStore.lyricVisible.collectAsState().value)202.dp else 170.dp)
     // Minimal main shell is a capsule at pill height (Apple:
     // idle-width pill + detached bubble), never the fit-camera
     // idle disc: that read as an empty black circle beside
@@ -720,6 +720,16 @@ private val LocalVoiceWavePhase=compositionLocalOf<androidx.compose.runtime.Stat
  // (tap-switch: old primary drops into the bubble) instead of an
  // instant glyph cut. Read in the layer phase only.
  val bubbleGlyphMorph=remember{Animatable(1f)}
+ // Secondary-swap waterdrop: tapping the bubble merges it back
+ // into the shell (neck pinch, glyph blur) while the shell
+ // content cross-blurs, then the old primary re-splits as the
+ // new bubble. swapP 0->1 drives an effective bubble fraction
+ // dipping to near-merged at the midpoint on the SMALL spring.
+ val swapP=remember{Animatable(1f)}
+ val effBubbleFrac=remember{derivedStateOf{
+  val f=bubbleFrac.value.coerceIn(0f,1f)
+  val dip=kotlin.math.sin(swapP.value.coerceIn(0f,1f)*3.14159f)
+  (f*(1f-0.92f*dip)).coerceIn(0f,1f)}}
  // Hit gating crosses only twice per split/merge, so composition
  // never subscribes to per-frame bubble progress. A budding or
  // merged bubble is visually invisible and must not eat taps
@@ -734,6 +744,10 @@ private val LocalVoiceWavePhase=compositionLocalOf<androidx.compose.runtime.Stat
   if(k!=null&&lastBubbleGlyphKey!=null&&k!=lastBubbleGlyphKey&&
    bubbleState!=null){
    val gv=bubbleGlyphMorph.velocity
+   swapP.snapTo(0f)
+   launch{val m2=MorphMotion.spring(MorphMotion.Phase.SMALL)
+    swapP.animateTo(1f,spring(dampingRatio=m2.damping,
+     stiffness=m2.stiffness))}
    bubbleGlyphMorph.snapTo(0f)
    val m=MorphMotion.spring(MorphMotion.Phase.SMALL)
    bubbleGlyphMorph.animateTo(1f,spring(dampingRatio=m.damping,
@@ -965,7 +979,7 @@ private val LocalVoiceWavePhase=compositionLocalOf<androidx.compose.runtime.Stat
    val r=minOf(44.dp.toPx(),sh/2f)
    for(i in 3 downTo 1){val grow=i*2.2.dp.toPx()
     val expansion=((sh-compactPx)/(120.dp.toPx()-compactPx)).coerceIn(0f,1f)
-    drawRoundRect(Color.Black.copy(alpha=0.02f*expansion/i),
+    drawRoundRect(Color.Black.copy(alpha=(0.010f+0.045f*expansion)/i),
      Offset(left-grow,top-grow*0.30f+i*0.17.dp.toPx()),
      Size(sw+grow*2f,sh+grow*0.85f),CornerRadius(r+grow,r+grow))}}
   // Flat opaque black shell in every presentation, with a very
@@ -1028,7 +1042,7 @@ private val LocalVoiceWavePhase=compositionLocalOf<androidx.compose.runtime.Stat
     // Droplet stretch: while the bubble splits/merges the
     // shell elongates a touch toward it, then relaxes.
     val stretch=kotlin.math.sin(locationAnim.value*3.14159f)+
-     kotlin.math.sin(bubbleFrac.value.coerceIn(0f,1f)*3.14159f)
+     kotlin.math.sin(effBubbleFrac.value.coerceIn(0f,1f)*3.14159f)
     scaleX=sc*(1f+0.028f*stretch);scaleY=sc*(1f-0.012f*stretch)
     transformOrigin=TransformOrigin(0.5f,0.5f)
     renderEffect=null}
@@ -1173,7 +1187,7 @@ private val LocalVoiceWavePhase=compositionLocalOf<androidx.compose.runtime.Stat
   // splits/merges (WaterDrop.DropletNeck): drawn after the shell,
   // under the bubble, flat opaque black. Draw-phase only, and it
   // reads nothing once detached/absent, so idle redraw stays zero.
-  DropletNeck(bubbleFrac,wState,hState,lastBubbleW[0],compactHF,
+  DropletNeck(effBubbleFrac,wState,hState,lastBubbleW[0],compactHF,
    IslandGeom.TOUCH_TOP_DP,IslandGeom.SIDE_GAP_DP,wiggle,hairlineDp,
    "right",presenceAlphaState,centreOffsetDp,fixedCentreDp)
   // Detached bubble beside the shell: the shrunk primary
@@ -1211,7 +1225,7 @@ private val LocalVoiceWavePhase=compositionLocalOf<androidx.compose.runtime.Stat
       centreOffsetDp.dp.toPx()))+
       wState.value.roundToPx()/2f
      val x=dropletBubbleLeftPx(shellRight,bw.toFloat(),
-      IslandGeom.SIDE_GAP_DP.dp.toPx(),bubbleFrac.value)
+      IslandGeom.SIDE_GAP_DP.dp.toPx(),effBubbleFrac.value)
       .coerceAtMost((rw-bw-pad).toFloat())
      bubbleFracX[0]=(x-pad)-(x-pad).toInt()
      layout(rw,rh){placeable.place((x-pad).toInt(),
@@ -1224,7 +1238,7 @@ private val LocalVoiceWavePhase=compositionLocalOf<androidx.compose.runtime.Stat
      if(shownMinimal)IslandStore.minimal.value=false
      else if(sec!=null)IslandStore.focusActivity(sec.key)}
     .graphicsLayer{
-     val f=bubbleFrac.value
+     val f=effBubbleFrac.value
      scaleX=dropletScaleX(f);scaleY=dropletScaleY(f)
      // Opaque almost immediately: a translucent grey droplet over
      // the wallpaper breaks the flat-black shell it budded from.
@@ -1235,14 +1249,14 @@ private val LocalVoiceWavePhase=compositionLocalOf<androidx.compose.runtime.Stat
      alpha=(f*4f).coerceIn(0f,1f)*presenceAlphaState.value
      translationX=wiggle.value.dp.toPx()+bubbleFracX[0]
      transformOrigin=TransformOrigin(0.5f,0.5f)}
-    .drawBehind{val f=bubbleFrac.value.coerceIn(0f,1f)
+    .drawBehind{val f=effBubbleFrac.value.coerceIn(0f,1f)
      if(f>0.01f)for(i in 3 downTo 1){val grow=i*2.0.dp.toPx()
-      drawCircle(Color.Black.copy(alpha=0.0025f*f),
+      drawCircle(Color.Black.copy(alpha=0.012f*f),
        size.minDimension/2f+grow,
        Offset(size.width/2f,size.height/2f+i*1.0.dp.toPx()))}}
     .padding(6.dp).clip(CircleShape)
     .drawWithContent{
-     val f=bubbleFrac.value.coerceIn(0f,1f)
+     val f=effBubbleFrac.value.coerceIn(0f,1f)
      if(f>0.01f){
       drawCircle(Color.Black,size.minDimension/2f,center)
       drawContent()
@@ -1256,7 +1270,7 @@ private val LocalVoiceWavePhase=compositionLocalOf<androidx.compose.runtime.Stat
     // effect, null once settled or invisible, so idle cost stays
     // zero. Blur is on the glyph only, inside the crisp shell.
     bubbleGlyph?.let{glyph->Box(Modifier.graphicsLayer{
-     val f=bubbleFrac.value.coerceIn(0f,1f)
+     val f=effBubbleFrac.value.coerceIn(0f,1f)
      val g=bubbleGlyphMorph.value.coerceIn(0f,1f)
      alpha=0.55f+0.45f*g
      val splitBlur=if(f<=0.01f||f>=0.99f)0f else 14f*(1f-f)*(1f-f)
@@ -1538,7 +1552,7 @@ private fun presenceAlpha(dip:Float)=
   is IslandState.Media->if(minimal)Unit
    else if(expanded)MediaExpanded(s,interactive,holeGuardDp,hideShared)
    else HoleSlots(holeGuardDp,
-    {if(hideShared)Spacer(Modifier.size((27f*scaleF).dp)) else TrackArt(s,(27f*scaleF).dp)},
+    {if(hideShared)Spacer(Modifier.size((25f*scaleF).dp)) else TrackArt(s,(25f*scaleF).dp)},
     {if(hideShared)Spacer(Modifier.width(18.dp).height(14.dp))
      else Wave(s.playing,(18f*scaleF).dp)})
   is IslandState.Timer->if(minimal)Unit
@@ -1725,9 +1739,7 @@ private fun presenceAlpha(dip:Float)=
   now=System.currentTimeMillis()}}
  val sec=if(startedAtMs>0)((now-startedAtMs)/1000)
   .coerceAtLeast(0) else 0L
- Text(fmtRem(sec),color=color,fontSize=size,
-  fontWeight=FontWeight.SemiBold,style=Tabular,
-  maxLines=1,softWrap=false)}
+ RollingDigits(fmtRem(sec),color,size)}
 /** Recording (screen or voice): countdown ring + numeral,
  * then red dot with elapsed trailing in compact (leading
  * glyph only when a minimal bubble is present), and an
@@ -1742,7 +1754,7 @@ private fun presenceAlpha(dip:Float)=
    verticalAlignment=Alignment.CenterVertically){
    VoiceWave(Modifier.weight(1f).height(36.dp),trail=true)
    Spacer(Modifier.width(16.dp))
-   if(s.countdown>0)Text(s.countdown.toString(),color=red,fontSize=22.sp,fontWeight=FontWeight.SemiBold,style=Tabular)
+   if(s.countdown>0)RollingDigits(s.countdown.toString(),red,22.sp)
    else ElapsedClock(s.startedAtMs,red,22.sp)
    Spacer(Modifier.width(16.dp))
    Box(Modifier.size(52.dp).clip(CircleShape).border(3.dp,Color.White,CircleShape)
@@ -1796,9 +1808,8 @@ private fun presenceAlpha(dip:Float)=
     else Box(Modifier.size((13f*scaleF).dp).clip(CircleShape)
      .background(red))}},
   {when{
-    s.countdown>0->Text(s.countdown.toString(),
-     color=Color.White,fontSize=(20f*scaleF).sp,
-     fontWeight=FontWeight.SemiBold,style=Tabular)
+    s.countdown>0->RollingDigits(s.countdown.toString(),
+     Color.White,(20f*scaleF).sp)
     else->ElapsedClock(s.startedAtMs,
      if(s.voice)red else Color.White,(14f*scaleF).sp)}})}
 /** Ongoing-call dotted waveform (Apple compact ref): five
@@ -2131,8 +2142,8 @@ private fun presenceAlpha(dip:Float)=
     .padding(horizontal=18.dp,vertical=12.dp)){
     Text("Start Timer",color=Color.White,fontSize=15.sp,fontWeight=FontWeight.SemiBold)}
    Spacer(Modifier.weight(1f))
-   Text(fmtRem(shownSeconds.toLong()),color=Color(0xFFFF9F0A),
-    fontSize=34.sp,fontWeight=FontWeight.SemiBold,style=Tabular)}}}
+   RollingDigits(fmtRem(shownSeconds.toLong()),
+    Color(0xFFFF9F0A),34.sp)}}}
 /** All active cards stack (pull down on expanded). Tap a
  * card to focus it expanded; swipe a card sideways to end
  * that task -- destructive ends (timer cancel, recording
@@ -2397,8 +2408,9 @@ private fun navInfo(s:IslandState.Live):NavInfo{
   val isStopwatch=s.subText.equals("Stopwatch",true)&&s.startedAtMs>0L
   HoleSlots(holeGuardDp,{if(isStopwatch)StopwatchGlyph((24f*scaleF).dp,s.startedAtMs,s.paused) else AppIcon(s.pkg,(24f*scaleF).dp)},
    {if(isStopwatch)ElapsedText(s.startedAtMs,13.sp,Color(0xFFFF9F0A))
-    else Text(if(s.progress in 1..100)"${s.progress}%"
-     else s.text.ifBlank{s.title},
+    else if(s.progress in 1..100)
+     RollingDigits("${s.progress}%",Color(0xFF30D158),(15f*scaleF).sp)
+    else Text(s.text.ifBlank{s.title},
      color=Color(0xFF30D158),fontSize=(15f*scaleF).sp,style=Tabular,
      fontWeight=FontWeight.SemiBold,maxLines=1,
      overflow=TextOverflow.Ellipsis)})
@@ -2451,9 +2463,8 @@ private fun navInfo(s:IslandState.Live):NavInfo{
   Row(Modifier.fillMaxWidth().fillMaxHeight(),verticalAlignment=Alignment.CenterVertically){
   Column(Modifier.weight(1f)){
    HoleSlots(holeGuardDp,{AppIcon(s.pkg)},
-    {if(s.progress>=0)Text("${s.progress}%",
-      color=Color(0xFF30D158),fontSize=15.sp,
-      fontWeight=FontWeight.SemiBold,style=Tabular)})
+    {if(s.progress>=0)RollingDigits("${s.progress}%",
+      Color(0xFF30D158),15.sp)})
    Spacer(Modifier.height(8.dp))
    Text(s.title,color=Color.White,fontSize=16.sp,
     fontWeight=FontWeight.SemiBold,maxLines=1,
@@ -2550,18 +2561,19 @@ private fun navInfo(s:IslandState.Live):NavInfo{
  val elapsed=(nowMs-startedAtMs).coerceAtLeast(0)
  val mm=elapsed/60_000;val ss=(elapsed/1000)%60
  val cc=(elapsed/10)%100
- Text(String.format("%02d:%02d.%02d",mm,ss,cc),
-  color=Color(0xFFFF9F0A),fontSize=34.sp,
-  fontWeight=FontWeight.SemiBold,style=Tabular,
-  maxLines=1,softWrap=false)}
+ Row(verticalAlignment=Alignment.CenterVertically){
+  RollingDigits(String.format("%02d:%02d",mm,ss),
+   Color(0xFFFF9F0A),34.sp)
+  Text(String.format(".%02d",cc),color=Color(0xFFFF9F0A),
+   fontSize=34.sp,fontWeight=FontWeight.SemiBold,style=Tabular,
+   maxLines=1,softWrap=false)}}
 @Composable private fun ElapsedText(startMs:Long,size:TextUnit=15.sp,color:Color=Color(0xFF30D158)){
  var now by remember{mutableLongStateOf(System.currentTimeMillis())}
  LaunchedEffect(startMs){while(true){
   delay(1000L-(System.currentTimeMillis()%1000L)+1L)
   now=System.currentTimeMillis()}}
  val sec=((now-startMs)/1000).coerceAtLeast(0)
- Text(String.format("%d:%02d",sec/60,sec%60),color=color,
-  fontSize=size,fontWeight=FontWeight.SemiBold,style=Tabular,maxLines=1,softWrap=false)}
+ RollingDigits(String.format("%d:%02d",sec/60,sec%60),color,size)}
 /** Apple expanded Now Playing (371x196): 56dp artwork with
  * title/artist beside it and the waveform trailing, scrubber with
  * elapsed/remaining under its ends, centred transport controls.
@@ -2606,8 +2618,10 @@ private fun navInfo(s:IslandState.Live):NavInfo{
      Lyrics.fetch(s.title,s.artist,s.durationMs)}}
   val lyricsOn=Prefs(lyricCtx).lyrics
   val lyricLine=if(lyricsOn)Lyrics.lineAt(lyricLines,pos) else ""
+  SideEffect{IslandStore.lyricVisible.value=
+   lyricsOn&&lyricLine.isNotBlank()}
   if(lyricsOn){
-  Spacer(Modifier.height(10.dp))
+  Spacer(Modifier.height(8.dp))
   // BitChord/Apple line change: outgoing line blurs, lifts and
   // shrinks away while the incoming rises from below through
   // blur into focus -- one spring drives both, complementary
@@ -2621,7 +2635,7 @@ private fun navInfo(s:IslandState.Live):NavInfo{
     lyricP.snapTo(0f)
     lyricP.animateTo(1f,spring(dampingRatio=0.86f,stiffness=260f))
     outgoingLyric=""}}
-  Box(Modifier.fillMaxWidth().height(30.dp),
+  Box(Modifier.fillMaxWidth().height(26.dp),
    contentAlignment=Alignment.CenterStart){
    if(outgoingLyric.isNotBlank()){
     val outBlur=remember{MorphBlurCache()}
@@ -2644,10 +2658,16 @@ private fun navInfo(s:IslandState.Live):NavInfo{
       alpha=v*0.92f;translationY=11.dp.toPx()*(1f-v)
       val sc=0.955f+0.045f*v;scaleX=sc;scaleY=sc
       transformOrigin=TransformOrigin(0f,0.5f)
-      setBlur(inBlur,7f*(1f-v)*(1f-v))})}}
-  Spacer(Modifier.height(10.dp))}
+      setBlur(inBlur,7f*(1f-v)*(1f-v))})}
+   if(shownLyric.isNotBlank())Text("\u203a",
+    color=Color.White.copy(alpha=0.45f),fontSize=18.sp,
+    modifier=Modifier.align(Alignment.CenterEnd))}
+  Spacer(Modifier.height(8.dp))}
   var barW by remember{mutableFloatStateOf(1f)}
-  Box(Modifier.fillMaxWidth().height(16.dp)
+  Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+   RollingDigits(fmtMs(pos),Color.White.copy(alpha=0.65f),12.sp)
+   Spacer(Modifier.width(10.dp))
+  Box(Modifier.weight(1f).height(20.dp)
    .onSizeChanged{barW=it.width.toFloat().coerceAtLeast(1f)}
    .pointerInput(interactive,dur){if(interactive&&dur>0){
     detectTapGestures{off:Offset->
@@ -2660,29 +2680,42 @@ private fun navInfo(s:IslandState.Live):NavInfo{
      onDragEnd={scrub?.let{MediaControls.seekTo((dur*it).toLong())};scrub=null},
      onDragCancel={scrub=null})}},
    contentAlignment=Alignment.CenterStart){
-   Box(Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp))
-    .background(Color.White.copy(alpha=0.30f)))
-   // Scrubber fraction springs between position ticks: the
-   // fill glides instead of stepping every 500ms, and no
-   // slot in the card ever reflows (fixed art/title/lyric/
-   // control heights), so the media card never shifts.
+   Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp))
+    .background(Color.White.copy(alpha=0.28f)))
    val fracTarget=if(dur>0)(pos.toFloat()/dur).coerceIn(0f,1f) else 0f
    val frac by animateFloatAsState(fracTarget,
-    spring(dampingRatio=0.92f,stiffness=120f),label="scrubFrac")
-   if(frac>0f)Box(Modifier.fillMaxWidth(frac).height(5.dp)
-    .clip(RoundedCornerShape(3.dp)).background(Color.White))}
-  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
-   Text(fmtMs(pos),color=Color.White.copy(alpha=0.6f),fontSize=12.sp,style=Tabular)
-   Text(if(dur>0)"-"+fmtMs((dur-pos).coerceAtLeast(0)) else "",
-    color=Color.White.copy(alpha=0.6f),fontSize=12.sp,style=Tabular)}
+    spring(dampingRatio=0.92f,stiffness=90f),label="scrubFrac")
+   if(frac>0f){
+    // ColorOS-style glowing progress: soft halo under a bright
+    // gradient fill with a luminous head, springing between
+    // position ticks. Draw-phase only, no extra clock.
+    Box(Modifier.fillMaxWidth(frac).height(14.dp)
+     .clip(RoundedCornerShape(7.dp))
+     .background(androidx.compose.ui.graphics.Brush.horizontalGradient(
+      listOf(Color(0xFF64D2FF).copy(alpha=0.0f),
+       Color(0xFFBFE9FF).copy(alpha=0.35f)))))
+    Box(Modifier.fillMaxWidth(frac).height(6.dp)
+     .clip(RoundedCornerShape(3.dp))
+     .background(androidx.compose.ui.graphics.Brush.horizontalGradient(
+      listOf(Color(0xFF9ADFFF),Color.White))))
+    Box(Modifier.fillMaxWidth(frac).height(6.dp),
+     contentAlignment=Alignment.CenterEnd){
+     Box(Modifier.size(10.dp).clip(CircleShape)
+      .background(Color.White.copy(alpha=0.95f)))}}}
+   Spacer(Modifier.width(10.dp))
+   RollingDigits(if(dur>0)fmtMs(dur) else "0:00",
+    Color.White.copy(alpha=0.65f),12.sp)}
   Spacer(Modifier.height(4.dp))
   val ctx=LocalContext.current
   Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center){
    Row(verticalAlignment=Alignment.CenterVertically){
     ControlButton(IosIconKind.Prev,26.dp,48.dp,interactive){MediaControls.prev()}
     Spacer(Modifier.width(28.dp))
-    ControlButton(if(s.playing)IosIconKind.Pause else IosIconKind.Play,
-     34.dp,56.dp,interactive){MediaControls.playPause()}
+    Box(Modifier.size(56.dp).clip(CircleShape)
+     .background(Color.White.copy(alpha=0.18f)),
+     contentAlignment=Alignment.Center){
+     ControlButton(if(s.playing)IosIconKind.Pause else IosIconKind.Play,
+      30.dp,56.dp,interactive){MediaControls.playPause()}}
     Spacer(Modifier.width(28.dp))
     ControlButton(IosIconKind.Next,26.dp,48.dp,interactive){MediaControls.next()}}
    // Output picker at the trailing edge of the transport row.
@@ -2818,7 +2851,7 @@ private fun fmtRem(rem:Long):String=
   // Dedicated fast spring (~160ms): the shared SMALL spring
   // took ~400ms, so a seconds digit was two overlapping
   // glyphs for nearly half of every second (digit ghost).
-  p.animateTo(1f,spring(dampingRatio=0.9f,stiffness=1100f))
+  p.animateTo(1f,spring(dampingRatio=0.85f,stiffness=650f))
   outgoing=null}}
  val cellH=(size.value*1.34f).dp
  Box(Modifier.width((size.value*0.72f).dp).height(cellH)
@@ -2832,7 +2865,7 @@ private fun fmtRem(rem:Long):String=
     alpha=(0.35f*(1f-e*2f)).coerceAtLeast(0f)
     translationY=e*size.value*0.55f.dp.toPx()
     val sc=1f-0.12f*e;scaleX=sc;scaleY=sc
-    setBlur(outBlur,0f)})}
+    setBlur(outBlur,3.5f*e)})}
   Text(shown.toString(),color=color,fontSize=size,
    fontWeight=FontWeight.SemiBold,style=Tabular,lineHeight=size,
    maxLines=1,softWrap=false,modifier=Modifier.graphicsLayer{
@@ -2840,7 +2873,7 @@ private fun fmtRem(rem:Long):String=
     alpha=0.25f+0.75f*e
     translationY=-(1f-e)*size.value*0.55f.dp.toPx()
     val sc=0.88f+0.12f*e;scaleX=sc;scaleY=sc
-    setBlur(inBlur,0f)})}}
+    setBlur(inBlur,3.5f*(1f-e))})}}
 /** Shared timer-ring total. The state carries no total, so the
  * total is the largest remaining seen for this timer, kept in
  * one place so the compact slot, the detached bubble and any
@@ -3055,11 +3088,13 @@ private fun GraphicsLayerScope.setBlur(cache:MorphBlurCache,blurDp:Float){
     setBlur(inBlur,if(prev!=null)9f*(1f-v)*(1f-v) else 0f)}){
    TitleArtist(shown.first,shown.second)}}}
 @Composable private fun TitleArtist(title:String,artist:String){
- Text(title.ifBlank{"Now Playing"},color=Color.White,fontSize=17.sp,
-  fontWeight=FontWeight.SemiBold,maxLines=1,
+ Text(title.ifBlank{"Now Playing"},color=Color.White,
+  fontSize=if(title.length>26)15.sp else 17.sp,
+  fontWeight=FontWeight.SemiBold,maxLines=1,softWrap=false,
   overflow=TextOverflow.Ellipsis)
  if(artist.isNotBlank())Text(artist,
-  color=Color.White.copy(alpha=0.6f),fontSize=15.sp,maxLines=1,
+  color=Color.White.copy(alpha=0.6f),
+  fontSize=if(artist.length>30)13.sp else 15.sp,maxLines=1,
   overflow=TextOverflow.Ellipsis)
  else Spacer(Modifier.height(19.dp))}
 @Composable private fun ArtBitmap(b:Bitmap?,size:Dp,circle:Boolean=false){

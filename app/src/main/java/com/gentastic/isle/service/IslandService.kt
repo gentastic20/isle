@@ -931,7 +931,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
   val (w,h)=when(s){
    is IslandState.Idle->Pair(idleW,idleH)
    is IslandState.Media->when{
-    expanded->Pair(maxW,if(prefs.lyrics)232f else 180f)
+    expanded->Pair(maxW,if(prefs.lyrics&&IslandStore.lyricVisible.value)202f else 170f)
     minimal->Pair(maxOf(idleW,86f),compactH)
     else->Pair(compactW,compactH)}
    is IslandState.Timer->when{
@@ -1190,6 +1190,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
       it.label !in listOf("Charging","Silent","Vibrate","Ring","Do Not Disturb")&&
        alertAllowed(it,prefs)}==true||
      (shownState as? IslandState.Call)?.incoming==true
+    val lyricVis=IslandStore.lyricVisible.collectAsState().value
     val (presetW,presetH0)=presetDp(shownState,effExpanded,
      effMinimal,prefs,holeW,holeH,scaleX,scaleY,maxW,privacyActive)
     val presetH=if(stackActive)
