@@ -2927,7 +2927,7 @@ private fun fmtRem(rem:Long):String=
    maxLines=1,softWrap=false,modifier=Modifier.graphicsLayer{
     val v=p.value.coerceIn(0f,1f);val e=v*v*(3f-2f*v)
     alpha=0.65f+0.35f*e
-    translationY=-(1f-e)*size.value*0.55f.dp.toPx()
+    translationY=-(1f-e)*size.value*0.28f.dp.toPx()
     val sc=0.94f+0.06f*e;scaleX=sc;scaleY=sc
     setBlur(inBlur,3.5f*(1f-e))})}}
 /** Shared timer-ring total. The state carries no total, so the
