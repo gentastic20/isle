@@ -11,7 +11,7 @@ internal object MediaSlots {
     const val EXPANDED_ART_X = 18f
     const val EXPANDED_ART_Y = 16f
     const val EXPANDED_ART_SIZE = 56f
-    const val WAVE_W = 26f // 5 bars * 3dp + 4 gaps * 2dp
+    const val WAVE_W = 25.5f // 5 bars * 3.5dp + 4 gaps * 2dp
     const val COMPACT_WAVE_H = 18f
     const val EXPANDED_WAVE_H = 18f
     const val COMPACT_WAVE_Y = 9.5f

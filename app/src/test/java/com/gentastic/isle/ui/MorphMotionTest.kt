@@ -79,7 +79,7 @@ class MorphMotionTest {
         assertEquals(MediaSlots.EXPANDED_ART_SIZE,
             MediaSlots.EXPANDED_ART_SIZE * 1f, 0.001f)
         // Wave bar width is constant; only bar height changes.
-        assertEquals(26f, MediaSlots.WAVE_W, 0.001f)
+        assertEquals(25.5f, MediaSlots.WAVE_W, 0.001f)
         assertEquals(18f,
             MediaSlots.EXPANDED_WAVE_H *
                 (MediaSlots.COMPACT_WAVE_H / MediaSlots.EXPANDED_WAVE_H),

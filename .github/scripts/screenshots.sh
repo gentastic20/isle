@@ -180,16 +180,16 @@ swipe 900 10 900 900 300; sleep 2; shot 42-shade-pull-right; key 4; sleep 1
 start_demo 0 media; sleep 3
 swipe 180 10 180 900 300; sleep 2; shot 43-shade-pull-compact; key 4; sleep 1
 start_demo 0 idle;       sleep 2
+start_demo 0 face; sleep 3; shot 56-island-face-scan
+start_demo 0 finger; sleep 3; shot 57-island-finger-scan
+start_demo 0 face-ok; sleep 3; shot 58-island-face-ok
+start_demo 0 finger-ok; sleep 3; shot 59-island-finger-ok
 # Landscape: fixed-at-camera default, then top-centre toggle off.
 adb shell settings put system accelerometer_rotation 0
 adb shell settings put system user_rotation 1
 start_demo 0 media; sleep 4; shot 54-island-landscape-camera
 adb shell am start -n com.gentastic.isle/.MainActivity --es demo media --ez landscapeAtCamera false >/dev/null; sleep 4; shot 55-island-landscape-topcentre
 adb shell am start -n com.gentastic.isle/.MainActivity --es demo media --ez landscapeAtCamera true >/dev/null
-start_demo 0 face; sleep 3; shot 56-island-face-scan
-start_demo 0 finger; sleep 3; shot 57-island-finger-scan
-start_demo 0 face-ok; sleep 3; shot 58-island-face-ok
-start_demo 0 finger-ok; sleep 3; shot 59-island-finger-ok
 adb shell settings put system user_rotation 0
 adb shell settings put system accelerometer_rotation 1
 sleep 2

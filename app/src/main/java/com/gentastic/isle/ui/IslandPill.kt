@@ -1125,7 +1125,7 @@ private val LocalVoiceWavePhase=compositionLocalOf<androidx.compose.runtime.Stat
    if(showMediaGlide){
     val fromExp=glideFrom?.second ?: !shownExpanded
     SharedMediaGlide(morph,presenceWeight,
-     mediaDisplayed!!,fromExp,compactW,expandedW,pillH)}}}}
+     mediaDisplayed!!,fromExp,compactW,expandedW,pillH,trailingInset)}}}}
   // Left-side location indicator (outside island only), waterdrop split/merge.
   if(locationShown){
    DropletNeck(remember(locationAnim){derivedStateOf{locationAnim.value}},wState,hState,indicatorDiameterDp,compactHF,
@@ -1334,7 +1334,7 @@ private class CoordsHolder{var c:LayoutCoordinates?=null}
  morph:Animatable<Float,AnimationVector1D>,
  presence:Animatable<Float,AnimationVector1D>,
  s:IslandState.Media,
- fromExpanded:Boolean,compactW:Dp,expandedW:Dp=371.dp,compactH:Dp=36.7.dp){ val compactArt=minOf(25f,compactH.value-12f).coerceAtLeast(20f);val compactArtY=((compactH.value-compactArt)/2f).coerceAtLeast(6f)
+ fromExpanded:Boolean,compactW:Dp,expandedW:Dp=371.dp,compactH:Dp=36.7.dp,trailingInset:Float=0f){ val compactArt=minOf(25f,compactH.value-12f).coerceAtLeast(20f);val compactArtY=((compactH.value-compactArt)/2f).coerceAtLeast(6f)
  fun lerp(a:Float,b:Float,t:Float)=a+(b-a)*t
  val artBlur=remember{MorphBlurCache()}
  val waveBlur=remember{MorphBlurCache()}
@@ -1383,10 +1383,10 @@ private class CoordsHolder{var c:LayoutCoordinates?=null}
     val p=morph.value.coerceIn(0f,1f);val e=p*p*(3f-2f*p)
     val t=if(fromExpanded)1f-e else e
     val placeable=measurable.measure(Constraints.fixed(
-     23.dp.roundToPx(),18.dp.roundToPx()))
+     MediaSlots.WAVE_W.dp.roundToPx(),18.dp.roundToPx()))
     layout(placeable.width,placeable.height){
      placeable.place(
-      lerp(MediaSlots.compactWaveX(compactW.value),
+      lerp(MediaSlots.compactWaveX(compactW.value)-trailingInset,
        MediaSlots.expandedWaveX(expandedW.value),t).dp.roundToPx(),
       lerp(MediaSlots.COMPACT_WAVE_Y,
        MediaSlots.EXPANDED_WAVE_Y,t).dp.roundToPx())}}
