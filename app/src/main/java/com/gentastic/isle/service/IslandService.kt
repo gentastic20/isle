@@ -923,7 +923,8 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
   val (idleW,idleH)=IslandGeom.idleSizeDp(prefs.idleMode,holeW,holeH,
    scaleX,scaleY,prefs.calibShape,privacy)
   val compactW=IslandGeom.compactWidthDp(holeW,scaleX,
-   maxW+32f)
+   maxW+32f,IslandGeom.exclusionGuardDp(holeW,holeH,
+    prefs.exclScale,prefs.exclPad))*prefs.compactScale
   val compactH=IslandGeom.pillHeightDp(holeH,scaleY)
   // Explicit Pair(...) throughout, same as IslandPill.sizeFor:
   // `371f to if/when{...}` does not parse (a control-structure
@@ -931,7 +932,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
   val (w,h)=when(s){
    is IslandState.Idle->Pair(idleW,idleH)
    is IslandState.Media->when{
-    expanded->Pair(maxW,if(prefs.lyrics&&IslandStore.lyricVisible.value)202f else 170f)
+    expanded->Pair(maxW,IslandGeom.mediaExpandedHeightDp(prefs.lyrics&&IslandStore.lyricVisible.value))
     minimal->Pair(maxOf(idleW,86f),compactH)
     else->Pair(compactW,compactH)}
    is IslandState.Timer->when{
@@ -985,7 +986,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
      Pair(minOf(maxW*0.48f,164f),188f)
     s.kind.equals("flashlight",true)||
      s.label.contains("flashlight",true)->
-     Pair(maxOf(idleW+64f,124f),compactH)
+     Pair(maxOf(idleW+52f,108f),compactH)
     else->Pair(IslandGeom.systemPillWidthDp("silent",maxW+24f),
      compactH)}
    is IslandState.Recording->if(expanded)Pair(maxW,84f)
@@ -1128,12 +1129,12 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
      val l=prefs.listen{k->
       if(k==null||k.startsWith("calib")||k=="idleMode"||
        k=="opening"||k.startsWith("ind")||
-       k=="hairline"||k=="lyrics"||k=="swallowOutsideTap"||k=="landscapeAtCamera")prefTick++}
+       k=="hairline"||k.startsWith("excl")||k=="animSpeed"||k=="lyrics"||k=="swallowOutsideTap"||k=="landscapeAtCamera")prefTick++}
      onDispose{prefs.unlisten(l)}}
     @Suppress("UNUSED_EXPRESSION") prefTick
     IslandStore.recentFocusEnabled=prefs.recentFocus
     IslandStore.setPriorityOrder(prefs.priorityOrder)
-    val key=cut?.let{"_${it.displayId}_${it.rotation}"}?: ""
+    val key=prefs.modeKey(cut?.let{"_${it.displayId}_${it.rotation}"}?: "")
     val landscape=cut?.rotation==1||cut?.rotation==3
     val fixedLandscape=landscape&&prefs.landscapeAtCamera
     val anchor=if(fixedLandscape)(cut?.anchorOffsetFromCenterDp?:0f)+prefs.calibX(key)
@@ -1197,7 +1198,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
      IslandGeom.stackHeightDp(allActs.size) else presetH0
     val presetW2=if(stackActive)maxW
      else if(privacyActive&&!effExpanded&&!effMinimal&&secondary==null)
-      presetW+20f else presetW
+      presetW+IslandGeom.PRIVACY_WIDEN_DP else presetW
     // Right-side extras beside the shell: detached bubble
     // (secondary activity, or the primary itself shrunk to
     // minimal), then the privacy circle outside a compact
