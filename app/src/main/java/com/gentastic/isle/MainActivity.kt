@@ -744,7 +744,7 @@ class MainActivity:ComponentActivity(){
  @Composable private fun IslandTab(prefs:Prefs,active:Boolean){
   // Glass search, Settings-style: filters the groups below by
   // section/row keywords. Empty query = the full page.
-  var query by remember{mutableStateOf("")}
+  var query by remember{mutableStateOf(intent?.getStringExtra("query")?:"")}
   fun show(vararg keys:String)=query.isBlank()||
    keys.any{it.contains(query.trim(),ignoreCase=true)}
   val showIsland=show("island","media","notification peeks",
