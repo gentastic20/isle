@@ -1285,6 +1285,10 @@ class MainActivity:ComponentActivity(){
     if(p>=0f)Text("${kotlin.math.round(frac*100)}%",
      color=Ios.Secondary,fontSize=13.sp,
      fontWeight=FontWeight.SemiBold)}}}
+ private fun cleanNotes(md:String):String=md.lines().joinToString("\n"){l->
+  l.trim().removePrefix("## ").removePrefix("# ")
+   .replace("**","").replace(Regex("\\[(.+?)]\\(.+?\\)"),"$1")}
+  .replace(Regex("\n{3,}"),"\n\n").trim()
  @Composable private fun UpdatesTab(prefs:Prefs,release:ReleaseInfo?,
   active:Boolean,onRelease:(ReleaseInfo?)->Unit){
   val ctx=LocalContext.current
@@ -1301,8 +1305,8 @@ class MainActivity:ComponentActivity(){
   // first composition -- otherwise this would fire at launch
   // and never again.
   LaunchedEffect(active){
-   if(active&&System.currentTimeMillis()-
-    prefs.lastUpdateCheck>3600_000L)check()}
+   if(active&&(release==null||System.currentTimeMillis()-
+    prefs.lastUpdateCheck>3600_000L))check()}
   val newer=release!=null&&
    Updater.isNewer(release.version,Updater.currentVersion(ctx))
   val checkErr by Updater.checkError.collectAsState()
@@ -1318,7 +1322,7 @@ class MainActivity:ComponentActivity(){
      else->checkErr?:"Couldn't reach GitHub yet."})}
   if(release!=null&&release!!.notes.isNotBlank())
    IosGroup(header="What's New in ${release!!.tag}"){
-    Text(release!!.notes,color=Ios.Label,fontSize=15.sp,
+    Text(cleanNotes(release!!.notes),color=Ios.Label,fontSize=15.sp,
      lineHeight=21.sp,modifier=Modifier.padding(16.dp))}
   Column(verticalArrangement=Arrangement.spacedBy(12.dp)){
    if(newer&&release!!.apkUrl!=null&&downloaded==null)
