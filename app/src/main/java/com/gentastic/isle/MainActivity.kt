@@ -125,6 +125,8 @@ class MainActivity:ComponentActivity(){
  // Hoisted out of setContent so onNewIntent (screenshot script re-launches
  // with --activity-clear-top --activity-single-top) can switch tabs too.
  private var tab by mutableStateOf(0)
+ private val demoQueryState=mutableStateOf("")
+ private var demoQuery by demoQueryState
  private val demoHandler=Handler(Looper.getMainLooper())
  private var showOnboarding by mutableStateOf(false)
  private var showLoading by mutableStateOf(false)
@@ -171,6 +173,7 @@ class MainActivity:ComponentActivity(){
  private fun applyDemo(i:Intent?){
   if(!BuildConfig.DEBUG||i==null)return
   if(i.hasExtra("tab")){tab=i.getIntExtra("tab",0).coerceIn(0,3);showOnboarding=false}
+  demoQuery=i.getStringExtra("query")?:""
   // Each demo starts from a clean island. Activities stack by
   // priority and transients preempt, so without this a demo Call
   // (100) hid every later Live/Timer/Idle demo and a demo Peek
@@ -744,7 +747,7 @@ class MainActivity:ComponentActivity(){
  @Composable private fun IslandTab(prefs:Prefs,active:Boolean){
   // Glass search, Settings-style: filters the groups below by
   // section/row keywords. Empty query = the full page.
-  var query by remember{mutableStateOf(intent?.getStringExtra("query")?:"")}
+  var query by demoQueryState
   fun show(vararg keys:String)=query.isBlank()||
    keys.any{it.contains(query.trim(),ignoreCase=true)}
   val showIsland=show("island","media","notification peeks",
