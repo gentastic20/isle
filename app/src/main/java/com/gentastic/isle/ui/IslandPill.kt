@@ -1954,7 +1954,7 @@ private fun presenceAlpha(dip:Float)=
        Offset(cx-rad,cy-rad*1.12f),Size(rad*2,rad*2.24f),
        style=Stroke(stroke*0.92f,cap=StrokeCap.Round))}
      drawLine(col.copy(alpha=glyphA),Offset(cx,cy-h*0.05f),
-      Offset(cx,cy+h*0.10f),stroke*0.92f,StrokeCap.Round)}}}
+      Offset(cx,cy+h*0.10f),stroke*0.92f,StrokeCap.Round)}}
    // Success check draws over the dissolving glyph.
    val cp=phase.coerceIn(0f,1f)
    if(cp>0.01f){
