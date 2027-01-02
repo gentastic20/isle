@@ -2878,7 +2878,7 @@ private fun fmtRem(rem:Long):String=
  Row(verticalAlignment=Alignment.CenterVertically){
   text.forEachIndexed{i,ch->key(text.length-1-i){
    if(ch.isDigit())RollingDigit(ch,color,size)
-   else Box(Modifier.width((size.value*when(ch){'%'->0.98f;':'->0.36f;'.'->0.32f;else->0.62f}).dp)
+   else Box(Modifier.width((size.value*when(ch){'%'->0.98f;':'->0.30f;'.'->0.32f;else->0.62f}).dp)
     .height((size.value*1.22f).dp),contentAlignment=Alignment.Center){
     Text(ch.toString(),color=color,fontSize=size,
      fontWeight=FontWeight.SemiBold,style=Tabular,lineHeight=size,
@@ -2900,7 +2900,7 @@ private fun fmtRem(rem:Long):String=
   p.animateTo(1f,spring(dampingRatio=0.85f,stiffness=650f))
   outgoing=null}}
  val cellH=(size.value*1.34f).dp
- Box(Modifier.width((size.value*0.72f).dp).height(cellH)
+ Box(Modifier.width((size.value*0.62f).dp).height(cellH)
   .clip(RectangleShape),contentAlignment=Alignment.Center){
   outgoing?.let{old->Text(old.toString(),color=color,fontSize=size,
    fontWeight=FontWeight.SemiBold,style=Tabular,lineHeight=size,
