@@ -173,7 +173,7 @@ class MainActivity:ComponentActivity(){
  private fun applyDemo(i:Intent?){
   if(!BuildConfig.DEBUG||i==null)return
   if(i.hasExtra("tab")){tab=i.getIntExtra("tab",0).coerceIn(0,3);showOnboarding=false}
-  demoQuery=i.getStringExtra("query")?:""
+  demoQuery=when(i.getStringExtra("demo")){"settings-appearance"->"appearance";"settings-calibration"->"calibration";"settings-preset"->"preset";else->i.getStringExtra("query")?:""}
   // Each demo starts from a clean island. Activities stack by
   // priority and transients preempt, so without this a demo Call
   // (100) hid every later Live/Timer/Idle demo and a demo Peek
