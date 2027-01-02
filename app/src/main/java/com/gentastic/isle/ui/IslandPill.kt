@@ -513,7 +513,7 @@ private val LocalVoiceWavePhase=compositionLocalOf<androidx.compose.runtime.Stat
     // grey card around a tiny detached arc (#11). Keep in
     // sync with IslandService.presetDp.
     isFlash(s)&&exp->Pair(
-     minOf(expandedW.value*0.48f,164f).dp,204.dp)
+     minOf(expandedW.value*0.48f,164f).dp,188.dp)
     // Flashlight compact: torch glyph only beside the lens.
     isFlash(s)->Pair(maxOf(idleW+64.dp,124.dp),pillH)
     else->Pair(IslandGeom.systemPillWidthDp("silent",
@@ -527,7 +527,7 @@ private val LocalVoiceWavePhase=compositionLocalOf<androidx.compose.runtime.Stat
    is IslandState.TimerPicker->Pair(expandedW,140.dp)
    else->Pair(idleW,idleH)}}
  val (tw0,th0)=sizeFor(displayed,shownExpanded,shownMinimal)
- val tw=if(stackActive)expandedW else if(privacyActive&&!shownExpanded&&!shownMinimal)tw0+20.dp else tw0
+ val tw=if(stackActive)expandedW else if(privacyActive&&!shownExpanded&&!shownMinimal&&secondary==null)tw0+20.dp else tw0
  val th=if(stackActive)
   IslandGeom.stackHeightDp(allActivities.size).dp else th0
  val big=stackActive||shownExpanded||displayed is IslandState.TimerPicker||
@@ -2382,8 +2382,11 @@ private fun navInfo(s:IslandState.Live):NavInfo{
   ?.let{when(it){"north"->"N";"south"->"S";"east"->"E";"west"->"W"
    "northeast"->"NE";"northwest"->"NW";"southeast"->"SE"
    "southwest"->"SW";else->""}}.orEmpty()
+ val rem=s.remainingText.ifBlank{
+  listOf(s.subText,s.text,s.title).firstNotNullOfOrNull{
+   Regex("(?i)\\b(\\d+(?:[.,]\\d+)?\\s*(?:km|mi))\\b").find(it)?.groupValues?.get(1)}?:""}
  return NavInfo(instruction,eta,etaLabel,distance,
-  s.remainingText,heading,navDirection(instruction))}
+  rem,heading,navDirection(instruction))}
 /** Drawn manoeuvre arrow (no emoji/font glyph), rotated to the
  * turn. Static shape: zero redraw while it sits in the slot. */
 @Composable private fun NavArrow(deg:Float,color:Color,modifier:Modifier){
@@ -2422,7 +2425,7 @@ private fun navInfo(s:IslandState.Live):NavInfo{
  HoleSlots(holeGuardDp,
   {NavArrow(nav.directionDeg,Color(0xFF64D2FF),
      Modifier.size((24f*scaleF).dp))},
-  {val tok=listOf(nav.distance,nav.remaining).firstOrNull{it.isNotBlank()&&it.length<=12}.orEmpty()
+  {val tok=listOf(nav.distance,nav.remaining,nav.eta).firstOrNull{it.isNotBlank()&&it.length<=12}.orEmpty()
    if(tok.isNotBlank())Text(tok,color=Color.White,
     fontSize=(14f*scaleF).sp,style=Tabular,
     fontWeight=FontWeight.SemiBold,maxLines=1,softWrap=false)})}
@@ -2486,7 +2489,7 @@ private fun navInfo(s:IslandState.Live):NavInfo{
     Text(nav.instruction,color=Color.White,fontSize=27.sp,
      lineHeight=31.sp,fontWeight=FontWeight.Bold,maxLines=2,
      overflow=TextOverflow.Ellipsis)
-    val sub=listOf(nav.distance,nav.etaLabel)
+    val sub=listOf(nav.distance,nav.remaining,nav.etaLabel)
      .filter{it.isNotBlank()}.distinct().joinToString(" \u00b7 ")
     if(sub.isNotBlank())Text(sub,color=Color.White.copy(alpha=0.62f),
      fontSize=14.sp,style=Tabular,maxLines=1,softWrap=false)}}
@@ -2679,7 +2682,7 @@ private fun navInfo(s:IslandState.Live):NavInfo{
       alpha=(0.35f+0.57f*v);translationY=8.dp.toPx()*(1f-v)
       transformOrigin=TransformOrigin(0f,0.5f)
       setBlur(inBlur,7f*(1f-v)*(1f-v))}){
-     Box(Modifier.graphicsLayer{
+     Box(Modifier.wrapContentWidth(unbounded=true,align=Alignment.Start).graphicsLayer{
        translationX=lyricScroll.value
        compositingStrategy=CompositingStrategy.Offscreen}
       .drawWithContent{drawContent()
