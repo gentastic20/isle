@@ -18,17 +18,23 @@ class Prefs(c:Context){private val p=c.getSharedPreferences("isle",0)
  // Calibration offset on top of the automatic cutout centre,
  // per display+rotation via key suffix. Zero = exact auto fit;
  // only needed when detection is off or unavailable.
- fun calibX(k:String="")=p.getFloat("calibX$k",0f); fun setCalibX(v:Float,k:String="")=p.edit().putFloat("calibX$k",v).apply()
- fun calibY(k:String="")=p.getFloat("calibY$k",0f); fun setCalibY(v:Float,k:String="")=p.edit().putFloat("calibY$k",v).apply()
+ private fun legacy(k:String)=k.removeSuffix("_camera")
+  .removeSuffix("_dynamic")
+ fun calibX(k:String="")=p.getFloat("calibX$k",
+  p.getFloat("calibX${legacy(k)}",0f))
+ fun setCalibX(v:Float,k:String="")=p.edit().putFloat("calibX$k",v).apply()
+ fun calibY(k:String="")=p.getFloat("calibY$k",
+  p.getFloat("calibY${legacy(k)}",0f))
+ fun setCalibY(v:Float,k:String="")=p.edit().putFloat("calibY$k",v).apply()
  // Independent horizontal / vertical size tweak. Both fall back
  // to the legacy uniform calibScale. 1.0 = automatic size
  // (cutout plus padding); the sliders only nudge from there.
  // Size range is 5%..220% on both axes: near-invisible at the
  // floor, still wide at the ceiling. Clamped on read and write
  // so a stored value can never sit outside the slider range.
- fun calibScaleX(k:String="")=p.getFloat("calibScaleX$k",p.getFloat("calibScale$k",1f)).coerceIn(0.05f,2.2f)
+ fun calibScaleX(k:String="")=p.getFloat("calibScaleX$k",p.getFloat("calibScaleX${legacy(k)}",p.getFloat("calibScale$k",1f))).coerceIn(0.05f,2.2f)
  fun setCalibScaleX(v:Float,k:String="")=p.edit().putFloat("calibScaleX$k",v.coerceIn(0.05f,2.2f)).apply()
- fun calibScaleY(k:String="")=p.getFloat("calibScaleY$k",p.getFloat("calibScale$k",1f)).coerceIn(0.05f,2.2f)
+ fun calibScaleY(k:String="")=p.getFloat("calibScaleY$k",p.getFloat("calibScaleY${legacy(k)}",p.getFloat("calibScale$k",1f))).coerceIn(0.05f,2.2f)
  fun setCalibScaleY(v:Float,k:String="")=p.edit().putFloat("calibScaleY$k",v.coerceIn(0.05f,2.2f)).apply()
  var blankScale get()=p.getFloat("blankScale",1f).coerceIn(0.5f,1.8f); set(v)=p.edit().putFloat("blankScale",v.coerceIn(0.5f,1.8f)).apply()
  var compactScale get()=p.getFloat("compactScale",1f).coerceIn(0.7f,1.4f); set(v)=p.edit().putFloat("compactScale",v.coerceIn(0.7f,1.4f)).apply()
@@ -42,14 +48,50 @@ class Prefs(c:Context){private val p=c.getSharedPreferences("isle",0)
  // stored choice is respected; only the fresh-install default
  // changed.
  var idleMode get()=p.getString("idleMode","camera")?:"camera"; set(v)=p.edit().putString("idleMode",v).apply()
+ // Adjustment sets are stored per cutout style: punch-hole
+ // ("camera") and wide capsule ("dynamic") never share
+ // position/size. Key = display/rotation suffix + mode.
+ fun modeKey(base:String,mode:String=idleMode)=
+  base+"_"+(if(mode=="dynamic")"dynamic" else "camera")
+ // Camera-exclusion perimeter fine adjust. Defaults are the
+ // exact detected cutout + 6dp clearance: automatic, the
+ // user never has to think about it.
+ var exclPad get()=p.getFloat("exclPad",6f).coerceIn(0f,16f)
+  set(v)=p.edit().putFloat("exclPad",v.coerceIn(0f,16f)).apply()
+ var exclScale get()=p.getFloat("exclScale",1f).coerceIn(0.8f,1.4f)
+  set(v)=p.edit().putFloat("exclScale",v.coerceIn(0.8f,1.4f)).apply()
+ var exclX get()=p.getFloat("exclX",0f).coerceIn(-16f,16f)
+  set(v)=p.edit().putFloat("exclX",v.coerceIn(-16f,16f)).apply()
+ var exclY get()=p.getFloat("exclY",0f).coerceIn(-16f,16f)
+  set(v)=p.edit().putFloat("exclY",v.coerceIn(-16f,16f)).apply()
  var iosMode get()=p.getBoolean("iosMode",true); set(v)=p.edit().putBoolean("iosMode",v).apply()
  var animSpeed get()=p.getFloat("animSpeed",1f).coerceIn(0.5f,2f); set(v)=p.edit().putFloat("animSpeed",v.coerceIn(0.5f,2f)).apply()
+ /** Reference defaults, complete: every preference the mode
+  * governs returns to its default in one edit. Saved presets
+  * and onboarding/update state survive. Turning the mode off
+  * only flips the flag, preserving all tweaks. */
  fun applyIosDefaults(){val e=p.edit();e.putBoolean("iosMode",true)
   e.putFloat("animSpeed",1f);e.putFloat("blankScale",1f)
   e.putFloat("compactScale",1f);e.putFloat("expandedScale",1f)
   e.putFloat("size",1f);e.putString("idleMode","camera")
+  e.putString("calibShape","circle");e.putString("opening","auto")
+  e.putString("idleVisibility","invisible")
   e.putBoolean("landscapeAtCamera",true)
-  e.putBoolean("recentFocus",true);e.remove("priorityOrder");e.putFloat("hairline",0.75f);e.putFloat("indSize",0.85f);e.putBoolean("liquidGlass",false)
+  e.putBoolean("swallowOutsideTap",true)
+  e.putBoolean("recentFocus",true);e.remove("priorityOrder")
+  e.putFloat("hairline",0.75f);e.putFloat("indSize",0.85f)
+  e.putBoolean("liquidGlass",false);e.putBoolean("lyrics",true)
+  e.putBoolean("media",true);e.putBoolean("peeks",true)
+  e.putFloat("exclPad",6f);e.putFloat("exclScale",1f)
+  e.putFloat("exclX",0f);e.putFloat("exclY",0f)
+  e.putFloat("touchTopDp",22f)
+  for(k in listOf("indMic","indCamera","indBluetooth","indWifi",
+   "indAirplane","indDnd","indBattery","indSilent",
+   "indRecording","indFlashlight"))e.putBoolean(k,true)
+  e.putBoolean("indLocation",false)
+  for(k in p.all.keys)if(k.startsWith("calibX")||
+   k.startsWith("calibY")||k.startsWith("calibScale"))e.remove(k)
+  e.putBoolean("calibrated",false)
   e.apply()}
  var liquidGlass get()=p.getBoolean("liquidGlass",false); set(v)=p.edit().putBoolean("liquidGlass",v).apply()
  // Indicator customisation: one switch per indicator the
@@ -137,5 +179,42 @@ class Prefs(c:Context){private val p=c.getSharedPreferences("isle",0)
   setCalibScaleX(p.getFloat("preset${slot}SX",1f),k)
   setCalibScaleY(p.getFloat("preset${slot}SY",1f),k)
   blankScale=p.getFloat("preset${slot}Blank",1f);compactScale=p.getFloat("preset${slot}Compact",1f);expandedScale=p.getFloat("preset${slot}Expanded",1f);calibShape=p.getString("preset${slot}Shape","circle")?:"circle"
-  calibrated=true;return true}}
-
+  calibrated=true;return true} // Named presets (unbounded list, JSON per entry), each bound
+ // to its cutout style. Applying one switches style + writes
+ // that style's adjustment set through the live keys.
+ fun namedPresets():List<IslandPreset>{
+  val raw=p.getString("namedPresets","")?:""
+  if(raw.isBlank())return emptyList()
+  return raw.split("\n").mapNotNull{IslandPreset.fromJson(it)}}
+ private fun storePresets(list:List<IslandPreset>)=
+  p.edit().putString("namedPresets",
+   list.joinToString("\n"){it.toJson()}).apply()
+ fun currentPreset(name:String,k:String):IslandPreset{
+  val mk=modeKey(k)
+  return IslandPreset(IslandPreset.cleanName(name),idleMode,
+   calibX(mk),calibY(mk),calibScaleX(mk),calibScaleY(mk),
+   blankScale,compactScale,expandedScale,calibShape,
+   exclPad,exclScale,exclX,exclY)}
+ fun saveNamedPreset(name:String,k:String):IslandPreset{
+  val pr=currentPreset(name,k)
+  storePresets(namedPresets().filter{it.name!=pr.name}+pr)
+  return pr}
+ fun renamePreset(old:String,new:String):Boolean{
+  val list=namedPresets();if(list.none{it.name==old})return false
+  storePresets(list.map{if(it.name==old)
+   it.copy(name=IslandPreset.cleanName(new)) else it});return true}
+ fun deletePreset(name:String)=
+  storePresets(namedPresets().filter{it.name!=name})
+ fun importPreset(json:String):IslandPreset?{
+  val pr=IslandPreset.fromJson(json)?:return null
+  storePresets(namedPresets().filter{it.name!=pr.name}+pr)
+  return pr}
+ fun applyNamedPreset(pr:IslandPreset,k:String){
+  idleMode=pr.mode;val mk=modeKey(k,pr.mode)
+  setCalibX(pr.x,mk);setCalibY(pr.y,mk)
+  setCalibScaleX(pr.scaleX,mk);setCalibScaleY(pr.scaleY,mk)
+  blankScale=pr.blank;compactScale=pr.compact
+  expandedScale=pr.expanded;calibShape=pr.shape
+  exclPad=pr.exclPad;exclScale=pr.exclScale
+  exclX=pr.exclX;exclY=pr.exclY;calibrated=true}
+}
