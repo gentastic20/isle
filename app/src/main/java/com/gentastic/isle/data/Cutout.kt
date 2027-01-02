@@ -95,15 +95,15 @@ object IslandGeom{
   // Content-derived, not a fixed wide slab: lens guard plus one
   // slot per side. The old 0.585*screen width left a long empty
   // black bar around a small punch hole and read as a touch mask.
-  (maxOf(148f,holeWDp+112f)*scaleX)
-   .coerceAtMost(maxOf(148f,0.48f*screenWDp))
+  (maxOf(138f,holeWDp+104f)*scaleX)
+   .coerceAtMost(maxOf(138f,0.44f*screenWDp))
  // System pills, measured: charging/silent 265pt, ring 200pt
  // on a 393pt phone, scaled the same way.
  fun systemPillWidthDp(kind:String,screenWDp:Float=360f):Float=
   // Charging carries label + rolling percent + battery glyph:
   // floor it so the percent can never clip at small widths.
-  if(kind=="ring")0.509f*screenWDp
-  else maxOf(216f,0.60f*screenWDp)
+  if(kind=="ring")0.46f*screenWDp
+  else maxOf(196f,0.54f*screenWDp)
  // Expanded/banner: screen width minus 24 (12dp margins), radius 44.
  fun expandedWidthDp(screenWDp:Float):Float=
   (screenWDp-32f).coerceIn(240f,380f)
@@ -140,7 +140,7 @@ object IslandGeom{
   * "+n more" row when more activities are waiting. Shared
   * by renderer and window tier so the shell never clips
   * the first or last card. */
- fun mapsCompactWidthDp(idleWDp:Float):Float=maxOf(idleWDp+92f,160f)
+ fun mapsCompactWidthDp(idleWDp:Float):Float=maxOf(idleWDp+72f,138f)
  fun flashExpandedSizeDp(expandedWDp:Float): Pair<Float, Float> =
   Pair(minOf(expandedWDp*0.48f,168f), minOf(expandedWDp*0.52f,180f))
  // Empty camera/status-bar row above the first stack card:
