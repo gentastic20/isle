@@ -496,6 +496,12 @@ object IslandStore{
  private fun applyRecentFocus(pkg:String?){
   if(!recentFocusEnabled||pkg.isNullOrBlank())return
   val match=activities.lastOrNull{pkgOf(it)==pkg && !isDormant(it)} ?: return
+  // Never steal primary from a higher-ranked live activity:
+  // opening the player beside a screen recording flipped
+  // primary recording<->media on every app switch, bubble
+  // swapping art/red-dot with it (Gen video 2027-01-02).
+  if(activities.any{it.key!=match.key&&!isDormant(it)&&
+   score(it)>score(match)})return
   focusKey=match.key;focusUntilMs=Long.MAX_VALUE;focusPinned=false}
  private val applyPendingFg=Runnable{
   synchronized(this@IslandStore){

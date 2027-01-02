@@ -157,8 +157,8 @@ object ForegroundArbiter{
    // then the island teleported to the final state with no
    // morph in between -- read as jumping on the device.
    isTransient(pkg)->320L
-   pkg!=null&&pkg in activityPkgs->90L // entering its app: hide fast
-   else->220L} // leaving: show a touch slower, like a scene change
+   pkg!=null&&pkg in activityPkgs->260L // entering: settle past window flicker
+   else->340L} // leaving: show slower, no suppression flicker
   return Decision(true,settle)}
  /** Reseed heal rule: an empty/pause-only fold is "no
   * information", never a reason to clear a known latch. */
