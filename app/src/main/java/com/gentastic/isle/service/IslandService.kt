@@ -982,7 +982,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     // around a tall torch card and clips it.
     (s.kind.equals("flashlight",true)||
      s.label.contains("flashlight",true))&&expanded->
-     Pair(minOf(maxW*0.48f,164f),204f)
+     Pair(minOf(maxW*0.48f,164f),188f)
     s.kind.equals("flashlight",true)||
      s.label.contains("flashlight",true)->
      Pair(maxOf(idleW+64f,124f),compactH)
@@ -1196,7 +1196,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
     val presetH=if(stackActive)
      IslandGeom.stackHeightDp(allActs.size) else presetH0
     val presetW2=if(stackActive)maxW
-     else if(privacyActive&&!effExpanded&&!effMinimal)
+     else if(privacyActive&&!effExpanded&&!effMinimal&&secondary==null)
       presetW+20f else presetW
     // Right-side extras beside the shell: detached bubble
     // (secondary activity, or the primary itself shrunk to
