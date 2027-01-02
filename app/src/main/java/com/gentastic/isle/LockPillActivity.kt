@@ -83,7 +83,7 @@ class LockPillActivity:ComponentActivity(){
  private fun applyLockFrame(){
   val prefs=Prefs(this)
   val cut=CutoutStore.info.value
-  val key=cut?.let{"_${it.displayId}_${it.rotation}"}?:""
+  val key=prefs.modeKey(cut?.let{"_${it.displayId}_${it.rotation}"}?:"")
   val density=resources.displayMetrics.density
   val displayWidthPx=getSystemService(
    android.view.WindowManager::class.java)
@@ -189,7 +189,7 @@ class LockPillActivity:ComponentActivity(){
    // Re-derive the band frame when the cutout probe lands or
    // calibration changes, in the same frame as the pill.
    SideEffect{applyLockFrame()}
-   val key=cut?.let{"_${it.displayId}_${it.rotation}"}?:""
+   val key=prefs.modeKey(cut?.let{"_${it.displayId}_${it.rotation}"}?:"")
    val anchor=(cut?.anchorOffsetFromCenterDp?:0f)+prefs.calibX(key)
    val centerY=(cut?.centerYDp?:18f)+prefs.calibY(key)
    val scaleX2=prefs.calibScaleX(key);val scaleY2=prefs.calibScaleY(key)
