@@ -90,13 +90,24 @@ object IslandGeom{
  // Compact is 230pt on a 393pt phone (0.585 of screen width),
  // scaled to this display and never below the timer-readable
  // 178dp floor. Screen width defaults to the 360dp class.
+ const val PRIVACY_WIDEN_DP=28f
+ /** Invisible camera-exclusion perimeter width: exact detected
+  * cutout diameter, user scale, plus clearance each side.
+  * Nothing renders inside this width around the lens centre. */
+ fun exclusionGuardDp(holeWDp:Float,holeHDp:Float,scale:Float=1f,
+  padDp:Float=6f):Float=
+  (maxOf(holeWDp,holeHDp).coerceIn(8f,60f)*scale.coerceIn(0.8f,1.4f)
+   +2f*padDp.coerceIn(0f,16f))
+ fun mediaExpandedHeightDp(lyric:Boolean)=if(lyric)212f else 170f
  fun compactWidthDp(holeWDp:Float,scaleX:Float,
-  screenWDp:Float=360f):Float=
-  // Content-derived, not a fixed wide slab: lens guard plus one
-  // slot per side. The old 0.585*screen width left a long empty
-  // black bar around a small punch hole and read as a touch mask.
-  (maxOf(138f,holeWDp+104f)*scaleX)
-   .coerceAtMost(maxOf(138f,0.44f*screenWDp))
+  screenWDp:Float=360f,guardDp:Float=0f):Float{
+  // Derived from the exclusion perimeter: guard centre, one
+  // worst-case slot (44dp timer) and 10dp edge pad per side.
+  // A fixed 138dp starved the trailing slot once the privacy
+  // inset mirrored, truncating the countdown.
+  val g=if(guardDp>0f)guardDp else exclusionGuardDp(holeWDp,holeWDp)
+  return (maxOf(138f,g+108f)*scaleX)
+   .coerceAtMost(maxOf(150f,0.46f*screenWDp))}
  // System pills, measured: charging/silent 265pt, ring 200pt
  // on a 393pt phone, scaled the same way.
  fun systemPillWidthDp(kind:String,screenWDp:Float=360f):Float=
