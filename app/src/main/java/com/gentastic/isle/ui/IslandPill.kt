@@ -522,6 +522,7 @@ private val LocalVoiceWavePhase=compositionLocalOf<androidx.compose.runtime.Stat
    is IslandState.Recording->if(exp)Pair(expandedW,84.dp)
     else Pair(compactW,pillH)
    is IslandState.Locked->Pair(maxOf(idleW,126.dp),pillH)
+   is IslandState.Biometric->Pair(172.dp,172.dp)
    is IslandState.TimerPicker->Pair(expandedW,140.dp)
    else->Pair(idleW,idleH)}}
  val (tw0,th0)=sizeFor(displayed,shownExpanded,shownMinimal)
@@ -531,6 +532,7 @@ private val LocalVoiceWavePhase=compositionLocalOf<androidx.compose.runtime.Stat
  val big=stackActive||shownExpanded||displayed is IslandState.TimerPicker||
   (displayed as? IslandState.Call)?.incoming==true||
   displayed is IslandState.Hello||displayed is IslandState.Peek||
+  displayed is IslandState.Biometric||
   displayed is IslandState.Ringing||
   (displayed as? IslandState.Alert)?.let{
    isFlash(it)&&shownExpanded&&alertAllowed(it)}==true
@@ -1710,6 +1712,7 @@ private fun presenceAlpha(dip:Float)=
   is IslandState.Ringing->RingingContent(s,interactive)
   is IslandState.Recording->RecordingContent(s,expanded,holeGuardDp,minimalPresent,scaleF,interactive)
   is IslandState.Locked->LockedContent(s,holeGuardDp,scaleF)
+  is IslandState.Biometric->BiometricContent(s)
   is IslandState.TimerPicker->TimerPickerContent(s)
   else->Unit}}
 /** Elapsed clock for recording/call/live: counts up from a
@@ -1879,6 +1882,89 @@ private fun presenceAlpha(dip:Float)=
    .padding(horizontal=18.dp,vertical=10.dp)){
    Text("Stop",color=Color.White,fontSize=15.sp,
     fontWeight=FontWeight.SemiBold,maxLines=1,softWrap=false)}}}
+/** Biometric authentication, reference presentation: rounded
+ * square shell (sizeFor), green glyph inside corner brackets.
+ * Face: brackets + eyes/nose/smile. Fingerprint: identical
+ * brackets, ridge arcs in place of the face. Scanning breathes
+ * on a fruity spring with a blur resolve; success blurs the
+ * glyph out as a check draws in with overshoot; failure shakes
+ * red. One phase spring drives scale/blur/check so nothing
+ * drifts apart. Frame clock runs only while scanning. */
+@Composable private fun BiometricContent(s:IslandState.Biometric){
+ val phase by animateFloatAsState(
+  when(s.phase){IslandState.Biometric.Phase.Success->1f
+   IslandState.Biometric.Phase.Failed->-1f;else->0f},
+  spring(dampingRatio=0.62f,stiffness=260f),label="bioPhase")
+ var tick by remember{mutableFloatStateOf(0f)}
+ LaunchedEffect(s.phase){
+  if(s.phase!=IslandState.Biometric.Phase.Scanning)return@LaunchedEffect
+  val start=withFrameMillis{it}
+  while(true){val f=withFrameMillis{it};tick=(f-start)/1000f}}
+ val blurCache=remember{MorphBlurCache()}
+ val green=Color(0xFF30D158);val red=Color(0xFFFF453A)
+ Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){
+  Canvas(Modifier.size(92.dp).graphicsLayer{
+   val breathe=if(s.phase==IslandState.Biometric.Phase.Scanning)
+    1f+0.035f*sin(tick*5.2f) else 1f
+   val pop=1f+0.10f*sin(phase.coerceIn(0f,1f)*3.14159f)
+   scaleX=breathe*pop;scaleY=breathe*pop
+   translationX=if(phase<0f)sin(phase*22f)*10f*(-phase) else 0f
+   setBlur(blurCache,4.5f*sin(abs(phase).coerceIn(0f,1f)*3.14159f)+
+    if(s.phase==IslandState.Biometric.Phase.Scanning)
+     0.8f+0.8f*sin(tick*5.2f) else 0f)}){
+   val w=size.width;val h=size.height
+   val col=if(s.phase==IslandState.Biometric.Phase.Failed)red else green
+   val glyphA=(1f-phase.coerceIn(0f,1f)).coerceIn(0f,1f)
+   val stroke=w*0.055f
+   // Corner brackets, reference geometry: short L arms with
+   // rounded caps, inset from the glyph box corners.
+   val inset=w*0.06f;val arm=w*0.24f;val r=w*0.10f
+   fun bracket(cx:Float,cy:Float,sx:Float,sy:Float){
+    val p=Path().apply{
+     moveTo(cx+sx*arm,cy);lineTo(cx+sx*r,cy)
+     quadraticBezierTo(cx,cy,cx,cy+sy*r);lineTo(cx,cy+sy*arm)}
+    drawPath(p,col.copy(alpha=glyphA),style=Stroke(stroke,
+     cap=StrokeCap.Round,join=StrokeJoin.Round))}
+   bracket(inset,inset,1f,1f);bracket(w-inset,inset,-1f,1f)
+   bracket(inset,h-inset,1f,-1f);bracket(w-inset,h-inset,-1f,-1f)
+   if(glyphA>0.01f){
+    if(s.kind==IslandState.Biometric.Kind.Face){
+     // Eyes, nose, smile -- the reference face, no head outline.
+     drawLine(col.copy(alpha=glyphA),Offset(w*0.34f,h*0.34f),
+      Offset(w*0.34f,h*0.46f),stroke,StrokeCap.Round)
+     drawLine(col.copy(alpha=glyphA),Offset(w*0.66f,h*0.34f),
+      Offset(w*0.66f,h*0.46f),stroke,StrokeCap.Round)
+     val nose=Path().apply{moveTo(w*0.52f,h*0.40f)
+      lineTo(w*0.47f,h*0.60f);lineTo(w*0.56f,h*0.60f)}
+     drawPath(nose,col.copy(alpha=glyphA),style=Stroke(stroke,
+      cap=StrokeCap.Round,join=StrokeJoin.Round))
+     drawArc(col.copy(alpha=glyphA),25f,130f,false,
+      Offset(w*0.30f,h*0.52f),Size(w*0.40f,h*0.34f),
+      style=Stroke(stroke,cap=StrokeCap.Round))
+    }else{
+     // Fingerprint ridges: concentric broken arcs sweeping
+     // in sequence while scanning, same box as the face.
+     val cx=w*0.5f;val cy=h*0.52f
+     for(i in 0..4){
+      val rad=w*(0.10f+i*0.075f)
+      val sweep=if(s.phase==IslandState.Biometric.Phase.Scanning)
+       (0.55f+0.45f*sin(tick*5.2f-i*0.9f)) else 1f
+      drawArc(col.copy(alpha=glyphA*(0.45f+0.55f*sweep)),
+       -210f+i*14f,(240f-i*22f)*sweep,false,
+       Offset(cx-rad,cy-rad*1.12f),Size(rad*2,rad*2.24f),
+       style=Stroke(stroke*0.92f,cap=StrokeCap.Round))}
+     drawLine(col.copy(alpha=glyphA),Offset(cx,cy-h*0.05f),
+      Offset(cx,cy+h*0.10f),stroke*0.92f,StrokeCap.Round)}}}
+   // Success check draws over the dissolving glyph.
+   val cp=phase.coerceIn(0f,1f)
+   if(cp>0.01f){
+    val p=Path().apply{moveTo(w*0.28f,h*0.54f)
+     lineTo(w*0.44f,h*0.70f);lineTo(w*0.74f,h*0.34f)}
+    val meas=androidx.compose.ui.graphics.PathMeasure()
+    meas.setPath(p,false)
+    val seg=Path();meas.getSegment(0f,meas.length*cp,seg,true)
+    drawPath(seg,green.copy(alpha=cp),style=Stroke(w*0.075f,
+     cap=StrokeCap.Round,join=StrokeJoin.Round))}}}}
 /** Lockscreen padlock, redrawn to the reference: small glyph
  * (about 0.42 of pill height), left inside the wide black
  * pill, body wider than tall, thin shackle that lifts and

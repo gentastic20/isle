@@ -708,9 +708,11 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
  private fun handback(){
   val wasLocked=locked
   locked=false;IslandStore.lockPillDismissed=false
-  if(wasLocked){
-   // Padlock shackle opens in place, then pill collapses away
-   // to the live activity / idle already underneath.
+  if(wasLocked&&!com.gentastic.isle.data.BiometricSession.finished()){
+   // No biometric scan was seen (PIN/pattern, or a modality
+   // Android never reported): padlock shackle opens in
+   // place, then pill collapses away. Never fake a face or
+   // fingerprint success we did not detect.
    val open=IslandState.Locked(open=true)
    IslandStore.showTransient(open)
    Handler(Looper.getMainLooper()).postDelayed(
@@ -989,6 +991,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
    is IslandState.Recording->if(expanded)Pair(maxW,84f)
     else Pair(compactW,compactH)
    is IslandState.Locked->Pair(maxOf(idleW,126f),compactH)
+   is IslandState.Biometric->Pair(172f,172f)
    is IslandState.TimerPicker->Pair(maxW,140f)
    else->Pair(idleW,idleH)}
   return minOf(w,maxW) to h}
@@ -1155,6 +1158,7 @@ class IslandService:Service(),LifecycleOwner,ViewModelStoreOwner,SavedStateRegis
      // recording or the padlock. Live activities stay in Now
      // Bar / cards below, not crammed here.
      (s as? IslandState.Alert)?.label=="Charging"->s
+     s is IslandState.Biometric->s
      expanded&&primary!=null&&primary !is IslandState.Idle->primary as IslandState
      primary is IslandState.Recording->primary as IslandState
      else->IslandState.Locked(open=false)}

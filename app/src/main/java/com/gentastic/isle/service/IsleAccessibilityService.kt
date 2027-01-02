@@ -73,8 +73,32 @@ class IsleAccessibilityService:AccessibilityService(){
   * latch immediately instead of hiding the pill there.
   * System UI (shade/keyguard) and Isle itself never count. */
  override fun onAccessibilityEvent(event:AccessibilityEvent?){
-  if(event?.eventType!=AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED)return
+  if(event==null)return
   val pkg=event.packageName?.toString()?:return
+  // Biometric surfaces: system UI only, keyword/class match,
+  // nothing stored. A prompt window appearing starts the
+  // scan animation; returning to a normal app finishes it.
+  val text=(event.text.joinToString(" ")+" "+
+   (event.contentDescription?.toString()?:""))
+  when(com.gentastic.isle.data.BiometricDetect.classify(
+   pkg,event.className?.toString()?:"",text)){
+   com.gentastic.isle.data.BiometricDetect.Signal.Face->
+    com.gentastic.isle.data.BiometricSession.scanning(
+     com.gentastic.isle.data.IslandState.Biometric.Kind.Face)
+   com.gentastic.isle.data.BiometricDetect.Signal.Fingerprint,
+   com.gentastic.isle.data.BiometricDetect.Signal.Generic->
+    com.gentastic.isle.data.BiometricSession.scanning(
+     com.gentastic.isle.data.IslandState.Biometric.Kind.Fingerprint)
+   com.gentastic.isle.data.BiometricDetect.Signal.Error->
+    com.gentastic.isle.data.BiometricSession.error()
+   com.gentastic.isle.data.BiometricDetect.Signal.Cancelled->
+    com.gentastic.isle.data.BiometricSession.cancelled()
+   com.gentastic.isle.data.BiometricDetect.Signal.None->{
+    if(event.eventType==AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED&&
+     pkg!=packageName&&pkg!="com.android.systemui"&&
+     com.gentastic.isle.data.BiometricSession.active())
+     com.gentastic.isle.data.BiometricSession.finished()}}
+  if(event.eventType!=AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED)return
   if(pkg==packageName||pkg=="com.android.systemui")return
   com.gentastic.isle.data.IslandStore.setForegroundPkg(pkg,
    com.gentastic.isle.data.ForegroundArbiter.Source.ACCESSIBILITY)}

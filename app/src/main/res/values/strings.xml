@@ -4,5 +4,5 @@
     <string name="buy_me_a_chai_footer">If Isle helped, buy me a chai — tap the QR code to pay with any UPI app, or scan it from another phone. UPI: gentastic@slc</string>
     <string name="buy_me_a_chai_button">Buy me a chai via UPI</string>
     <string name="buy_me_a_chai_qr_description">UPI QR code to buy me a chai</string>
- <string name="accessibility_description">Lets the island draw above the status bar, notification shade and lockscreen. Isle does not read screen content, watch what you type, or perform actions; this only changes which layer the island window sits on.</string>
+ <string name="accessibility_description">Lets the island draw above the status bar, notification shade and lockscreen. Isle does not read screen content, watch what you type, or perform actions. It only notices when the system fingerprint or face prompt appears so the island can animate, and changes which layer the island window sits on.</string>
 </resources>

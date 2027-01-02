@@ -186,6 +186,10 @@ adb shell settings put system user_rotation 1
 start_demo 0 media; sleep 4; shot 54-island-landscape-camera
 adb shell am start -n com.gentastic.isle/.MainActivity --es demo media --ez landscapeAtCamera false >/dev/null; sleep 4; shot 55-island-landscape-topcentre
 adb shell am start -n com.gentastic.isle/.MainActivity --es demo media --ez landscapeAtCamera true >/dev/null
+start_demo 0 face; sleep 3; shot 56-island-face-scan
+start_demo 0 finger; sleep 3; shot 57-island-finger-scan
+start_demo 0 face-ok; sleep 3; shot 58-island-face-ok
+start_demo 0 finger-ok; sleep 3; shot 59-island-finger-ok
 adb shell settings put system user_rotation 0
 adb shell settings put system accelerometer_rotation 1
 sleep 2
@@ -229,7 +233,7 @@ for f in 01-tab-island 02-tab-app 03-tab-updates 03b-tab-about 04-island-media \
          35-island-ring 36-island-live-expanded \
          37-island-ringing 38-island-maps-compact \
          39-island-maps-expanded 40-island-flashlight-compact 41-shade-pull-left \
-         42-shade-pull-right 43-shade-pull-compact 44-island-stopwatch 45-island-stopwatch-expanded 46-press-media-play 47-press-tabbar 48-island-bluetooth 49-island-bluetooth-off 50-island-wifi 51-island-call-ongoing 52-island-call-expanded 53-island-stopwatch-paused 54-island-landscape-camera 55-island-landscape-topcentre; do
+         42-shade-pull-right 43-shade-pull-compact 44-island-stopwatch 45-island-stopwatch-expanded 46-press-media-play 47-press-tabbar 48-island-bluetooth 49-island-bluetooth-off 50-island-wifi 51-island-call-ongoing 52-island-call-expanded 53-island-stopwatch-paused 54-island-landscape-camera 55-island-landscape-topcentre 56-island-face-scan 57-island-finger-scan 58-island-face-ok 59-island-finger-ok; do
   sz=$(stat -c%s "screenshots/$f.png" 2>/dev/null || echo 0)
   echo "$f.png $sz bytes"
   [ "$sz" -gt 20000 ] || { echo "MISSING/BLANK screenshot: $f.png"; exit 1; }

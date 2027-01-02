@@ -137,6 +137,17 @@ sealed interface IslandState{
   override val key:String="locked"
   override val priority:Int=95
   override val category:String="locked"}
+ /** Biometric authentication, reference presentation: the
+  * shell grows to a rounded square, the glyph scans inside
+  * corner brackets, then morphs through blur to a check.
+  * Fingerprint uses the identical shell/brackets/check with
+  * fingerprint ridges in place of the face. */
+ data class Biometric(val kind:Kind,val phase:Phase=Phase.Scanning):IslandState{
+  enum class Kind{Face,Fingerprint}
+  enum class Phase{Scanning,Success,Failed}
+  override val key:String="biometric"
+  override val priority:Int=96
+  override val category:String="biometric"}
  /** Timer picker ruler in the expanded island. */
  data class TimerPicker(val seconds:Int=300):IslandState{
   override val key:String="timerpicker"
@@ -856,3 +867,73 @@ object IslandStore{
   focusKey=key;focusUntilMs=Long.MAX_VALUE;focusPinned=true
   expanded.value=false;minimal.value=false;stackShown.value=false;recompute()}
  @Synchronized fun clearFocus(){focusKey=null;focusPinned=false;recompute()}}
+
+/** Pure classifier for system biometric surfaces. Android
+ * gives no API for another app's biometric prompt or for
+ * which modality unlocked the keyguard, so detection is
+ * best-effort from accessibility window events of the
+ * system UI only: package + class + keyword matching.
+ * Nothing is logged or stored; credential text is never
+ * read beyond these fixed keywords. */
+object BiometricDetect{
+ enum class Signal{Face,Fingerprint,Generic,Error,Cancelled,None}
+ fun classify(pkg:String,cls:String,text:String):Signal{
+  val p=pkg.lowercase();val c=cls.lowercase();val t=text.lowercase()
+  val system=p=="com.android.systemui"||p.contains("samsung")&&
+   (p.contains("biometric")||p.contains("systemui")||p.contains("keyguard"))
+  if(!system)return Signal.None
+  if(t.contains("cancel"))return Signal.Cancelled
+  if(t.contains("not recognized")||t.contains("not recognised")||
+   t.contains("try again")||t.contains("couldn't verify")||
+   t.contains("could not verify")||t.contains("no match"))
+   return Signal.Error
+  val bio=c.contains("biometric")||c.contains("keyguard")||
+   t.contains("fingerprint")||t.contains("face recognition")||
+   t.contains("face unlock")||t.contains("verify it's you")||
+   t.contains("verify its you")||t.contains("use fingerprint")||
+   t.contains("use face")
+  if(!bio)return Signal.None
+  return when{
+   t.contains("fingerprint")||c.contains("fingerprint")->
+    Signal.Fingerprint
+   t.contains("face")||c.contains("face")->Signal.Face
+   else->Signal.Generic}}}
+object BiometricSession{
+ private val handler=android.os.Handler(android.os.Looper.getMainLooper())
+ private var kind:IslandState.Biometric.Kind?=null
+ private var startedMs=0L;private var suppressSuccess=false
+ private var timeout:Runnable?=null
+ @Synchronized fun scanning(k:IslandState.Biometric.Kind){
+  val now=System.currentTimeMillis()
+  if(kind==k&&now-startedMs<15000&&
+   IslandStore.currentTransient() is IslandState.Biometric)return
+  kind=k;startedMs=now;suppressSuccess=false
+  IslandStore.showTransient(IslandState.Biometric(k))
+  timeout?.let{handler.removeCallbacks(it)}
+  val r=Runnable{synchronized(this){
+   if(kind==k){kind=null;IslandStore.dismissTransient(
+    IslandStore.currentTransient())}}}
+  timeout=r;handler.postDelayed(r,15000)}
+ @Synchronized fun error(){
+  val k=kind?:return;suppressSuccess=true
+  IslandStore.showTransient(IslandState.Biometric(k,
+   IslandState.Biometric.Phase.Failed))
+  handler.postDelayed({synchronized(this){
+   if(kind==k)IslandStore.showTransient(
+    IslandState.Biometric(k))}},650)}
+ @Synchronized fun cancelled(){
+  suppressSuccess=true;kind=null
+  IslandStore.dismissTransient(IslandStore.currentTransient())}
+ /** Prompt/keyguard finished. Success only when a scan was
+  * actually seen and no error/cancel preceded it. */
+ @Synchronized fun finished():Boolean{
+  val k=kind?:return false;kind=null
+  timeout?.let{handler.removeCallbacks(it)}
+  if(suppressSuccess||System.currentTimeMillis()-startedMs<250){
+   IslandStore.dismissTransient(IslandStore.currentTransient())
+   return false}
+  val ok=IslandState.Biometric(k,IslandState.Biometric.Phase.Success)
+  IslandStore.showTransient(ok)
+  handler.postDelayed({IslandStore.dismissTransient(ok)},800)
+  return true}
+ @Synchronized fun active()=kind!=null}

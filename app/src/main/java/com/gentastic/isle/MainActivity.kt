@@ -201,6 +201,10 @@ class MainActivity:ComponentActivity(){
    "dnd"->IslandState.Alert("Do Not Disturb","On","",kind="dnd")
    "flashlight"->IslandState.Alert("Flashlight on","","",kind="flashlight")
    "locked"->IslandState.Locked(false)
+   "face"->IslandState.Biometric(IslandState.Biometric.Kind.Face)
+   "finger"->IslandState.Biometric(IslandState.Biometric.Kind.Fingerprint)
+   "face-ok"->IslandState.Biometric(IslandState.Biometric.Kind.Face,IslandState.Biometric.Phase.Success)
+   "finger-ok"->IslandState.Biometric(IslandState.Biometric.Kind.Fingerprint,IslandState.Biometric.Phase.Success)
    "picker"->IslandState.TimerPicker(900)
    "stack","multi"->IslandState.Idle
    "hello"->IslandState.Hello
@@ -245,7 +249,7 @@ class MainActivity:ComponentActivity(){
    // LED, so seed the store truth the card renders from.
    if(i.getStringExtra("demo")=="flashlight")
     IslandStore.torch.value=TorchInfo(on=true,level=7,maxLevel=10)
-   when(state){is IslandState.Peek,is IslandState.Hello,is IslandState.Alert,is IslandState.TimerPicker->
+   when(state){is IslandState.Peek,is IslandState.Hello,is IslandState.Alert,is IslandState.TimerPicker,is IslandState.Biometric->
     IslandStore.showTransient(state);is IslandState.Idle->IslandStore.dismissTransient()
    else->IslandStore.setActivity(state)}
    if(i.getBooleanExtra("expanded",false))IslandStore.expanded.value=true
