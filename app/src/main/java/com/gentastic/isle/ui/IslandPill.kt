@@ -2926,9 +2926,9 @@ private fun fmtRem(rem:Long):String=
    fontWeight=FontWeight.SemiBold,style=Tabular,lineHeight=size,
    maxLines=1,softWrap=false,modifier=Modifier.graphicsLayer{
     val v=p.value.coerceIn(0f,1f);val e=v*v*(3f-2f*v)
-    alpha=0.25f+0.75f*e
+    alpha=0.65f+0.35f*e
     translationY=-(1f-e)*size.value*0.55f.dp.toPx()
-    val sc=0.88f+0.12f*e;scaleX=sc;scaleY=sc
+    val sc=0.94f+0.06f*e;scaleX=sc;scaleY=sc
     setBlur(inBlur,3.5f*(1f-e))})}}
 /** Shared timer-ring total. The state carries no total, so the
  * total is the largest remaining seen for this timer, kept in
@@ -3145,7 +3145,7 @@ private fun GraphicsLayerScope.setBlur(cache:MorphBlurCache,blurDp:Float){
    TitleArtist(shown.first,shown.second)}}}
 @Composable private fun TitleArtist(title:String,artist:String){
  Text(title.ifBlank{"Now Playing"},color=Color.White,
-  fontSize=if(title.length>26)15.sp else 17.sp,
+  fontSize=if(title.length>34)13.5.sp else if(title.length>26)15.sp else 17.sp,
   fontWeight=FontWeight.SemiBold,maxLines=1,softWrap=false,
   overflow=TextOverflow.Ellipsis)
  if(artist.isNotBlank())Text(artist,
