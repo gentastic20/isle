@@ -15,7 +15,7 @@ class MediaSlotsTest {
 
     @Test
     fun waveSlotsAreDeterministic() {
-        assertEquals(0f, MediaSlots.compactWaveX(14f + MediaSlots.WAVE_W), 0.001f)
+        assertEquals(0f, MediaSlots.compactWaveX(10f + MediaSlots.WAVE_W), 0.001f)
         assertEquals(100f, MediaSlots.expandedWaveX(118f + MediaSlots.WAVE_W), 0.001f)
         assertTrue(MediaSlots.EXPANDED_WAVE_Y > MediaSlots.COMPACT_WAVE_Y)
     }

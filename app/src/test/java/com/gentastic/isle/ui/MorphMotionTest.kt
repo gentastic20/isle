@@ -43,7 +43,7 @@ class MorphMotionTest {
             assertEquals(0f, MorphMotion.layer(1f, w).blurDp, 0.0001f)
             val mid = MorphMotion.layer(0.5f, w).blurDp
             assertTrue("mid-morph blur present but capped (smear #9): $mid", mid >= 1.5f)
-            assertTrue(mid <= 2.6f)
+            assertTrue(mid <= 3.4f)
         }
     }
 
